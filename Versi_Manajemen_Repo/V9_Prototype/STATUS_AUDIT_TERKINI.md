@@ -116,3 +116,13 @@ Belum selesai:
 - Jangan mengklaim uji GUI atau integrasi berhasil jika belum benar-benar dilakukan.
 - Jika perubahan berisiko, jelaskan dampaknya sebelum tindakan.
 - Jika proses tidak dapat diselesaikan, catat kondisi terakhir, error, file yang berubah, dan langkah aman berikutnya.
+
+
+## 9. Tahap galeri konsep visual multi-skin (30 November 2026)
+
+- Dibuat satu lembar galeri visual berisi enam mockup skin: Winamp Classic, Cyber Neon, Retro Windows, Modern Dark, Classic Light, dan Aqua Glass.
+- Tujuan galeri adalah membantu pengguna memilih arah visual sebelum prototipe Tkinter diubah.
+- Gambar galeri adalah ilustrasi konsep, bukan screenshot aplikasi yang telah diimplementasikan dan bukan bukti fungsi berjalan.
+- Belum ada skin yang dipilih sebagai default atau disetujui untuk implementasi.
+- Belum ada file kode aplikasi yang diubah pada tahap ini.
+- Langkah berikutnya: minta pengguna memilih skin utama dan skin lain yang ingin dipertahankan sebagai pilihan; bila perlu, gabungkan unsur dari beberapa konsep sebelum implementasi.
