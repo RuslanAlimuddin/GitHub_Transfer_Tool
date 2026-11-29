@@ -20,33 +20,43 @@ Setelah itu periksa commit dan file V9 terbaru di branch `main`. Jangan menganda
 
 ## Tujuan proyek
 
-Mengembangkan GitHub Transfer Tool V9 dengan tampilan dan fungsi terpadu, mempertahankan seluruh kemampuan V8, serta menambah fasilitas baru secara bertahap dan aman.
+Mengembangkan GitHub Transfer Tool V9 dengan seluruh fungsi V8 tetap dipertahankan, sekaligus menghadirkan sistem multi-skin menyeluruh yang memungkinkan pengguna mengubah tata letak dan karakter antarmuka tanpa mengganti mesin fungsi.
 
 ## Keputusan pengguna yang sudah final
 
 - Tetap menggunakan Python Tkinter.
-- Desain hybrid.
-- Mendukung tema gelap dan terang.
-- Kepadatan tampilan seimbang.
-- Sidebar kiri.
-- File Manager fleksibel: satu panel atau dua panel.
-- Konfirmasi hanya untuk operasi penting/berisiko.
-- Semua fungsi V8 wajib tetap tersedia.
+- Fondasi tata letak hybrid dan kepadatan tampilan seimbang.
+- Semua fungsi V8 wajib tetap tersedia di V9.
 - Prototipe V9 harus terpisah dari V8.
 - Jangan mengubah V8 asli tanpa izin eksplisit.
+- Pengguna mengonfirmasi bahwa sistem tema yang dimaksud adalah multi-skin seperti Winamp klasik, bukan sekadar pergantian warna.
+- Skin harus dapat mengubah tata letak, posisi panel, navigasi, bentuk/ukuran tombol, warna, tekstur, latar belakang, dan karakter visual.
+- Semua skin menggunakan satu mesin fungsi bersama. Tidak boleh ada fungsi yang hilang atau hanya tersedia pada skin tertentu.
+- Pergantian skin tidak boleh mengubah data/pengaturan operasional atau mengganggu proses yang sedang berjalan.
+- V9 perlu memiliki Skin Manager untuk memilih, melihat pratinjau, dan menerapkan skin.
+- Tema gelap/terang boleh menjadi opsi dalam skin, tetapi bukan keseluruhan sistem skin.
+- File Manager tetap mendukung mode satu panel dan dua panel.
+- Konfirmasi hanya untuk operasi penting/berisiko.
 
 ## Posisi terakhir
 
-Prototipe UI mandiri telah dibuat dan disimpan di:
+Prototipe UI mandiri tersedia di:
 `Versi_Manajemen_Repo/V9_Prototype/GitHub_Transfer_Tool_V9_UI_Prototype.py`
 
-Prototipe menggunakan data contoh dan belum terhubung ke GitHub atau mesin V8. Pemeriksaan sintaks Python lokal telah lulus. Uji tampilan langsung oleh pengguna belum dilakukan.
+Prototipe menggunakan data contoh dan belum terhubung ke GitHub atau mesin V8. Pemeriksaan sintaks Python lokal telah lulus. Pengguna telah menjalankannya di Windows. Pengguna menjelaskan bahwa tampilan yang hanya mengubah warna belum sesuai; yang diinginkan adalah skin yang benar-benar mengubah tata letak dan karakter UI. Pengguna kemudian mengonfirmasi bahwa konsep multi-skin seperti Winamp adalah tepat.
+
+Sistem multi-skin BELUM diimplementasikan dalam prototipe saat ini. Dokumen status mencatat keputusan desain tersebut.
 
 ## Tugas berikutnya
 
-Prioritas pertama adalah memperoleh umpan balik pengguna setelah menjalankan prototipe di Windows. Jangan langsung mengintegrasikan engine atau mengubah fungsi V8 sebelum tampilan disetujui.
+Prioritas pertama:
+1. Buat beberapa konsep visual skin yang memiliki tata letak berbeda secara nyata, bukan sekadar warna berbeda.
+2. Tampilkan konsep untuk dipilih pengguna. Jangan menyamakan gambar konsep dengan implementasi aplikasi.
+3. Setelah pengguna memilih arah, perbarui prototipe V9 saja untuk menambahkan Skin Manager dan arsitektur tampilan multi-skin.
+4. Pastikan semua fungsi/halaman tetap bisa diakses melalui setiap skin.
+5. Uji tampilan GUI setelah perubahan dan catat apa yang benar-benar diuji.
 
-Setelah UI disetujui:
+Setelah UI dan sistem skin disetujui:
 1. Petakan seluruh fungsi V8 dan lokasi implementasinya.
 2. Buat daftar kesetaraan fitur V8 → V9 agar tidak ada fungsi terlewat.
 3. Rancang adapter atau salinan engine khusus V9.
