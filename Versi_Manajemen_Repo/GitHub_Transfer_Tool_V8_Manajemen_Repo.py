@@ -2456,8 +2456,12 @@ class App(tk.Tk):
         ttk.Button(tombol, text="Hapus repository…", command=hapus).pack(side="left", padx=6)
         ttk.Button(tombol, text="Segarkan daftar", command=segarkan).pack(side="left")
         ttk.Button(tombol, text="Tutup", command=win.destroy).pack(side="right")
+        def buka_dari_double_click(event):
+            if tree.identify_column(event.x) != "#4":
+                buka(event)
+
         tree.bind("<Button-1>", ubah_perlindungan, add="+")
-        tree.bind("<Double-1>", buka)
+        tree.bind("<Double-1>", buka_dari_double_click)
         isi()
 
     def _hapus_repository(self, full_name, parent=None):
@@ -2473,7 +2477,7 @@ class App(tk.Tk):
             "PERINGATAN: hapus repository",
             "Anda akan menghapus SELURUH repository:\n\n%s\n\n"
             "Semua branch, file, riwayat commit, issue, dan pengaturan repository akan ikut hilang.\n"
-            "Penghapusan ini tidak dapat dibatalkan dari aplikasi.%s\n\nLanjut ke konfirmasi kedua?" % (peringatan_lindung, full_name),
+            "Penghapusan ini tidak dapat dibatalkan dari aplikasi.%s\n\nLanjut ke konfirmasi kedua?" % (full_name, peringatan_lindung),
             parent=parent or self, icon="warning"
         ):
             return
