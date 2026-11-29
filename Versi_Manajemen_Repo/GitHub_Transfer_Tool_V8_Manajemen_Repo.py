@@ -391,6 +391,10 @@ class GH:
         """Menghapus seluruh repository; memerlukan izin delete_repo / administration."""
         return self.req("DELETE", "/repos/%s/%s" % (o, r), retries=0)
 
+    def ganti_nama_repo(self, o, r, nama_baru):
+        """Mengganti nama repository melalui GitHub REST API."""
+        return self.req("PATCH", "/repos/%s/%s" % (o, r), {"name": nama_baru}, retries=0)
+
     def pohon_branch(self, o, r, branch):
         """Ambil tree recursive pada branch; kembalikan head dan tree."""
         head, tree_sha = self.head(o, r, branch)
@@ -2441,6 +2445,12 @@ class App(tk.Tk):
                 return messagebox.showinfo("Pilih repository", "Pilih repository yang akan dihapus.", parent=win)
             self._hapus_repository(full, win)
 
+        def ganti_nama():
+            full = terpilih()
+            if not full:
+                return messagebox.showinfo("Pilih repository", "Pilih repository yang akan diganti namanya.", parent=win)
+            self._ganti_nama_repository(full, win, lambda: isi(cari.get()))
+
         def segarkan():
             gh = self.gh
             def work(progress, batal):
@@ -2453,8 +2463,9 @@ class App(tk.Tk):
             self.run_job("Memuat daftar repository…", work, done)
 
         ttk.Button(tombol, text="Buka repository", command=buka).pack(side="left")
-        ttk.Button(tombol, text="Hapus repository…", command=hapus).pack(side="left", padx=6)
-        ttk.Button(tombol, text="Segarkan daftar", command=segarkan).pack(side="left")
+        ttk.Button(tombol, text="Ganti nama…", command=ganti_nama).pack(side="left", padx=6)
+        ttk.Button(tombol, text="Hapus repository…", command=hapus).pack(side="left")
+        ttk.Button(tombol, text="Segarkan daftar", command=segarkan).pack(side="left", padx=6)
         ttk.Button(tombol, text="Tutup", command=win.destroy).pack(side="right")
         def buka_dari_double_click(event):
             if tree.identify_column(event.x) != "#4":
@@ -2463,6 +2474,72 @@ class App(tk.Tk):
         tree.bind("<Button-1>", ubah_perlindungan, add="+")
         tree.bind("<Double-1>", buka_dari_double_click)
         isi()
+
+    def _ganti_nama_repository(self, full_name, parent=None, setelah=None):
+        """Ganti nama repository; isi, branch, dan riwayat commit tetap berada di repository yang sama."""
+        if not self.gh:
+            return
+        repo = self.repo_map.get(full_name, {})
+        nama_lama = full_name.split("/", 1)[-1]
+        nama_baru = simpledialog.askstring(
+            "Ganti nama repository",
+            "Nama repository saat ini:\n%s\n\nMasukkan nama baru (tanpa nama pemilik):" % full_name,
+            initialvalue=nama_lama, parent=parent or self
+        )
+        if nama_baru is None:
+            return
+        nama_baru = nama_baru.strip()
+        if not nama_baru:
+            return messagebox.showwarning("Nama kosong", "Nama repository baru tidak boleh kosong.", parent=parent or self)
+        if nama_baru == nama_lama:
+            return messagebox.showinfo("Tidak ada perubahan", "Nama repository sama dengan nama saat ini.", parent=parent or self)
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", nama_baru):
+            return messagebox.showwarning(
+                "Format nama tidak valid",
+                "Gunakan hanya huruf, angka, titik, tanda hubung (-), atau garis bawah (_).",
+                parent=parent or self
+            )
+        full_baru = full_name.split("/", 1)[0] + "/" + nama_baru
+        if full_baru in self.repo_map:
+            return messagebox.showwarning("Nama sudah digunakan", "Repository %s sudah ada dalam daftar." % full_baru, parent=parent or self)
+        if not messagebox.askyesno(
+            "Konfirmasi ganti nama",
+            "Repository berikut akan diganti namanya:\n\n%s\nmenjadi\n%s\n\n"
+            "Isi, branch, file, dan riwayat commit tetap dipertahankan. "
+            "Namun URL repository berubah dan konfigurasi lokal / tautan manual mungkin perlu diperbarui.\n\nLanjutkan?" % (full_name, full_baru),
+            parent=parent or self, icon="warning"
+        ):
+            return
+        gh = self.gh
+        def work(progress, batal):
+            hasil = gh.ganti_nama_repo(*full_name.split("/", 1), nama_baru)
+            return (full_name, hasil)
+        def done(data):
+            lama, hasil = data
+            nama_resmi = hasil.get("full_name") or (lama.split("/", 1)[0] + "/" + nama_baru)
+            self.repo_map.pop(lama, None)
+            self.repo_map[nama_resmi] = hasil
+            self.rc["values"] = list(self.repo_map)
+            if self.rv.get() == lama:
+                self.rv.set(nama_resmi)
+                self.repo = hasil
+                self.title(NAMA + " – " + nama_resmi)
+            if nama_lama in self.set.get("repo_hanya_baca", []):
+                daftar = list(self.set.get("repo_hanya_baca", []))
+                daftar.remove(nama_lama)
+                daftar.append(nama_baru)
+                self.set["repo_hanya_baca"] = daftar
+                simpan_pengaturan(self.set)
+            self.info("Nama repository diubah: %s → %s" % (lama, nama_resmi))
+            if setelah:
+                setelah()
+            messagebox.showinfo(
+                "Nama repository berhasil diubah",
+                "Nama baru: %s\n\nGitHub mempertahankan isi dan riwayat repository. "
+                "Tautan lama biasanya dialihkan oleh GitHub, tetapi perbarui URL yang tersimpan di konfigurasi, skrip, atau layanan eksternal.",
+                parent=parent or self
+            )
+        self.run_job("Mengganti nama repository %s…" % full_name, work, done, boleh_batal=False)
 
     def _hapus_repository(self, full_name, parent=None):
         """Penghapusan repository sengaja memakai konfirmasi berlapis."""
