@@ -2536,7 +2536,7 @@ class App(tk.Tk):
             messagebox.showinfo(
                 "Nama repository berhasil diubah",
                 "Nama baru: %s\n\nGitHub mempertahankan isi dan riwayat repository. "
-                "Tautan lama biasanya dialihkan oleh GitHub, tetapi perbarui URL yang tersimpan di konfigurasi, skrip, atau layanan eksternal.",
+                "Tautan lama biasanya dialihkan oleh GitHub, tetapi perbarui URL yang tersimpan di konfigurasi, skrip, atau layanan eksternal." % nama_resmi,
                 parent=parent or self
             )
         self.run_job("Mengganti nama repository %s…" % full_name, work, done, boleh_batal=False)
