@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-GitHub Transfer Tool V6
+GitHub Transfer Tool V7
 =======================
 Penerus V5 (V5 tetap utuh sebagai cadangan). Tampilan mirip Windows Explorer untuk mengelola
 berkas di repository GitHub lewat token. Hanya memakai pustaka bawaan Python (tkinter).
@@ -19,7 +19,8 @@ BARU DI V7
   * Aturan abaikan: bawaan (*.bak_*, __pycache__, .env, token, dsb.) ditambah ISI .gitignore di repo.
   * Banyak berkas dikirim sebagai SATU commit (riwayat bersih, jauh lebih cepat).
   * Unggah, hapus, unduh, dan muat berjalan di latar belakang dengan progres dan tombol Batal.
-  * Ganti nama / pindahkan memakai popup: nama ditulis terpisah, folder tujuan dipilih dari pohon repository; ada konfirmasi sebelum commit.\n  * Hapus folder.
+  * Ganti nama / pindahkan memakai popup: nama ditulis terpisah, folder tujuan dipilih dari pohon repository; ada konfirmasi sebelum commit.
+  * Hapus folder.
   * Unduhan memakai Git Blob API (V5 menghasilkan berkas kosong untuk berkas di atas 1 MB).
   * Repo baru (tombol di baris Repository): privat atau publik, pemilik akun atau organisasi, README awal,
     templat .gitignore, lisensi. Butuh token KLASIK berizin 'repo'.
