@@ -87,3 +87,19 @@ Jangan menunggu percakapan hampir mencapai batas. Buat checkpoint pada akhir set
 - Jangan menyebut simulasi sebagai operasi nyata.
 - Jangan mengklaim pengujian yang belum dilakukan.
 - Gunakan repository GitHub sebagai sumber kebenaran.
+
+
+## Tahap terbaru — galeri konsep multi-skin (30 November 2026)
+
+Satu lembar galeri konsep visual telah dibuat dengan enam arah:
+1. Winamp Classic
+2. Cyber Neon
+3. Retro Windows
+4. Modern Dark
+5. Classic Light
+6. Aqua Glass
+
+Galeri tersebut hanya mockup untuk membantu pemilihan desain. Belum ada pilihan default, belum ada skin yang disetujui untuk implementasi, dan belum ada perubahan kode prototipe pada tahap ini.
+
+### Tugas paling dekat
+Minta pengguna memilih skin utama/default dan menentukan skin mana yang perlu disediakan. Terima juga arahan untuk menggabungkan unsur dari beberapa konsep. Setelah pilihan disepakati, implementasikan sistem Skin Manager dan tata letak multi-skin pada prototipe V9 saja. Jangan mengubah V8.
