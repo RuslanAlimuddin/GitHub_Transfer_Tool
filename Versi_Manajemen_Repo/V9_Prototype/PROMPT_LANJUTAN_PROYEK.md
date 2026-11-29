@@ -1,0 +1,79 @@
+# PROMPT LANJUTAN PROYEK — GitHub Transfer Tool V9
+
+Gunakan dokumen ini untuk melanjutkan pekerjaan pada percakapan baru.
+
+## Kalimat pemanggil
+
+**Lanjutkan proyek GitHub Transfer Tool V9 dari titik akhir terakhir. Baca dokumen pengendali di folder `Versi_Manajemen_Repo/V9_Prototype/`, periksa commit terbaru di GitHub, lalu lanjutkan tanpa mengulang pekerjaan yang sudah selesai.**
+
+## Sumber kebenaran
+
+Repository: https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool
+
+Folder V9: https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/tree/main/Versi_Manajemen_Repo/V9_Prototype
+
+Baca terlebih dahulu:
+1. `Versi_Manajemen_Repo/V9_Prototype/STATUS_AUDIT_TERKINI.md`
+2. `Versi_Manajemen_Repo/V9_Prototype/PROMPT_LANJUTAN_PROYEK.md`
+
+Setelah itu periksa commit dan file V9 terbaru di branch `main`. Jangan mengandalkan ringkasan percakapan lama jika isi repository telah berubah.
+
+## Tujuan proyek
+
+Mengembangkan GitHub Transfer Tool V9 dengan tampilan dan fungsi terpadu, mempertahankan seluruh kemampuan V8, serta menambah fasilitas baru secara bertahap dan aman.
+
+## Keputusan pengguna yang sudah final
+
+- Tetap menggunakan Python Tkinter.
+- Desain hybrid.
+- Mendukung tema gelap dan terang.
+- Kepadatan tampilan seimbang.
+- Sidebar kiri.
+- File Manager fleksibel: satu panel atau dua panel.
+- Konfirmasi hanya untuk operasi penting/berisiko.
+- Semua fungsi V8 wajib tetap tersedia.
+- Prototipe V9 harus terpisah dari V8.
+- Jangan mengubah V8 asli tanpa izin eksplisit.
+
+## Posisi terakhir
+
+Prototipe UI mandiri telah dibuat dan disimpan di:
+`Versi_Manajemen_Repo/V9_Prototype/GitHub_Transfer_Tool_V9_UI_Prototype.py`
+
+Prototipe menggunakan data contoh dan belum terhubung ke GitHub atau mesin V8. Pemeriksaan sintaks Python lokal telah lulus. Uji tampilan langsung oleh pengguna belum dilakukan.
+
+## Tugas berikutnya
+
+Prioritas pertama adalah memperoleh umpan balik pengguna setelah menjalankan prototipe di Windows. Jangan langsung mengintegrasikan engine atau mengubah fungsi V8 sebelum tampilan disetujui.
+
+Setelah UI disetujui:
+1. Petakan seluruh fungsi V8 dan lokasi implementasinya.
+2. Buat daftar kesetaraan fitur V8 → V9 agar tidak ada fungsi terlewat.
+3. Rancang adapter atau salinan engine khusus V9.
+4. Integrasikan satu kelompok fungsi pada satu waktu.
+5. Jalankan pengujian untuk fungsi baru dan regresi fungsi lama.
+6. Perbarui dokumentasi dan checkpoint setiap tahap.
+
+## Prosedur pengereman / checkpoint wajib
+
+Pada akhir setiap permintaan atau tahap kerja yang menghasilkan keputusan, analisis, atau perubahan:
+
+1. Tuliskan apa yang diminta dan keputusan baru.
+2. Catat file yang dibaca, dibuat, atau diubah.
+3. Catat hasil uji yang benar-benar dijalankan dan statusnya.
+4. Catat hal yang belum selesai, kendala, dan risiko.
+5. Tetapkan satu langkah berikutnya yang paling tepat.
+6. Perbarui `STATUS_AUDIT_TERKINI.md`.
+7. Perbarui `PROMPT_LANJUTAN_PROYEK.md` jika titik lanjut, prioritas, atau keputusan berubah.
+8. Berikan kepada pengguna ringkasan titik akhir serta kalimat pemanggil percakapan baru.
+
+Jangan menunggu percakapan hampir mencapai batas. Buat checkpoint pada akhir setiap tahap kerja yang bermakna. Jika pekerjaan terhenti mendadak, jangan mengarang bahwa tahap telah selesai; lanjutkan dengan membaca status repo dan memeriksa kondisi aktual.
+
+## Aturan yang tidak boleh dilanggar
+
+- Jangan mengubah branch atau file V8 asli tanpa izin eksplisit.
+- Jangan menghapus atau mengurangi fungsi lama.
+- Jangan melakukan commit ke branch lain atau mengubah struktur folder di luar ruang lingkup yang disepakati.
+- Jangan menyebut simulasi sebagai operasi nyata.
+- Jangan mengklaim pengujian yang belum dilakukan.
+- Gunakan repository GitHub sebagai sumber kebenaran.
