@@ -2527,6 +2527,9 @@ class App(tk.Tk):
             return
         target_full, mode = hasil["value"]
         target_repo = self.repo_map[target_full]
+        if target_repo.get("name") in self.set.get("repo_hanya_baca", []):
+            return messagebox.showwarning("Repository tujuan dilindungi",
+                "Repository tujuan masuk daftar perlindungan hanya-baca aplikasi.")
         target_branch = target_repo.get("default_branch") or "main"
         gh = self.gh
         def load_work(progress,batal):
@@ -2661,7 +2664,7 @@ class App(tk.Tk):
                 return hasil_tujuan,hasil_sumber,hapus_error
             def transfer_done(result):
                 tujuan_res,sumber_res,move_error=result
-                self._setelah_commit(tujuan_res,[],[], "Transfer ke "+target_full)
+                self.log("Commit tujuan %s: transfer dari %s" % (tujuan_res["sha"][:7], sumber_repo))
                 if mode=="Pindahkan" and sumber_res:
                     messagebox.showinfo("Pemindahan selesai",
                         "%d file sudah dipindahkan ke %s.\n\nCommit tujuan: %s\nCommit sumber: %s"%
