@@ -20,19 +20,39 @@ Tanggal pencatatan: 29 November 2026
 
 Commit penyimpanan prototipe: `62bb9157425a4a9fef398720b8bfaeda554037fb`.
 
-## 3. Spesifikasi UI yang telah dipilih pengguna
+## 3. Spesifikasi UI dan keputusan desain yang telah disepakati
 
+### Fondasi aplikasi
 - Teknologi tetap Python Tkinter.
-- Tata letak hybrid.
-- Tema gelap dan terang.
-- Kepadatan tampilan seimbang.
-- Navigasi sidebar kiri.
+- Desain dasar hybrid, dengan kepadatan tampilan seimbang.
+- Semua fungsi V8 wajib dipertahankan di V9; tidak boleh ada fungsi yang dihilangkan.
+- Prototipe V9 tetap terpisah; jangan mengubah V8 asli tanpa izin eksplisit.
+
+### Sistem multi-skin — keputusan terbaru yang telah dikonfirmasi pengguna
+Pengguna menegaskan bahwa tema yang diinginkan bukan sekadar pergantian warna. V9 harus memiliki sistem multi-skin menyeluruh yang dapat mengubah karakter antarmuka secara nyata, terinspirasi dari sistem skin Winamp klasik.
+
+Setiap skin boleh mengubah:
+- tata letak dan posisi panel;
+- susunan navigasi (sidebar, menu horizontal, panel yang dapat dibuka-tutup, dan variasi lain);
+- bentuk, ukuran, bingkai, dan gaya tombol serta komponen;
+- warna, gradasi, tekstur, latar belakang, dan elemen dekoratif;
+- susunan area kerja, termasuk panel tunggal, dua panel, atau panel modular.
+
+Prinsip arsitektur wajib:
+1. Satu mesin fungsi bersama untuk semua skin.
+2. Skin hanya mengubah lapisan presentasi/tampilan, bukan menggandakan atau mengubah aturan kerja mesin utama.
+3. Semua fungsi V9 harus tetap dapat ditemukan dan diakses pada setiap skin, meskipun posisi dan cara navigasinya berbeda.
+4. Pergantian skin tidak boleh menghapus atau mengubah data dan pengaturan operasional.
+5. Pergantian skin tidak boleh mengganggu operasi yang sedang berjalan; bila perubahan saat operasi aktif berisiko, pergantian ditunda atau diminta konfirmasi.
+6. Skin Manager harus memungkinkan pengguna memilih, melihat pratinjau, dan menerapkan skin.
+7. Tema gelap/terang dapat tetap menjadi pilihan pada skin yang mendukungnya, tetapi bukan pengganti sistem multi-skin.
+
+### Preferensi dasar sebelumnya
 - File Manager dapat berganti antara satu panel dan dua panel.
 - Konfirmasi hanya untuk operasi penting/berisiko.
-- Semua fungsi V8 wajib dipertahankan; tidak boleh ada fungsi yang dihilangkan.
-- Prototipe dibuat terpisah; jangan mengubah V8 asli tanpa izin eksplisit.
+- Sidebar kiri merupakan tata letak awal prototipe, bukan kewajiban bagi semua skin.
 
-## 4. Isi prototipe
+## 4. Isi prototipe saat ini
 
 Navigasi yang tersedia:
 1. Dashboard
@@ -49,39 +69,43 @@ Navigasi yang tersedia:
 
 Tampilan juga mencakup pengalih tema gelap/terang, mode File Manager satu/dua panel, contoh ringkasan aktivitas, serta dialog simulasi untuk tindakan berisiko.
 
+Catatan: prototipe saat ini BELUM menerapkan sistem multi-skin menyeluruh. UI yang ada masih satu tata letak utama dengan pergantian tema warna. Ini harus ditingkatkan setelah rancangan skin dipilih.
+
 ## 5. Hasil pemeriksaan
 
 - Pemeriksaan sintaks Python dengan `py_compile`: LULUS pada file lokal yang menjadi sumber prototipe.
-- Pemeriksaan tampilan GUI secara langsung: BELUM dilakukan.
+- Pengguna telah menjalankan prototipe melalui perintah `python GitHub_Transfer_Tool_V9_UI_Prototype.py`.
+- Umpan balik pengguna: prototipe yang hanya mengganti warna tidak sesuai maksud; pengguna menginginkan skin yang mengubah tata letak, warna, posisi, dan karakter UI seperti Winamp.
+- Pemeriksaan tampilan GUI secara langsung oleh asisten: BELUM dilakukan.
 - Uji operasi GitHub nyata: BELUM dilakukan dan memang belum diaktifkan.
 - Integrasi dengan mesin V8: BELUM dilakukan.
 - Pengujian seluruh fungsi V8: BELUM dilakukan.
 
-Catatan: prototipe adalah rancangan UI, bukan aplikasi V9 fungsional. Tombol yang belum terhubung hanya menampilkan pesan bahwa fungsi masih dalam mode prototipe. Beberapa import yang belum dipakai dapat tetap ada dan bukan indikasi integrasi.
-
 ## 6. Titik akhir pekerjaan
 
-Tahap yang selesai:
-- Arah desain V9 disepakati.
-- Prototipe UI Tkinter mandiri dibuat.
-- File prototipe disimpan ke repository.
-- Dokumen pengendali dan mekanisme checkpoint mulai diterapkan.
+Selesai:
+- Arah awal desain V9 dan prototipe UI Tkinter mandiri dibuat.
+- File prototipe dan dokumen pengendali disimpan di repository.
+- Pengguna mengonfirmasi bahwa sistem multi-skin menyeluruh seperti Winamp adalah arah desain yang benar.
+- Keputusan multi-skin dicatat sebagai fondasi desain V9.
 
-Tahap yang belum selesai:
-- Pengguna menjalankan prototipe di Windows dan memberi penilaian tampilan.
-- Perbaikan UI berdasarkan umpan balik pengguna.
-- Audit pemetaan fungsi V8 ke rancangan V9 secara lengkap.
-- Perancangan lapisan adapter/engine tanpa mengubah perilaku V8.
-- Integrasi fungsi secara bertahap dan pengujian regresi.
+Belum selesai:
+- Membuat beberapa rancangan visual skin yang berbeda secara nyata untuk dipilih pengguna.
+- Memilih skin awal/default dan daftar skin prioritas.
+- Mengubah prototipe agar memiliki Skin Manager dan tata letak berbeda per skin.
+- Uji visual GUI setelah perubahan.
+- Audit pemetaan seluruh fungsi V8 ke rancangan V9.
+- Perancangan adapter/engine V9 dan integrasi bertahap.
 
 ## 7. Langkah berikutnya
 
-1. Minta pengguna mengunduh atau mengambil file dari repository dan menjalankannya di Windows.
-2. Kumpulkan tanggapan tentang tata letak, navigasi, keterbacaan, ukuran panel, dan kelengkapan halaman.
-3. Perbaiki prototipe V9 saja berdasarkan tanggapan.
-4. Setelah UI disetujui, lakukan inventaris fungsi V8 satu per satu sebelum integrasi.
-5. Buat salinan/adapter V9 untuk integrasi. Jangan menulis ke file V8 asli.
-6. Setiap pekerjaan yang menghasilkan perubahan harus diuji dan diakhiri dengan pembaruan dokumen status serta prompt lanjutan.
+1. Buat beberapa konsep visual skin yang benar-benar berbeda tata letaknya, bukan hanya variasi warna.
+2. Tampilkan konsep kepada pengguna untuk dipilih; jangan menganggap contoh gambar sebagai UI yang sudah diimplementasikan.
+3. Setelah konsep dipilih, perbarui prototipe V9 saja dengan sistem Skin Manager dan pemisahan lapisan tampilan dari mesin fungsi.
+4. Uji tampilan dan pastikan seluruh halaman/fungsi tetap dapat diakses.
+5. Setelah arah UI disetujui, lakukan inventaris fungsi V8 satu per satu sebelum integrasi.
+6. Buat adapter atau salinan engine khusus V9. Jangan menulis ke file V8 asli.
+7. Setiap tahap perubahan harus diuji dan diakhiri dengan pembaruan dokumen status serta prompt lanjutan.
 
 ## 8. Aturan keselamatan proyek
 
