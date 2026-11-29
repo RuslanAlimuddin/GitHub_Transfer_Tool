@@ -76,7 +76,7 @@ ABAIKAN_BAWAAN = [
 PENGATURAN_AWAL = {
     "theme": "light", "sort_col": "name", "sort_desc": False, "flat": False, "commit_limit": 100,
     "geometry": "1120x740", "last_repo": "", "last_branch": "",
-    "repo_hanya_baca": ["Karakter_Mirip_P3"],
+    "repo_hanya_baca": [],
 }
 
 TEMA = {
@@ -2356,19 +2356,23 @@ class App(tk.Tk):
         area = ttk.Frame(win, padding=10)
         area.pack(fill="both", expand=True)
         ttk.Label(area, text="Repository yang dapat diakses oleh token GitHub ini",
-                  style="Bold.TLabel").pack(anchor="w", pady=(0, 6))
+                  style="Bold.TLabel").pack(anchor="w", pady=(0, 3))
+        ttk.Label(area, text="Klik kolom Perlindungan untuk mengaktifkan / menonaktifkan pengaman repository.",
+                  style="Muted.TLabel").pack(anchor="w", pady=(0, 6))
         cari = tk.StringVar()
         ttk.Entry(area, textvariable=cari).pack(fill="x", pady=(0, 6))
-        cols = ("visibility", "branch", "updated")
+        cols = ("visibility", "branch", "updated", "protection")
         tree = ttk.Treeview(area, columns=cols, show="tree headings", selectmode="browse")
         tree.heading("#0", text="Repository")
         tree.heading("visibility", text="Akses")
         tree.heading("branch", text="Branch utama")
         tree.heading("updated", text="Terakhir diperbarui")
-        tree.column("#0", width=360)
-        tree.column("visibility", width=90, anchor="center")
-        tree.column("branch", width=140)
-        tree.column("updated", width=180)
+        tree.heading("protection", text="Perlindungan")
+        tree.column("#0", width=290)
+        tree.column("visibility", width=75, anchor="center")
+        tree.column("branch", width=110)
+        tree.column("updated", width=145)
+        tree.column("protection", width=145, anchor="center")
         sb = ttk.Scrollbar(area, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=sb.set)
         tree.pack(side="left", fill="both", expand=True)
@@ -2389,14 +2393,39 @@ class App(tk.Tk):
                 iid = "repo_" + str(len(refs))
                 refs[iid] = full
                 vis = "Privat" if repo.get("private") else "Publik"
+                dilindungi = repo.get("name") in self.set.get("repo_hanya_baca", [])
+                tanda = "☑ Dilindungi" if dilindungi else "☐ Tidak dilindungi"
                 tree.insert("", "end", iid=iid, text=full,
-                            values=(vis, repo.get("default_branch") or "-", (repo.get("updated_at") or "")[:16].replace("T"," ")))
+                            values=(vis, repo.get("default_branch") or "-", (repo.get("updated_at") or "")[:16].replace("T"," "), tanda))
             status.set("%d dari %d repository" % (len(refs), len(self.repo_map)))
         cari.trace_add("write", lambda *_: isi(cari.get()))
 
         def terpilih():
             s = tree.selection()
             return refs.get(s[0]) if s else None
+
+        def ubah_perlindungan(_event=None):
+            item = tree.identify_row(_event.y) if _event else ""
+            kolom = tree.identify_column(_event.x) if _event else ""
+            if not item or kolom != "#4":
+                return
+            full = refs.get(item)
+            if not full:
+                return
+            repo = self.repo_map.get(full, {})
+            nama = repo.get("name") or full.split("/", 1)[-1]
+            daftar = list(self.set.get("repo_hanya_baca", []))
+            if nama in daftar:
+                daftar.remove(nama)
+                status_baru = "Tidak dilindungi"
+            else:
+                daftar.append(nama)
+                status_baru = "Dilindungi"
+            self.set["repo_hanya_baca"] = daftar
+            simpan_pengaturan(self.set)
+            isi(cari.get())
+            tree.selection_set(item)
+            self.info("Perlindungan %s: %s" % (full, status_baru))
 
         def buka(_event=None):
             full = terpilih()
@@ -2427,6 +2456,7 @@ class App(tk.Tk):
         ttk.Button(tombol, text="Hapus repository…", command=hapus).pack(side="left", padx=6)
         ttk.Button(tombol, text="Segarkan daftar", command=segarkan).pack(side="left")
         ttk.Button(tombol, text="Tutup", command=win.destroy).pack(side="right")
+        tree.bind("<Button-1>", ubah_perlindungan, add="+")
         tree.bind("<Double-1>", buka)
         isi()
 
@@ -2436,14 +2466,14 @@ class App(tk.Tk):
             return
         repo = self.repo_map.get(full_name, {})
         nama = full_name.split("/",1)[-1]
+        peringatan_lindung = ""
         if nama in self.set.get("repo_hanya_baca", []):
-            return messagebox.showwarning("Repository dilindungi",
-                "Repository ini masuk daftar perlindungan hanya-baca aplikasi. Penghapusan melalui aplikasi diblokir.", parent=parent or self)
+            peringatan_lindung = "\n\nPERINGATAN TAMBAHAN: repository ini sedang ditandai DILINDUNGI di aplikasi."
         if not messagebox.askyesno(
             "PERINGATAN: hapus repository",
             "Anda akan menghapus SELURUH repository:\n\n%s\n\n"
             "Semua branch, file, riwayat commit, issue, dan pengaturan repository akan ikut hilang.\n"
-            "Penghapusan ini tidak dapat dibatalkan dari aplikasi.\n\nLanjut ke konfirmasi kedua?" % full_name,
+            "Penghapusan ini tidak dapat dibatalkan dari aplikasi.%s\n\nLanjut ke konfirmasi kedua?" % (peringatan_lindung, full_name),
             parent=parent or self, icon="warning"
         ):
             return
