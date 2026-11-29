@@ -12,11 +12,12 @@ Versi terpisah berbasis V7 Multi Pilih. Tidak menimpa V5, V6, V7, atau folder Ve
    - Konflik nama/lokasi ditolak; tidak ada penimpaan otomatis.
    - Branch tujuan menggunakan branch utama repository tujuan.
    - Karena GitHub tidak menyediakan transaksi atomik lintas repository, jika penyalinan berhasil tetapi penghapusan sumber gagal, aplikasi memberi peringatan dan file sumber tetap aman.
-3. **Hapus repository**: tersedia dari jendela daftar repository dan menu Lainnya. Memerlukan izin token yang sesuai. Ada dua konfirmasi dan harus mengetik nama lengkap repository persis. Repository yang masuk daftar perlindungan hanya-baca aplikasi diblokir.
+3. **Perlindungan repository melalui checkbox**: di jendela Semua repository, klik kolom Perlindungan pada baris repository untuk mengaktifkan atau menonaktifkan perlindungan. Status disimpan di pengaturan V8 dan tetap berlaku setelah aplikasi ditutup. Repository baru secara bawaan tidak dilindungi. Pengaturan lama yang sudah memiliki daftar perlindungan tetap dipertahankan dan dapat diubah melalui checkbox.
+4. **Hapus repository**: tersedia dari jendela daftar repository dan menu Lainnya. Memerlukan izin token yang sesuai. Ada dua konfirmasi dan harus mengetik nama lengkap repository persis. Repository yang sedang dilindungi tetap boleh dihapus; aplikasi hanya menampilkan peringatan tambahan. Perlindungan hanya membatasi operasi perubahan isi repository, bukan hak pemilik untuk menghapusnya.
 
 ## Fitur V7 yang dipertahankan
 
-Fitur upload/download, multi-select, hapus file/folder, pindah/rename dalam repo, branch, perbandingan folder lokal, backup ZIP, undo commit, filter/pencarian, tema gelap/terang, riwayat, salin path/link, dan aturan perlindungan tetap berasal dari V7 Multi Pilih.
+Fitur upload/download, multi-select, hapus file/folder, pindah/rename dalam repo, branch, perbandingan folder lokal, backup ZIP, undo commit, filter/pencarian, tema gelap/terang, riwayat, salin path/link, dan aturan perlindungan untuk operasi perubahan isi tetap berasal dari V7 Multi Pilih.
 
 ## Menjalankan
 
