@@ -5,15 +5,16 @@ Versi terpisah berbasis V7 Multi Pilih. Tidak menimpa V5, V6, V7, atau folder Ve
 ## Fitur baru
 
 1. **Semua repository**: tombol untuk menampilkan repository yang dapat diakses token, mencari, membuka, dan melihat branch utama/visibilitas.
-2. **Salin/pindahkan antar repository**: pilih file/folder dari repository aktif, pilih repository tujuan, lalu pilih folder tujuan melalui pohon folder.
+2. **Ganti nama repository**: pilih repository pada jendela Semua Repository, klik tombol Ganti nama, masukkan nama baru, lalu setujui konfirmasi. GitHub mempertahankan isi, branch, file, dan riwayat commit. URL berubah; perbarui konfigurasi lokal, skrip, atau layanan eksternal yang masih memakai URL lama. GitHub biasanya mengalihkan tautan web lama, tetapi jangan mengandalkan pengalihan untuk semua integrasi.
+3. **Salin/pindahkan antar repository**: pilih file/folder dari repository aktif, pilih repository tujuan, lalu pilih folder tujuan melalui pohon folder.
    - Salin: sumber tetap ada.
    - Pindahkan: file dikirim dahulu ke repository tujuan, kemudian dihapus dari repository sumber.
    - Folder dan isi di dalamnya dipertahankan strukturnya.
    - Konflik nama/lokasi ditolak; tidak ada penimpaan otomatis.
    - Branch tujuan menggunakan branch utama repository tujuan.
    - Karena GitHub tidak menyediakan transaksi atomik lintas repository, jika penyalinan berhasil tetapi penghapusan sumber gagal, aplikasi memberi peringatan dan file sumber tetap aman.
-3. **Perlindungan repository melalui checkbox**: di jendela Semua repository, klik kolom Perlindungan pada baris repository untuk mengaktifkan atau menonaktifkan perlindungan. Status disimpan di pengaturan V8 dan tetap berlaku setelah aplikasi ditutup. Repository baru secara bawaan tidak dilindungi. Pengaturan lama yang sudah memiliki daftar perlindungan tetap dipertahankan dan dapat diubah melalui checkbox.
-4. **Hapus repository**: tersedia dari jendela daftar repository dan menu Lainnya. Memerlukan izin token yang sesuai. Ada dua konfirmasi dan harus mengetik nama lengkap repository persis. Repository yang sedang dilindungi tetap boleh dihapus; aplikasi hanya menampilkan peringatan tambahan. Perlindungan hanya membatasi operasi perubahan isi repository, bukan hak pemilik untuk menghapusnya.
+4. **Perlindungan repository melalui checkbox**: di jendela Semua repository, klik kolom Perlindungan pada baris repository untuk mengaktifkan atau menonaktifkan perlindungan. Status disimpan di pengaturan V8 dan tetap berlaku setelah aplikasi ditutup. Repository baru secara bawaan tidak dilindungi. Pengaturan lama yang sudah memiliki daftar perlindungan tetap dipertahankan dan dapat diubah melalui checkbox.
+5. **Hapus repository**: tersedia dari jendela daftar repository dan menu Lainnya. Memerlukan izin token yang sesuai. Ada dua konfirmasi dan harus mengetik nama lengkap repository persis. Repository yang sedang dilindungi tetap boleh dihapus; aplikasi hanya menampilkan peringatan tambahan. Perlindungan hanya membatasi operasi perubahan isi repository, bukan hak pemilik untuk menghapusnya.
 
 ## Fitur V7 yang dipertahankan
 
