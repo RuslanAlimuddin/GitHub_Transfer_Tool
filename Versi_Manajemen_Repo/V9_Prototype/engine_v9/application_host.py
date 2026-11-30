@@ -154,32 +154,35 @@ class ApplicationHost:
                 self._accepting_jobs = False
             self.failure_reason = type(exc).__name__ + ": " + str(exc)
             self.coordinator.enter_safe_mode("Application startup gagal: " + type(exc).__name__)
+            cleanup_errors = []
             try:
                 self._close_job_queue()
-            except Exception:
-                pass
+            except Exception as cleanup_exc:
+                cleanup_errors.append(cleanup_exc)
             try:
                 if self.worker_executor is not None and self.worker_executor.is_started:
                     self.worker_executor.stop(ShutdownDeadline.after(self.shutdown_timeout_seconds))
-            except Exception:
-                pass
+            except Exception as cleanup_exc:
+                cleanup_errors.append(cleanup_exc)
             try:
                 self._stop_activated_components()
-            except Exception:
-                pass
+            except Exception as cleanup_exc:
+                cleanup_errors.append(cleanup_exc)
             try:
                 self._checkpoint_journal()
-            except Exception:
-                pass
-            # Do not release the process guard if a partially activated
-            # component or worker could still be alive after failed startup.
+            except Exception as cleanup_exc:
+                cleanup_errors.append(cleanup_exc)
+            # The process guard protects journal ownership as well as live
+            # workers. Any failed cleanup phase, including checkpoint, keeps
+            # the guard handle for an explicit shutdown retry.
             components_stopped = not self.worker_active and not self.ui_active
             workers_stopped = self.worker_executor is None or not self.worker_executor.alive_workers
-            if components_stopped and workers_stopped:
+            if components_stopped and workers_stopped and not cleanup_errors:
                 try:
                     self._release_guard()
-                except Exception:
-                    pass
+                except Exception as cleanup_exc:
+                    cleanup_errors.append(cleanup_exc)
+            self.startup_cleanup_errors = tuple(type(item).__name__ for item in cleanup_errors)
             with self._lifecycle_lock:
                 self.state = HostState.FAILED
             raise ApplicationStartupError(
