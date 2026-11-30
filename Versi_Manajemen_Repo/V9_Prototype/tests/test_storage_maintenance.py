@@ -37,6 +37,8 @@ class StorageMaintenanceTests(unittest.TestCase):
         self.backup_path = root / "backup.sqlite3"
         self.source = SQLiteRecoveryJournal(self.source_path)
         self.target = SQLiteRecoveryJournal(self.target_path)
+        self.addCleanup(self.target.close)
+        self.addCleanup(self.source.close)
 
     def create_operation(self, journal, operation_id):
         return journal.create_operation(
