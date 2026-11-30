@@ -116,6 +116,52 @@ class MockTransferWorkflowTests(unittest.TestCase):
         )
         self.assertIn("docs/a.txt", backend.source_path_shas)
 
+    def test_multi_file_move_verifies_all_items_before_deleting_any(self):
+        items = (
+            TransferItem("docs/a.txt", "archive/a.txt", "blob-A"),
+            TransferItem("docs/b.txt", "archive/b.txt", "blob-B"),
+            TransferItem("images/c.png", "archive/c.png", "blob-C"),
+        )
+        plan = TransferPlan(uuid4(), self.src_snap, self.dst_snap, items, move=True)
+        source = {"docs/a.txt": "blob-A", "docs/b.txt": "blob-B", "images/c.png": "blob-C"}
+        destination = {"archive/a.txt": None, "archive/b.txt": None, "archive/c.png": None}
+        backend = self.backend(source_path_shas=dict(source), destination_path_shas=dict(destination))
+        result = MockTransferWorkflowAdapter(backend).execute(plan, self.src_snap, self.dst_snap, source, destination)
+        self.assertEqual(result.status, OperationStatus.SUCCESS)
+        self.assertEqual([call[0] for call in backend.calls], ["copy", "verify_destination", "refresh_source", "delete_source"])
+        self.assertEqual(backend.source_path_shas, {})
+        self.assertEqual({key: backend.destination_path_shas[key] for key in destination},
+                         {"archive/a.txt": "blob-A", "archive/b.txt": "blob-B", "archive/c.png": "blob-C"})
+
+    def test_one_bad_destination_blob_blocks_entire_multi_file_delete(self):
+        items = (TransferItem("docs/a.txt", "archive/a.txt", "blob-A"),
+                 TransferItem("docs/b.txt", "archive/b.txt", "blob-B"))
+        plan = TransferPlan(uuid4(), self.src_snap, self.dst_snap, items, move=True)
+        source = {"docs/a.txt": "blob-A", "docs/b.txt": "blob-B"}
+        destination = {"archive/a.txt": None, "archive/b.txt": None}
+        backend = self.backend(source_path_shas=dict(source), destination_path_shas=dict(destination))
+        def incomplete_copy(_plan):
+            backend.calls.append(("copy",))
+            backend.destination_path_shas.update({"archive/a.txt": "blob-A", "archive/b.txt": "wrong-blob"})
+            return "mock-commit"
+        backend.copy_to_destination = incomplete_copy
+        result = MockTransferWorkflowAdapter(backend).execute(plan, self.src_snap, self.dst_snap, source, destination)
+        self.assertEqual(result.status, OperationStatus.PARTIAL)
+        self.assertNotIn("delete_source", [call[0] for call in backend.calls])
+        self.assertEqual(set(backend.source_path_shas), set(source))
+
+    def test_one_changed_source_blocks_entire_multi_file_delete(self):
+        items = (TransferItem("docs/a.txt", "archive/a.txt", "blob-A"),
+                 TransferItem("docs/b.txt", "archive/b.txt", "blob-B"))
+        plan = TransferPlan(uuid4(), self.src_snap, self.dst_snap, items, move=True)
+        source = {"docs/a.txt": "blob-A", "docs/b.txt": "blob-B"}
+        destination = {"archive/a.txt": None, "archive/b.txt": None}
+        backend = self.backend(source_path_shas=dict(source), destination_path_shas=dict(destination),
+                               mutate_source_on_refresh={"docs/b.txt": "blob-B-new"})
+        result = MockTransferWorkflowAdapter(backend).execute(plan, self.src_snap, self.dst_snap, source, destination)
+        self.assertEqual(result.status, OperationStatus.PARTIAL)
+        self.assertNotIn("delete_source", [call[0] for call in backend.calls])
+        self.assertEqual(set(backend.source_path_shas), set(source))
     def test_adapter_rejects_second_execution(self):
         backend = self.backend()
         adapter = MockTransferWorkflowAdapter(backend)
