@@ -1253,3 +1253,49 @@ Kalimat pemanggil berikutnya:
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 40. Audit UI-facing adapter dan shutdown orchestration RecoveryDiagnosticsService pada Checkpoint 41.”**
 
+
+
+## Titik lanjut terbaru — Checkpoint 41 (1 Desember 2026)
+
+Branch: v9-engine-foundation. Jangan ubah V8 atau merge ke main.
+
+### Checkpoint 41 selesai
+File baru:
+- engine_v9/recovery_diagnostics_adapter.py
+- tests/test_recovery_diagnostics_adapter.py
+
+Isi:
+- RecoveryDiagnosticsPort dengan hanya request_refresh(), poll_result(), shutdown(deadline).
+- RecoveryDiagnosticsClient sebagai facade UI; tidak mengekspos engine/journal/host.
+- RecoveryCenterShutdownOrchestrator dengan satu ShutdownDeadline absolut.
+- Orchestrator menutup coordinator admission terlebih dahulu, menghentikan diagnostics worker, lalu meneruskan sisa deadline ke ApplicationHost.
+- Jika diagnostics timeout: host tidak di-shutdown; journal dan guard tetap dipegang, tetapi host.is_ready false dan job baru ditolak.
+- Jika host checkpoint gagal setelah diagnostics berhenti, guard dipertahankan oleh ApplicationHost dan retry dimungkinkan.
+- Test nyata RecoveryDiagnostics + SQLite, writer concurrency, read-failure redaction, shutdown timeout/retry, host checkpoint failure.
+
+### CI final
+Run https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46527151619
+Commit kode diuji: 4726ed20d646c8cca9cc49ce40458e10d8140236
+- Ubuntu: 240 tests, 239 passed, 1 skipped.
+- Windows: 240 tests, 240 passed.
+- Compileall sukses di kedua OS.
+- Kedua job SUCCESS.
+
+### Batas
+- Belum ada Tkinter integration atau UI polling.
+- Tidak ada perubahan pada V8.
+- Tidak ada GitHub API/HTTP/credential/remote mutation.
+- Tidak ada merge ke main.
+
+### Tugas berikutnya — Checkpoint 42
+Audit application composition/lifecycle owner sebelum GUI:
+1. Tentukan composition root yang membuat ApplicationHost, RecoveryDiagnostics, RecoveryDiagnosticsService, RecoveryDiagnosticsClient, shutdown orchestrator, dan Tkinter root.
+2. UI hanya menerima RecoveryDiagnosticsPort/client; jangan beri referensi Host/Journal/Coordinator.
+3. Rancang polling Tkinter after() di main thread; simpan after token dan batalkan sebelum service shutdown.
+4. Urutan shutdown: tutup admission → batalkan polling → service.shutdown(shared_deadline) → host.shutdown(remaining) → root.destroy().
+5. Uji shutdown saat refresh idle, saat snapshot aktif, dan saat deadline timeout.
+6. Jangan integrasikan halaman Recovery Center ke Tkinter shell sampai audit komposisi dan lifecycle lulus.
+
+Kalimat pemanggil:
+Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 41. Audit application composition root dan lifecycle Tkinter polling/shutdown Recovery Center pada Checkpoint 42. Jangan integrasikan halaman UI dulu.
+
