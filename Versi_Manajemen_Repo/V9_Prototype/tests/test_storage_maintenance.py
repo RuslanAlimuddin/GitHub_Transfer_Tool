@@ -57,7 +57,7 @@ class StorageMaintenanceTests(unittest.TestCase):
             ).fetchone()[0], 1)
             self.assertEqual(conn.execute(
                 "SELECT value FROM journal_meta WHERE key='schema_version'"
-            ).fetchone()[0], "2")
+            ).fetchone()[0], "3")
 
     def test_backup_rejects_active_database_as_destination(self):
         with self.assertRaises(ValueError):
