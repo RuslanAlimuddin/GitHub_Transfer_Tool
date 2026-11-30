@@ -306,3 +306,39 @@ Melanjutkan Checkpoint 06 dengan membaca validasi path/branch, dialog dan rencan
 
 ### Langkah berikutnya
 Rancang kontrak adapter/engine V9 berdasarkan Checkpoint 06–07: model Repository/Branch/Tree Snapshot, operasi mutasi dengan expected head/path SHA, GitHub client dengan retry aman, Job Manager, konfigurasi tervalidasi, serta Protection Service. Setelah kontrak disepakati, buat modul V9 terpisah dan uji pada repository percobaan.
+
+
+## 14. Checkpoint 08 — rancangan kontrak Engine V9 (30 November 2026)
+
+### Dokumen rancangan
+Dibuat dokumen baru: `KONTRAK_ENGINE_V9.md`.
+
+Cakupan rancangan:
+- Arsitektur berlapis: Presentation/Skin UI, Application Services, Domain Contracts, Safety Services, Infrastructure.
+- Model RepositoryIdentity, BranchSnapshot, TreeEntry, MutationPlan, PathPrecondition, OperationResult.
+- Precondition expected HEAD SHA dan expected path SHA untuk semua operasi tulis.
+- Penolakan operasi yang memerlukan tree lengkap bila snapshot truncated.
+- GitHubClient dengan error terstruktur, rate-limit, timeout, dan retry berdasarkan keamanan/idempotensi.
+- ConfigurationStore tervalidasi dan penyimpanan atomik; token tidak disimpan default.
+- ProtectionService berbasis repository ID atau owner/name.
+- JobManager dengan status lifecycle, pembatalan kooperatif, hasil parsial/tidak pasti, dan shutdown aman.
+- DownloadManager dengan collision policy dan file sementara .part.
+- Alur transfer lintas repository dengan verifikasi ulang sumber sebelum delete.
+- Validasi path/branch, kontrak setiap use case mutasi, dan 15 pengujian keselamatan minimum.
+
+### Keputusan desain default yang direkomendasikan
+1. Read-only melarang perubahan isi/branch, tetapi tidak otomatis melarang rename/delete repository; administrasi memakai konfirmasi destruktif tersendiri.
+2. Snapshot basi selalu menghentikan operasi dan meminta refresh/preview ulang.
+3. Transfer move yang gagal menghapus sumber berstatus partial; salinan tujuan dipertahankan.
+4. Token tidak disimpan antar sesi pada versi awal.
+5. Download tidak menimpa file lokal tanpa pilihan eksplisit.
+
+### Status
+- Rancangan kontrak telah ditulis sebagai dokumen spesifikasi, belum menjadi kode.
+- Belum ada pengujian unit/mock karena belum ada implementasi.
+- Tidak ada file V8 yang diubah.
+- Tidak ada operasi GitHub nyata yang dijalankan oleh aplikasi.
+- Kontrak harus ditinjau pengguna sebelum implementasi fondasi dimulai.
+
+### Langkah berikutnya
+Tinjau lima keputusan default pada bagian 16 `KONTRAK_ENGINE_V9.md`. Setelah disetujui, mulai Tahap A: kontrak Python minimal dan test harness/mocks untuk membuktikan precondition, error, retry, pembatalan, dan hasil partial/uncertain. Jangan mengaktifkan API mutasi nyata.
