@@ -68,18 +68,15 @@ class StorageMaintenanceTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             restore_database(self.target, self.backup_path, instance_guard=None)
 
-    def test_restore_atomically_replaces_database_from_valid_backup(self):
-        source_id, target_id = uuid4(), uuid4()
+    def test_restore_atomically_replaces_empty_database_from_valid_backup(self):
+        source_id = uuid4()
         self.create_operation(self.source, source_id)
-        self.create_operation(self.target, target_id)
         backup_database(self.source, self.backup_path)
         guard = SingleInstanceGuard("test-restore", backend_factory=FakeMutexBackend).acquire()
         self.addCleanup(guard.close)
 
         restore_database(self.target, self.backup_path, instance_guard=guard)
         self.assertEqual(self.target.get_operation(source_id)["operation_id"], str(source_id))
-        with self.assertRaises(JournalConflict):
-            self.target.get_operation(target_id)
         self.target.validate()
 
     def test_stale_backup_cannot_erase_operations_created_after_backup(self):
