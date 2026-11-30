@@ -656,39 +656,43 @@ Tugas berikutnya: Checkpoint 28 — rancang dan implementasikan application host
 Frasa untuk melanjutkan di percakapan baru: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 27.”**
 
  
-## Titik lanjut terbaru — Checkpoint 28 (30 November 2026)
+## Titik lanjut terbaru — Checkpoint 29 (30 November 2026)
 
 Branch aktif: `v9-engine-foundation`.
 
 Baca terlebih dahulu:
-- `STATUS_AUDIT_TERKINI.md` bagian Checkpoint 28.
-- `DESAIN_PERSISTENT_RECOVERY_JOURNAL_V9.md` bagian Application Host.
-- `TEST_PLAN_PERSISTENT_RECOVERY_JOURNAL_V9.md` hasil Checkpoint 28.
+- `STATUS_AUDIT_TERKINI.md` bagian Checkpoint 29.
 - `engine_v9/application_host.py`
+- `engine_v9/coordinated_workflow.py`
 - `engine_v9/recovery_bootstrap.py`
-- `engine_v9/instance_guard.py`
 - `engine_v9/recovery_journal.py`
+- `engine_v9/concurrency.py`
 - `tests/test_application_host.py`
+- `tests/test_host_workflow_integration.py`
 
-Checkpoint 28 membangun Application Host lokal/mock-only:
-- urutan startup: acquire guard → open/migrate journal → recovery bootstrap → retensi terminal → UI → worker;
-- UI dan worker hanya boleh aktif setelah recovery berhasil;
-- kegagalan startup masuk SAFE_MODE, membersihkan komponen yang sempat aktif, dan melepas guard;
-- shutdown menghentikan worker sebelum UI, menutup coordinator, mengarantina lease unresolved, lalu melepas guard;
-- state host: NEW, STARTING, READY, STOPPING, STOPPED, FAILED.
+Checkpoint 29 menambahkan:
+- `ApplicationHost.submit_job()` sebagai admission gate; hanya menerima pekerjaan ketika host READY dan UI/worker aktif.
+- `HostJobRejected` untuk menolak submission saat STARTING, STOPPING, STOPPED, FAILED, atau komponen belum aktif.
+- lifecycle lock yang menyerialisasi penerimaan job terhadap transisi STOPPING.
+- integration harness ApplicationHost + `CoordinatedMockTransferWorkflow` + SQLite journal.
+- skenario timeout setelah mock copy effect, host restart, recovery dua resource ke quarantine sebelum UI/worker aktif, dan bukti bahwa percobaan ulang ditolak sebelum backend mock dipanggil.
+- tes kegagalan bootstrap/migrasi fail-closed.
+- tes bahwa mutex host mencegah instance kedua memperoleh guard yang dibutuhkan untuk restore selama host aktif.
 
 Verifikasi CI:
-- Run: `46395901790`
-- Commit kode diuji: `8304b9afabb5425b541d97f151fb8bf1df72142a`
+- Run: `46400818860`
+- Commit diuji: `36c840aadc7293291d57ca0c89d6d7d1a1051036`
 - Compileall SUCCESS.
-- **165 tests: 164 passed, 1 skipped** (native Windows mutex test dilewati di runner Ubuntu).
+- **170 tests: 169 passed, 1 skipped** (native Windows mutex dilewati di runner Ubuntu).
 
-Batas:
-- ApplicationHost adalah lifecycle engine, belum GUI/desktop entrypoint.
-- UI/worker berupa callback; tidak ada transfer GitHub nyata.
-- Windows native mutex masih perlu tes pada Windows.
-- Jangan mengubah V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa izin eksplisit.
+Catatan batas:
+- `submit_job` merupakan admission gate, bukan worker pool. Submitter harus cepat melakukan enqueue/handoff; jangan menjalankan pekerjaan panjang langsung di callback.
+- Tes backup/restore memverifikasi eksklusivitas mutex; tidak melakukan restore bersamaan dengan host aktif.
+- UI masih callback abstrak, belum GUI desktop.
+- Windows native mutex masih perlu diuji pada runner Windows.
+- Tidak ada transport/API GitHub, credentials, atau mutasi remote.
+- V8 tidak diubah; tidak merge ke `main`.
 
-Tugas berikutnya: Checkpoint 29 — integration harness yang menghubungkan ApplicationHost dengan coordinated mock workflow. Buktikan gate job hanya terbuka saat HostState.READY; shutdown menolak job baru; unresolved journal pulih saat host baru dibuka; startup failure tetap fail-closed. Pertimbangkan Windows CI untuk native mutex. Jangan membuat GUI penuh atau transport GitHub nyata dulu.
+Tugas berikutnya: Checkpoint 30 — audit race antara enqueue, worker stop, dan shutdown; tetapkan kontrak worker adapter agar semua pekerjaan hanya masuk melalui host admission gate; uji beberapa unresolved operations dan konflik resource; tambahkan CI Windows untuk native mutex jika runner tersedia. Jangan membuat GUI penuh atau mengaktifkan transport GitHub nyata.
 
-Frasa untuk melanjutkan di percakapan baru: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 28.”**
+Frasa untuk melanjutkan di percakapan baru: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 29.”**
