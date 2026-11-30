@@ -1181,3 +1181,65 @@ Checkpoint 29: audit integrasi lifecycle lebih dalam:
 - uji startup ketika migrasi gagal, ketika guard contention, dan ketika backup/restore berlangsung;
 - pertimbangkan Windows CI untuk native mutex.
 Jangan membuat UI desktop penuh atau transport GitHub nyata sebelum lifecycle harness terbukti.
+
+
+## Checkpoint 29 — Host Job Gate dan Integrasi Recovery Workflow (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+### Perubahan implementasi
+
+File yang diperbarui:
+- `engine_v9/application_host.py`
+- `engine_v9/__init__.py`
+
+File tes:
+- `tests/test_application_host.py`
+- `tests/test_host_workflow_integration.py`
+
+1. **Admission gate (gerbang penerimaan job)**
+   - `ApplicationHost.submit_job(submitter, *args, **kwargs)` menjadi jalur penerimaan pekerjaan melalui host.
+   - Pekerjaan hanya diterima jika `host.is_ready` benar: state READY dan UI/worker aktif.
+   - Callback worker yang mencoba submit saat `worker_start` masih berlangsung ditolak dengan `HostJobRejected`.
+   - Saat shutdown, host menutup admission gate dan menetapkan STOPPING di bawah lifecycle lock sebelum coordinator ditutup.
+   - Pemeriksaan dan pemanggilan submitter diserialisasi terhadap transisi STOPPING. Submitter harus berupa fungsi enqueue/handoff yang cepat kembali, bukan fungsi untuk menjalankan pekerjaan panjang secara langsung.
+   - `HostJobRejected` diekspor dari package `engine_v9`.
+
+2. **Integrasi host + coordinated mock workflow**
+   - Harness menjalankan `CoordinatedMockTransferWorkflow` melalui `ApplicationHost.submit_job`.
+   - Skenario copy mock yang mengalami timeout setelah efek lokal menghasilkan UNCERTAIN dan durable state QUARANTINED.
+   - Setelah host pertama ditutup dan host kedua membuka database yang sama, dua resource unresolved dipulihkan menjadi quarantine sebelum callback UI maupun worker berjalan.
+   - Percobaan pekerjaan baru pada resource tersebut ditolak coordinator sebelum backend mock dipanggil. Tidak ada auto-retry.
+
+3. **Startup failure dan backup/restore guard**
+   - Tes tambahan membuktikan kegagalan bootstrap/migrasi tidak mengaktifkan UI/worker, melepas guard, dan mengaktifkan SAFE_MODE.
+   - Tes tambahan membuat backup ketika host aktif lalu memastikan proses kedua tidak dapat memperoleh mutex yang diperlukan untuk restore selama host pertama masih berjalan.
+   - Guard contention tetap menghentikan startup sebelum database/UI diaktifkan.
+
+### Verifikasi CI
+
+- GitHub Actions run: [46400818860](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46400818860)
+- Commit yang diuji: `36c840aadc7293291d57ca0c89d6d7d1a1051036`.
+- Compileall: SUCCESS.
+- Unittest: **170 tests, 169 passed, 1 skipped**.
+- Satu tes yang dilewati adalah tes native Windows mutex karena runner yang digunakan adalah Ubuntu; backend fake dan guard contention diuji di CI.
+
+### Batas dan catatan teknis
+
+- `submit_job` adalah gerbang admission, bukan worker pool atau scheduler. Integrasi desktop nanti harus mengirim callback enqueue/handoff melalui gerbang ini.
+- Test restore memastikan mutex host mencegah instance kedua memperoleh guard; tes ini tidak menjalankan restore bersamaan dengan host aktif.
+- Windows native mutex masih memerlukan verifikasi pada runner Windows.
+- UI tetap callback abstrak; belum ada GUI desktop.
+- Workflow dan backend tetap mock-only. Tidak ada HTTP/API GitHub, credential, atau mutasi repository remote.
+- V8 tidak diubah dan tidak ada merge ke `main`.
+
+### Langkah berikutnya
+
+Checkpoint 30 sebaiknya berfokus pada:
+1. Audit race condition antara submitter enqueue, worker stop, dan shutdown deadline.
+2. Tentukan kontrak worker adapter yang hanya menerima pekerjaan melalui `submit_job`; jangan biarkan UI memanggil workflow secara langsung.
+3. Uji recovery untuk beberapa unresolved operations dengan resource berbeda, termasuk kasus konflik/overlap yang harus memicu SAFE_MODE.
+4. Tambahkan CI Windows untuk native named mutex bila runner tersedia.
+5. Pertahankan seluruh tes mock-only sebelum merancang entrypoint desktop.
+
+Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
