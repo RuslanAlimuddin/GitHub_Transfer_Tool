@@ -187,7 +187,7 @@ class ConcurrencyCoordinatorTests(unittest.TestCase):
         snapshot = self.coordinator.snapshot()
         self.assertEqual(len(snapshot["recovery_records"]), 1)
         self.assertEqual(len(snapshot["quarantined_resources"]), 2)
-        with self.assertRaises(CoordinatorBusy):
+        with self.assertRaises(CoordinatorClosing):
             self.coordinator.acquire(uuid4(), [self.a])
         self.coordinator.reconcile(self.a, "source verified", "safe")
         self.coordinator.reconcile(self.b, "destination verified", "safe")
