@@ -1061,7 +1061,7 @@ Branch: `v9-engine-foundation`.
 1. **Schema migration v1 → v2**
    - `SCHEMA_VERSION = 2`.
    - Migration runner dijalankan saat journal lama dibuka.
-   - Migrasi v2 menambahkan index `idx_operations_retention(state, updated_at_utc)`.
+   - Rangkaian migrasi v1 → v2 → v3: v2 memperkenalkan index retensi; v3 mengubah index ke `updated_at_utc` agar hitungan 90 hari dimulai dari pembaruan status terminal.
    - Perubahan schema dan metadata version dilakukan dalam satu transaksi.
    - Versi lebih baru dari aplikasi saat ini ditolak; tidak ada downgrade otomatis.
    - Jika migrasi gagal, transaksi rollback dan journal gagal dibuka secara fail-closed.
@@ -1098,7 +1098,7 @@ Branch: `v9-engine-foundation`.
 - Tes backup/restore: backup valid, restore atomik, corrupt backup tidak mengganti database aktif, restore tanpa mutex ditolak.
 - Tes guard: ownership, duplikasi, release, dan nama mutex stabil per identitas pengguna.
 - Tes retensi: old terminal terhapus, recent terminal tetap, tepat pada batas tetap, unresolved lama tetap.
-- GitHub Actions run: [46394402881](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46393844284)
+- GitHub Actions run: [46394402881](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46394402881)
 - Commit kode terakhir yang diuji: `4b41929b825637cebd4925db6c5617976d7bc598`.
 - `compileall`: SUCCESS.
 - `unittest`: **159 tests, 158 passed, 1 skipped**. Satu tes native Windows mutex dilewati karena runner CI adalah Ubuntu; pengujian guard berbasis backend fake tetap lulus.
