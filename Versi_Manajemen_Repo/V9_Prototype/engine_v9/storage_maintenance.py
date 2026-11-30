@@ -52,6 +52,55 @@ def backup_database(journal: SQLiteRecoveryJournal, backup_path: str | Path) -> 
             pass
 
 
+def _assert_restore_preserves_active_history(active_path: Path, backup_path: Path) -> None:
+    """Reject stale backups that would erase operations/events written since backup."""
+    active = backup = None
+    try:
+        active = sqlite3.connect(str(active_path))
+        backup = sqlite3.connect(str(backup_path))
+        active_ops = active.execute(
+            "SELECT operation_id, state, last_stage, remote_outcome FROM operations"
+        ).fetchall()
+        for operation_id, state, stage, outcome in active_ops:
+            saved = backup.execute(
+                "SELECT state, last_stage, remote_outcome FROM operations WHERE operation_id=?",
+                (operation_id,),
+            ).fetchone()
+            if saved is None:
+                raise JournalIntegrityError(
+                    "Restore ditolak: backup lebih lama dan tidak memuat operasi aktif yang tercatat."
+                )
+            if saved != (state, stage, outcome):
+                raise JournalIntegrityError(
+                    "Restore ditolak: backup akan menurunkan status recovery operasi."
+                )
+            active_events = active.execute(
+                "SELECT sequence_no, idempotency_key, event_type, stage, details_json "
+                "FROM operation_events WHERE operation_id=? ORDER BY sequence_no",
+                (operation_id,),
+            ).fetchall()
+            backup_events = backup.execute(
+                "SELECT sequence_no, idempotency_key, event_type, stage, details_json "
+                "FROM operation_events WHERE operation_id=? ORDER BY sequence_no",
+                (operation_id,),
+            ).fetchall()
+            if backup_events[:len(active_events)] != active_events:
+                raise JournalIntegrityError(
+                    "Restore ditolak: backup tidak memuat seluruh event journal aktif."
+                )
+    except JournalIntegrityError:
+        raise
+    except sqlite3.DatabaseError as exc:
+        raise JournalIntegrityError(
+            "Perbandingan backup dengan journal aktif gagal; restore dibatalkan."
+        ) from exc
+    finally:
+        if backup is not None:
+            backup.close()
+        if active is not None:
+            active.close()
+
+
 def restore_database(
     journal: SQLiteRecoveryJournal, backup_path: str | Path, *, instance_guard,
 ) -> None:
@@ -78,6 +127,10 @@ def restore_database(
 
         # The process mutex prevents a second V9 instance. A successful truncate
         # checkpoint is also required before replacing the active WAL database.
+        # Never silently roll back local recovery knowledge. A backup may be
+        # restored only if it contains every operation/event currently present.
+        _assert_restore_preserves_active_history(journal.path, staged)
+
         current = journal._connect()
         checkpoint = current.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
         if not checkpoint or checkpoint[0] != 0:
