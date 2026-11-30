@@ -21,7 +21,6 @@ class RecoveryBootstrapTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "recovery.sqlite3"
         self.journal = SQLiteRecoveryJournal(self.path)
-        self.addCleanup(self.journal.checkpoint)
         self.coordinator = ConcurrencyCoordinator()
 
     def make_unresolved(self, state="LEASED"):
