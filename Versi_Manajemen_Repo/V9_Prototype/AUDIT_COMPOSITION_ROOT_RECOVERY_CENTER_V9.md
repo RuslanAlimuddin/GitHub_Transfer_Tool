@@ -186,3 +186,32 @@ Bukti tes final Checkpoint 43:
 - CI run [46528944403](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46528944403).
 
 Batas yang tetap belum diuji: tidak ada Tk root/display sungguhan, karena controller belum di-wire ke shell. Checkpoint 44 harus menambahkan fake-root composition harness dan mengaudit startup/partial-construction cleanup sebelum integrasi halaman.
+
+
+## 13. Checkpoint 44 — composition root dan startup cleanup audit
+
+Temuan tambahan: startup cleanup ApplicationHost sebelumnya dapat menelan kegagalan journal checkpoint lalu melepas process guard jika UI/worker sudah berhenti. Ini berisiko karena guard juga melindungi kepemilikan journal.
+
+Perbaikan:
+- Startup cleanup kini mengumpulkan error dari semua fase.
+- Guard hanya dilepas bila seluruh fase cleanup sukses, komponen berhenti, dan tidak ada worker aktif.
+- Checkpoint failure mempertahankan guard dan dapat dipulihkan melalui retry ApplicationHost.shutdown().
+- Tes khusus membuktikan guard tetap dipegang setelah checkpoint gagal saat startup cleanup.
+
+Composition root baru `engine_v9/recovery_center_application.py`:
+- Memiliki root port, host, diagnostics, service, client, orchestrator, controller.
+- Host recovery dan aktivasi selesai sebelum diagnostics service dimulai.
+- Partial startup selalu menghentikan diagnostics sebelum host journal checkpoint.
+- Bila diagnostics timeout, host/journal/guard/root dipertahankan.
+- UI mendapat diagnostics port sempit; tidak menerima object host/coordinator/journal/service/orchestrator.
+- Root destroy hanya dilakukan setelah cleanup sukses.
+- Tidak ada import Tkinter; root nyata belum disambungkan.
+
+Fake-root harness `tests/test_recovery_center_application.py` menguji urutan lifecycle, polling, timer cancellation, active snapshot timeout, retry, host checkpoint failure, partial startup, dan partial cleanup timeout.
+
+CI run [46530496014](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46530496014):
+- Ubuntu 257 tests, 256 pass, 1 skip.
+- Windows 257 pass.
+- Compileall sukses pada kedua OS.
+
+Status: temuan startup cleanup ditutup pada tingkat composition/host. Integrasi ke desktop shell masih ditunda sampai Checkpoint 45.
