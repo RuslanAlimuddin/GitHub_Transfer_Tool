@@ -1,7 +1,7 @@
 """Composition root for the future read-only Recovery Center lifecycle.
 
-No Tkinter import is required: the real Tk root is injected through its tiny
-scheduler/destroy port. This keeps lifecycle ordering testable headlessly.
+Core startup may run on a bootstrap worker. Tk controller attachment and every
+root/UI callback are explicitly main-thread operations.
 """
 from __future__ import annotations
 
@@ -91,7 +91,8 @@ class RecoveryCenterApplication:
     def startup_cleanup_error_codes(self) -> tuple[str, ...]:
         return self._startup_cleanup_error_codes
 
-    def start(self) -> "RecoveryCenterApplication":
+    def start(self, *, defer_ui: bool = False) -> "RecoveryCenterApplication":
+        """Start durable host/diagnostics; optionally defer Tk binding to main thread."""
         if self._state is not RecoveryCenterApplicationState.NEW:
             raise RecoveryCenterApplicationStartupError("Application composition hanya dapat dimulai sekali.")
         self._state = RecoveryCenterApplicationState.STARTING
@@ -103,28 +104,36 @@ class RecoveryCenterApplication:
             self._service.start()
             self._client = RecoveryDiagnosticsClient(self._service)
             self._orchestrator = RecoveryCenterShutdownOrchestrator(self._client, self._host)
-            self._controller = RecoveryCenterTkController(
-                self._client,
-                self._orchestrator,
-                self._root,
-                on_result=self._on_result,
-                on_shutdown_blocked=self._controller_shutdown_blocked,
-                on_destroy=self._controller_destroy,
-            )
-            self._state = RecoveryCenterApplicationState.RUNNING
+            if not defer_ui:
+                self.attach_ui_controller()
             return self
         except BaseException as exc:
             self._state = RecoveryCenterApplicationState.STARTUP_BLOCKED
-            self._cleanup_partial_startup()
+            self._cleanup_partial_startup(notify_ui=not defer_ui)
             raise RecoveryCenterApplicationStartupError(
                 "Startup Recovery Center gagal; status cleanup harus diperiksa."
             ) from exc
 
-    def _cleanup_partial_startup(self) -> None:
+    def attach_ui_controller(self) -> None:
+        """Bind Tk callbacks on the caller thread after background startup succeeds."""
+        if self._state is not RecoveryCenterApplicationState.STARTING:
+            raise RecoveryCenterApplicationStartupError("UI controller hanya dapat dipasang setelah core startup.")
+        if self._client is None or self._orchestrator is None:
+            raise RecoveryCenterApplicationStartupError("Diagnostics belum siap untuk UI.")
+        self._controller = RecoveryCenterTkController(
+            self._client,
+            self._orchestrator,
+            self._root,
+            on_result=self._on_result,
+            on_shutdown_blocked=self._controller_shutdown_blocked,
+            on_destroy=self._controller_destroy,
+        )
+        self._state = RecoveryCenterApplicationState.RUNNING
+
+    def _cleanup_partial_startup(self, *, notify_ui: bool) -> None:
         deadline = ShutdownDeadline.after(self._shutdown_timeout_seconds)
         errors = []
-        # A service may have been partially constructed/started. Stop it before
-        # allowing ApplicationHost to checkpoint or close its journal.
+        # Stop a partially-created diagnostics reader before host journal close.
         if self._service is not None:
             try:
                 self._service.shutdown(deadline)
@@ -138,16 +147,34 @@ class RecoveryCenterApplication:
         self._startup_cleanup_error_codes = tuple(errors)
         if not errors:
             self._state = RecoveryCenterApplicationState.CLOSED
-            self._destroy_root()
+            if notify_ui:
+                self._destroy_root()
         else:
             self._state = RecoveryCenterApplicationState.STARTUP_BLOCKED
+            if notify_ui:
+                self._on_shutdown_blocked(
+                    "Startup gagal dan cleanup belum aman. Jendela, journal, dan guard dipertahankan."
+                )
+
+    def retry_partial_startup_cleanup(self) -> RecoveryCenterApplicationState:
+        """Retry cleanup on a background thread; never calls Tk or UI callbacks."""
+        if self._controller is not None:
+            raise RuntimeError("Gunakan controller shutdown setelah UI controller tersedia.")
+        if self._state is not RecoveryCenterApplicationState.STARTUP_BLOCKED:
+            return self._state
+        self._cleanup_partial_startup(notify_ui=False)
+        return self._state
+
+    def finish_partial_startup_cleanup_on_ui(self) -> None:
+        """Deliver the result of background cleanup on the Tk main thread."""
+        if self._state is RecoveryCenterApplicationState.CLOSED:
+            self._destroy_root()
+        elif self._state is RecoveryCenterApplicationState.STARTUP_BLOCKED:
             self._on_shutdown_blocked(
                 "Startup gagal dan cleanup belum aman. Jendela, journal, dan guard dipertahankan."
             )
 
     def _destroy_root(self) -> None:
-        # Called synchronously during startup cleanup on the thread that
-        # created the root, or by the controller on the Tk main thread.
         self._root.destroy()
 
     def _controller_destroy(self) -> None:
@@ -162,8 +189,9 @@ class RecoveryCenterApplication:
         if self._state is RecoveryCenterApplicationState.CLOSED:
             return
         if self._controller is None:
-            # Partial startup has no UI controller; retry ordered cleanup.
-            self._cleanup_partial_startup()
+            # Compatibility path for synchronous/headless callers. A desktop
+            # bootstrap must use retry_partial_startup_cleanup on its worker.
+            self._cleanup_partial_startup(notify_ui=True)
             return
         controller_state = self._controller.state.value
         if controller_state == "closing":
