@@ -603,3 +603,35 @@ Temuan yang harus menjadi syarat pengujian Checkpoint 39:
 | Query exception | Fail-closed, tidak meneruskan raw exception text |
 
 Uji GUI dan diagnostics worker belum termasuk Checkpoint 39. Service dan UI integration baru boleh dibuat setelah kontrak read snapshot konsisten lulus.
+
+
+## Checkpoint 39 — konsistensi snapshot read-only (hasil test)
+
+CI run [46525082435](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46525082435), commit kode `e27e1eedfd48cfcdf11c76e16ce0d33580a31beb`.
+
+| Test | Hasil |
+|---|---|
+| Unresolved summary + seluruh resource dalam satu joined query/read transaction | LULUS |
+| Terminal operation tidak muncul dalam recovery snapshot | LULUS |
+| SQLite authorizer menolak INSERT/UPDATE/DELETE/schema write/checkpoint/journal_mode saat snapshot | LULUS |
+| Writer mengubah pasangan operation state + resource state dalam transaksi bersamaan dengan reader | LULUS; tidak terlihat pasangan campuran |
+| RecoveryDiagnostics tidak memanggil full `validate()` saat refresh normal | LULUS |
+| RecoveryDiagnostics tidak menggunakan legacy list + per-operation `get_operation()` | LULUS |
+| Journal corrupt tetap fail-closed tanpa recreate/overwrite | LULUS |
+| Redaction/allowlist report tetap terjaga | LULUS |
+
+Hasil CI:
+- Ubuntu: 226 tests, 225 passed, 1 skipped (native Windows mutex).
+- Windows: 226 tests, 226 passed.
+- Compileall sukses pada kedua OS.
+
+Batas: transaksi baca membuat summary dan resources konsisten terhadap SQLite journal. Coordinator in-memory tetap sumber sinkronisasi terpisah dan tidak dijanjikan atomic lintas komponen.
+
+### Checkpoint 40 — target sebelum service/UI
+- Satu diagnostics worker thread; jangan pakai WorkerExecutor/HostWorkerQueue.
+- Satu refresh aktif dan coalescing.
+- Bounded result queue dan request ID untuk menolak hasil stale.
+- UI-facing port sempit, immutable output, error redacted.
+- Shutdown deadline: reader selesai sebelum host checkpoint.
+- Tidak ada Tkinter dependency pada service.
+- Tidak ada integrasi GUI pada checkpoint ini.
