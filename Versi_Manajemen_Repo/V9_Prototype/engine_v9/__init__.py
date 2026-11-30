@@ -14,6 +14,7 @@ from .coordinated_workflow import CoordinatedMockTransferWorkflow
 from .recovery_bootstrap import RecoveryBootstrap, RecoveryStartupError
 from .application_host import ApplicationHost, ApplicationStartupError, HostJobRejected, HostState
 from .worker_queue import HostWorkerQueue, QueuedJob, WorkerQueueClosed, WorkerQueueError, WorkerQueueFull, WorkerQueueState
+from .worker_executor import ShutdownDeadline, ShutdownDeadlineExceeded, WorkerExecutor, WorkerExecutorError
 from .identity import CanonicalRepositoryIdentityResolver, RepositoryIdentityConflict
 from .recovery_journal import (
     JournalConflict, JournalError, JournalIntegrityError, SQLiteRecoveryJournal,
@@ -36,6 +37,7 @@ __all__ = [
     "MockTransferBackend", "MockTransferWorkflowAdapter", "CoordinatedMockTransferWorkflow",
     "CanonicalRepositoryIdentityResolver", "RepositoryIdentityConflict",
     "HostWorkerQueue", "QueuedJob", "WorkerQueueClosed", "WorkerQueueError", "WorkerQueueFull", "WorkerQueueState",
+    "ShutdownDeadline", "ShutdownDeadlineExceeded", "WorkerExecutor", "WorkerExecutorError",
     "RecoveryBootstrap", "RecoveryStartupError", "ApplicationHost", "ApplicationStartupError", "HostJobRejected", "HostState",
     "JournalConflict", "JournalError", "JournalIntegrityError", "SQLiteRecoveryJournal",
     "BranchResource", "ConcurrencyCoordinator", "CoordinatorBusy", "CoordinatorClosing",
