@@ -1464,3 +1464,84 @@ Checkpoint 32 **LULUS** pada CI Ubuntu dan Windows. Perlindungan shutdown sekara
 5. Pertahankan seluruh pengujian lokal/mock-only; jangan menghubungkan GitHub API, credential, atau remote mutation.
 
 Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+## Checkpoint 33 — Hard-crash recovery pada worker workflow (1 Desember 2026)
+
+Branch: `v9-engine-foundation`.
+
+### Perubahan implementasi
+
+File diperbarui:
+- `engine_v9/workflow_adapter.py`
+
+File baru:
+- `tests/test_worker_hard_crash_recovery.py`
+
+File pengujian yang diperbarui:
+- `tests/test_workflow_adapter.py`
+
+1. Backend mock sekarang menyediakan dua hook tambahan yang membatasi efek mutasi secara eksplisit:
+   - `before_copy_effect` dan `after_copy_effect`;
+   - `before_delete_effect` dan `after_delete_effect`.
+   Hook ini hanya ada pada backend mock untuk menguji crash window; tidak mengubah transport atau melakukan akses jaringan.
+
+2. Test harness child-process menjalankan alur nyata V9:
+   - `ApplicationHost` mengambil instance guard dan membuka journal;
+   - `HostWorkerQueue` menerima pekerjaan;
+   - `WorkerExecutor` menjalankan task pada worker thread;
+   - `CoordinatedMockTransferWorkflow` mengambil resource lease dan menulis durable mutation barrier;
+   - `MockTransferWorkflowAdapter` menjalankan tahapan copy/move mock.
+   Pada hook yang ditentukan, child process menulis bukti test lokal lalu memanggil `os._exit(77)`. Ini melewati Python cleanup/finalizer dan tidak melakukan graceful shutdown.
+
+3. Sembilan titik hard crash diuji:
+   - setelah preflight, sebelum copy mutation barrier;
+   - setelah copy barrier, sebelum efek copy mock;
+   - setelah efek copy mock;
+   - sebelum destination verification;
+   - setelah destination verification;
+   - setelah source refresh, sebelum delete barrier;
+   - sebelum source-delete barrier;
+   - setelah delete barrier, sebelum efek delete mock;
+   - setelah efek delete mock.
+
+4. Proses pemulihan membuka journal yang sama melalui ApplicationHost baru. UI dan worker callback hanya diaktifkan setelah kedua resource unresolved berhasil dikarantina. Pengujian memastikan:
+   - state durable tetap LEASED bila crash sebelum mutation barrier, atau MUTATION_STARTED sesudah barrier;
+   - `last_stage` tetap menunjukkan barrier terakhir yang telah tersimpan;
+   - source dan destination resource sama-sama dikarantina;
+   - pekerjaan lama tidak otomatis dimasukkan kembali ke queue;
+   - klaim resource baru ditolak oleh coordinator sampai rekonsiliasi manual;
+   - marker mock membuktikan apakah efek copy/delete sempat terjadi, tetapi marker tersebut tidak diperlakukan sebagai bukti remote yang durable.
+
+5. Pada Windows, child menggunakan native named mutex dan proses pemulihan berhasil memperoleh mutex yang sama setelah child hard-exit. Ini membuktikan OS melepas handle mutex ketika proses pemilik mati. Pada Ubuntu digunakan portable no-op guard; mekanisme journal/bootstrap tetap diuji.
+
+### Verifikasi CI
+
+- GitHub Actions run: [46518335857](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46518335857)
+- Commit diuji: `027403f78b9bd15d3c86cf40c5a44477dfecb33f`.
+- Compileall: SUCCESS pada Ubuntu dan Windows.
+- Ubuntu: **197 tests, 196 passed, 1 skipped** (native Windows mutex).
+- Windows: **197 tests, 197 passed**, termasuk sembilan hard-crash tests dan native mutex.
+- Kedua job: SUCCESS.
+
+### Batas interpretasi
+
+- Efek copy/delete yang diperiksa pada crash child adalah efek in-memory backend mock, direkam ke marker lokal sebelum `os._exit`. Ini membuktikan titik eksekusi yang dicapai, bukan membuktikan status layanan GitHub/remote.
+- Recovery selalu mengarantina operation unresolved, termasuk crash sebelum mutation barrier. Ini sengaja konservatif: walaupun journal menunjukkan `not_started`, host tidak menjadwalkan ulang operasi secara otomatis.
+- Belum ada resolver UI atau workflow rekonsiliasi remote. Quarantine hanya dapat dilepas melalui jalur rekonsiliasi eksplisit yang telah ada pada engine.
+- Tidak ada HTTP/API GitHub, credential, atau mutasi repository remote.
+- V8 tidak diubah dan tidak ada merge ke `main`.
+
+### Kesimpulan
+
+Checkpoint 33 **LULUS** pada CI Ubuntu dan Windows. Jalur hard-crash sekarang diuji melalui worker thread dan ApplicationHost, bukan hanya manipulasi journal langsung. Startup proses baru memulihkan semua resource terkait ke quarantine sebelum UI/worker menerima pekerjaan, tanpa auto-retry.
+
+### Langkah berikutnya — Checkpoint 34
+
+1. Audit ketahanan journal pada kondisi disk penuh, permission denied, database/WAL corrupt, dan kegagalan commit tepat pada durable mutation barrier.
+2. Tambahkan fault injection pada `append_event` sebelum dan sesudah transaksi commit untuk memastikan backend mock tidak dipanggil jika barrier gagal commit.
+3. Uji crash saat event delete barrier ditulis dan saat transaksi SQLite sedang berlangsung; pastikan hasil restart selalu konsisten (event utuh atau tidak ada event), tanpa partial record.
+4. Periksa backup/restore ketika ada unresolved operations dan pastikan restore backup lama tidak membuat operasi pasca-backup hilang secara diam-diam.
+5. Tetap mock-only; jangan aktifkan transport/API GitHub atau credential.
+
+Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
