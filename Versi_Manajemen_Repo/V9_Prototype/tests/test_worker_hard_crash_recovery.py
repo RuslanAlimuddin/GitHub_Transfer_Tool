@@ -11,7 +11,6 @@ from uuid import UUID, uuid4
 from engine_v9.application_host import ApplicationHost
 from engine_v9.concurrency import BranchResource, ConcurrencyCoordinator, CoordinatorBusy
 from engine_v9.instance_guard import SingleInstanceGuard
-from engine_v9.recovery_bootstrap import RecoveryBootstrap
 from engine_v9.recovery_journal import SQLiteRecoveryJournal
 from engine_v9.worker_executor import WorkerExecutor
 from engine_v9.worker_queue import HostWorkerQueue
@@ -159,11 +158,41 @@ class WorkerHardCrashRecoveryTests(unittest.TestCase):
         self.assertEqual(operation["last_stage"], expected_stage)
 
         coordinator = ConcurrencyCoordinator()
-        bootstrap = RecoveryBootstrap(journal, coordinator)
-        self.assertEqual(bootstrap.initialize(), (operation_id,))
-        snapshot = coordinator.snapshot()
-        self.assertFalse(snapshot["safe_mode"])
-        self.assertEqual(len(snapshot["quarantined_resources"]), 2)
+        queue = HostWorkerQueue()
+        executor = WorkerExecutor(queue, max_workers=1)
+        startup_observations = []
+
+        def observe_ui_start():
+            startup_observations.append(
+                ("ui", len(coordinator.snapshot()["quarantined_resources"]))
+            )
+
+        def observe_worker_start():
+            startup_observations.append(
+                ("worker", len(coordinator.snapshot()["quarantined_resources"]))
+            )
+
+        # On Windows this reacquires the same native per-user mutex that the
+        # crashed child owned. Success proves the OS released it on hard exit.
+        # Linux CI uses a portable no-op guard while exercising the same host
+        # journal/bootstrap ordering and worker admission gate.
+        host = ApplicationHost(
+            self.database,
+            coordinator=coordinator,
+            guard_factory=(
+                SingleInstanceGuard if os.name == "nt" else PortableTestGuard
+            ),
+            ui_start=observe_ui_start,
+            worker_start=observe_worker_start,
+            job_queue=queue,
+            worker_executor=executor,
+        ).start()
+        self.addCleanup(lambda: host.shutdown(timeout_seconds=3))
+        self.assertEqual(host.restored_operations, (operation_id,))
+        self.assertEqual(startup_observations, [("ui", 2), ("worker", 2)])
+        self.assertFalse(coordinator.snapshot()["safe_mode"])
+        self.assertEqual(len(coordinator.snapshot()["quarantined_resources"]), 2)
+        self.assertEqual(queue.pending_count, 0)
 
         for repository_key in ("id:11", "id:22"):
             with self.assertRaises(CoordinatorBusy):
@@ -173,7 +202,7 @@ class WorkerHardCrashRecoveryTests(unittest.TestCase):
 
         # Startup recovery must not schedule or retry the old workflow. The
         # journal remains at the crash evidence state until explicit review.
-        unchanged = journal.get_operation(operation_id)
+        unchanged = host.journal.get_operation(operation_id)
         self.assertEqual(unchanged["state"], expected_state)
         self.assertEqual(unchanged["last_stage"], expected_stage)
 
