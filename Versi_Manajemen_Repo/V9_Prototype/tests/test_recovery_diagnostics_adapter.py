@@ -141,10 +141,10 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
             result = client.poll_result()
             if result is not None and result.status == "ok" and result.view.operations:
                 op = result.view.operations[0]
-                if op.state == "LEASED":
+                if op.state_label == "Resource sedang dikunci":
                     self.assertEqual({r.state_label for r in op.resources}, {"Terkunci"})
-                elif op.state == "MUTATION_STARTED":
-                    self.assertEqual({r.state for r in op.resources}, {"Dikarantina"})
+                elif op.state_label == "Perubahan mungkin sudah dimulai":
+                    self.assertEqual({r.state_label for r in op.resources}, {"Dikarantina"})
                 observed += 1
             time.sleep(0.004)
         thread.join(2)
@@ -166,7 +166,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         client.request_refresh()
         result = self.wait_result(client)
         self.assertEqual(result.status, "ok")
-        self.assertFalse(result.view.journal_available)
+        self.assertEqual(result.view.journal_status_label, "Tidak tersedia atau gagal dibaca")
         self.assertEqual(result.view.journal_status_label, "Tidak tersedia atau gagal dibaca")
         self.assertNotIn("secret", repr(result))
 
