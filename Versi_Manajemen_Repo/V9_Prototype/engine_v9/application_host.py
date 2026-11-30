@@ -179,7 +179,7 @@ class ApplicationHost:
 
     def _checkpoint_journal(self) -> None:
         if self.journal is not None:
-            self.journal.close()
+            self.journal.checkpoint()
 
     def _close_job_queue(self) -> None:
         if self.job_queue is not None:
