@@ -65,6 +65,7 @@ class ConcurrencyCoordinator:
         self._cv = Condition()
         self._owners: dict[BranchResource, ResourceLease] = {}
         self._leases: dict[UUID, ResourceLease] = {}
+        self._mutation_started: set[UUID] = set()
         self._quarantine: dict[BranchResource, QuarantineRecord] = {}
         self._waiters: deque[_Waiter] = deque()
         self._closing = False
@@ -100,8 +101,9 @@ class ConcurrencyCoordinator:
         with self._cv:
             if self._closing:
                 raise CoordinatorClosing("Coordinator sedang shutdown.")
-            if any(x.operation_id == operation_id for x in self._leases.values()):
-                raise CoordinatorError("operation_id sudah memiliki lease.")
+            if (any(x.operation_id == operation_id for x in self._leases.values())
+                    or any(w.operation_id == operation_id for w in self._waiters)):
+                raise CoordinatorError("operation_id sudah memiliki lease atau sedang mengantre.")
             if any(r in self._quarantine for r in requested):
                 raise CoordinatorBusy("Resource dikarantina; rekonsiliasi diperlukan.")
             if not self._waiters and self._can_grant(requested):
@@ -138,8 +140,15 @@ class ConcurrencyCoordinator:
             raise LeaseOwnershipError("operation_id/owner_token tidak cocok.")
         return current
 
+    def mark_mutation_started(self, lease: ResourceLease) -> None:
+        """Record the irreversible boundary before the adapter starts a remote mutation."""
+        with self._cv:
+            self._owned(lease)
+            self._mutation_started.add(lease.lease_id)
+
     def _drop(self, lease):
         self._leases.pop(lease.lease_id, None)
+        self._mutation_started.discard(lease.lease_id)
         for r in lease.resources:
             if self._owners.get(r) == lease:
                 del self._owners[r]
@@ -162,6 +171,9 @@ class ConcurrencyCoordinator:
             if terminal_result not in {OperationStatus.SUCCESS, OperationStatus.FAILED,
                 OperationStatus.CANCELLED, OperationStatus.PARTIAL, OperationStatus.CONFLICT}:
                 raise ContractError("Terminal result tidak dikenal.")
+            if (terminal_result in {OperationStatus.FAILED, OperationStatus.CANCELLED}
+                    and lease.lease_id in self._mutation_started):
+                raise ContractError("FAILED/CANCELLED tidak boleh melepas lock setelah batas mutasi dimulai; gunakan PARTIAL/UNCERTAIN dan rekonsiliasi.")
             self._drop(current)
             self._cv.notify_all()
             return None
@@ -197,6 +209,8 @@ class ConcurrencyCoordinator:
         with self._cv:
             self._owned(lease)
             safe = bool(job.request_cancel())
+            if not safe:
+                self._mutation_started.add(lease.lease_id)
             if safe:
                 self._drop(lease)
                 self._cv.notify_all()
