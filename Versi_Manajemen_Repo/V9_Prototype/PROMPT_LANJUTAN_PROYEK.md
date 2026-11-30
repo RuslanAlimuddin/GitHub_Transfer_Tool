@@ -805,3 +805,59 @@ Tugas berikutnya — Checkpoint 33:
 Frasa untuk percakapan berikutnya: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 32. Bangun hard-crash recovery test untuk worker workflow pada Checkpoint 33.”**
 
 Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+## Titik lanjut terbaru — Checkpoint 33 (1 Desember 2026)
+
+Branch aktif: `v9-engine-foundation`.
+
+Baca terlebih dahulu:
+- `STATUS_AUDIT_TERKINI.md` bagian Checkpoint 33.
+- `engine_v9/application_host.py`
+- `engine_v9/worker_executor.py`
+- `engine_v9/worker_queue.py`
+- `engine_v9/coordinated_workflow.py`
+- `engine_v9/workflow_adapter.py`
+- `engine_v9/recovery_journal.py`
+- `engine_v9/recovery_bootstrap.py`
+- `tests/test_worker_hard_crash_recovery.py`
+- `tests/test_recovery_bootstrap.py`
+- `tests/test_host_workflow_integration.py`
+- `.github/workflows/v9-engine-tests.yml`
+
+Checkpoint 33 selesai:
+- Child process menjalankan ApplicationHost + HostWorkerQueue + WorkerExecutor + CoordinatedMockTransferWorkflow + MockTransferWorkflowAdapter.
+- Child dihentikan paksa melalui `os._exit(77)` pada sembilan titik workflow.
+- Crash sebelum copy barrier pulih sebagai LEASED dan tetap dikarantina.
+- Crash sesudah copy barrier, di sekitar destination verification, sesudah source refresh, dan di sekitar source-delete barrier/effect pulih sebagai MUTATION_STARTED dan tetap dikarantina.
+- Marker lokal mencatat apakah efek copy/delete mock sudah terjadi pada saat hard exit.
+- Host baru membuka journal yang sama dan mengembalikan quarantine sebelum callback UI/worker diaktifkan.
+- Tidak ada auto-retry; queue baru kosong dan resource yang unresolved menolak pekerjaan baru.
+- Windows membuktikan native named mutex dapat diperoleh kembali setelah pemilik proses hard-exit.
+- Semua tetap local/mock-only.
+
+Verifikasi CI:
+- Run: [46518335857](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46518335857)
+- Commit: `027403f78b9bd15d3c86cf40c5a44477dfecb33f`
+- Compileall SUCCESS pada Ubuntu dan Windows.
+- Ubuntu: **197 tests, 196 passed, 1 skipped** (native Windows mutex).
+- Windows: **197 tests, 197 passed**.
+- Kedua job SUCCESS.
+
+Batas:
+- Efek marker merupakan bukti dari mock process lokal, bukan bukti status remote.
+- Recovery unresolved sengaja konservatif dan tidak melakukan auto-retry.
+- Disk-full, permission failure, corrupt WAL, serta fault injection pada commit journal belum seluruhnya diuji.
+- Tidak ada HTTP/API GitHub, credentials, atau remote mutation.
+- V8 tidak diubah dan tidak merge ke `main`.
+
+Tugas berikutnya — Checkpoint 34:
+1. Audit dan uji disk full, permission denied, database/WAL corruption, serta kegagalan journal commit.
+2. Inject kegagalan `append_event` pada durable mutation barrier dan pastikan mock backend tidak dipanggil sebelum commit berhasil.
+3. Hard-crash ketika transaksi SQLite sedang berlangsung; pastikan restart melihat transaksi utuh atau tidak ada, tidak ada partial event.
+4. Uji backup/restore dengan unresolved operation dan backup lama agar operasi setelah waktu backup tidak hilang tanpa SAFE_MODE/recovery.
+5. Pertahankan mock-only dan fail-closed. Jangan aktifkan transport GitHub nyata atau credential.
+
+Frasa untuk percakapan berikutnya: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 33. Audit fault injection dan ketahanan durable journal pada Checkpoint 34.”**
+
+Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
