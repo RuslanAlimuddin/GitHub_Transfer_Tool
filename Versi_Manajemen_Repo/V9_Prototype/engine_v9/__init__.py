@@ -10,6 +10,7 @@ from .transfer import (
     validate_transfer_plan, verify_destination_and_source_before_delete,
 )
 from .workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
+from .coordinated_workflow import CoordinatedMockTransferWorkflow
 from .identity import CanonicalRepositoryIdentityResolver, RepositoryIdentityConflict
 from .concurrency import (
     BranchResource, ConcurrencyCoordinator, CoordinatorBusy, CoordinatorClosing,
@@ -24,7 +25,7 @@ __all__ = [
     "validate_branch_name", "validate_repository_path",
     "SourceDeleteOutcome", "TransferItem", "TransferPlan", "finish_transfer",
     "validate_transfer_plan", "verify_destination_and_source_before_delete",
-    "MockTransferBackend", "MockTransferWorkflowAdapter",
+    "MockTransferBackend", "MockTransferWorkflowAdapter", "CoordinatedMockTransferWorkflow",
     "CanonicalRepositoryIdentityResolver", "RepositoryIdentityConflict",
     "BranchResource", "ConcurrencyCoordinator", "CoordinatorBusy", "CoordinatorClosing",
     "CoordinatorError", "CoordinatorTimeout", "LeaseOwnershipError", "LeaseState",
