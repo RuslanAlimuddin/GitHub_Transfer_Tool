@@ -38,7 +38,7 @@ class JobLifecycle:
         with self._lock:
             if self.state not in {JobState.RUNNING, JobState.CANCELLING}:
                 raise ContractError("Progres hanya dapat diperbarui saat pekerjaan aktif.")
-            if not isinstance(progress, int) or not 0 <= progress <= 100 or progress < self.progress:
+            if isinstance(progress, bool) or not isinstance(progress, int) or not 0 <= progress <= 100 or progress < self.progress:
                 raise ContractError("Progres harus naik monoton dalam rentang 0 sampai 100.")
             self.progress, self.current_step = progress, step
 
@@ -67,6 +67,11 @@ class JobLifecycle:
                 raise ContractError("Status akhir pekerjaan tidak valid.")
             if self.state in _TERMINAL:
                 raise ContractError("Pekerjaan sudah berstatus akhir.")
+            if self.mutation_started and state == JobState.CANCELLED:
+                raise ContractError(
+                    "Pekerjaan yang sudah memulai mutasi tidak boleh berakhir sebagai cancelled; "
+                    "hasilnya harus direkonsiliasi."
+                )
             if self.cancel_requested and not self.mutation_started and state != JobState.CANCELLED:
                 raise ContractError("Pembatalan yang aman harus berakhir sebagai cancelled.")
             self.state = state

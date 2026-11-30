@@ -335,6 +335,58 @@ class MockTransferWorkflowTests(unittest.TestCase):
             [call[0] for call in backend.calls].count("delete_source"), 1
         )
 
+    def test_cancel_after_copy_and_verification_timeout_finishes_partial(self):
+        backend = self.backend(cancel_at="after_copy", raise_at="verify_destination")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.PARTIAL)
+        self.assertEqual(job.state, JobState.PARTIAL)
+        self.assertTrue(job.cancel_requested)
+        self.assertEqual(job.progress, 45)
+        self.assertIn("docs/a.txt", backend.source_path_shas)
+        self.assertNotIn("delete_source", [call[0] for call in backend.calls])
+
+    def test_cancel_after_source_refresh_prevents_delete_even_if_delete_would_timeout(self):
+        backend = self.backend(cancel_at="after_refresh_source", raise_at="delete_before")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.PARTIAL)
+        self.assertEqual(job.state, JobState.PARTIAL)
+        self.assertTrue(job.cancel_requested)
+        self.assertEqual(job.progress, 65)
+        self.assertNotIn("delete_source", [call[0] for call in backend.calls])
+
+    def test_cancel_after_delete_and_lost_response_remains_uncertain(self):
+        backend = self.backend(cancel_at="after_delete", raise_at="delete_after")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.UNCERTAIN)
+        self.assertEqual(job.state, JobState.UNCERTAIN)
+        self.assertTrue(job.cancel_requested)
+        self.assertEqual(job.progress, 85)
+        self.assertNotIn("docs/a.txt", backend.source_path_shas)
+        self.assertEqual([call[0] for call in backend.calls].count("delete_source"), 1)
+
+    def test_cancel_before_copy_prevents_injected_copy_timeout(self):
+        backend = self.backend(cancel_at="before_copy", raise_at="copy_before")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.CANCELLED)
+        self.assertEqual(job.state, JobState.CANCELLED)
+        self.assertEqual(job.progress, 10)
+        self.assertEqual(backend.calls, [])
 
 if __name__ == "__main__":
     unittest.main()
