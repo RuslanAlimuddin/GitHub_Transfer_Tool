@@ -680,10 +680,11 @@ Checkpoint 29 menambahkan:
 - tes bahwa mutex host mencegah instance kedua memperoleh guard yang dibutuhkan untuk restore selama host aktif.
 
 Verifikasi CI:
-- Run: `46400818860`
-- Commit diuji: `36c840aadc7293291d57ca0c89d6d7d1a1051036`
+- Run: `46401094076`
+- Commit diuji: `c94900e540b1f93667a5fdf90f8b0614fda46e32`
 - Compileall SUCCESS.
-- **170 tests: 169 passed, 1 skipped** (native Windows mutex dilewati di runner Ubuntu).
+- **171 tests: 170 passed, 1 skipped** (native Windows mutex dilewati di runner Ubuntu).
+- Tes threaded tambahan membuktikan shutdown menunggu handoff submitter yang sudah berjalan, lalu menutup gate dan menolak submission berikutnya.
 
 Catatan batas:
 - `submit_job` merupakan admission gate, bukan worker pool. Submitter harus cepat melakukan enqueue/handoff; jangan menjalankan pekerjaan panjang langsung di callback.
