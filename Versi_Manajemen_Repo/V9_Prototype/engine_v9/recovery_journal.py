@@ -447,7 +447,7 @@ class SQLiteRecoveryJournal:
 
     def list_recovery_operations(self) -> list[dict]:
         try:
-            with self._connect() as conn:
+            with self._reader() as conn:
                 rows = conn.execute(
                     """SELECT operation_id, state, operation_kind, last_stage, remote_outcome,
                     recovery_note, created_at_utc, updated_at_utc
