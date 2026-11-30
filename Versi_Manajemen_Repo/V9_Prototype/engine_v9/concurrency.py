@@ -15,6 +15,7 @@ class CoordinatorError(RuntimeError): pass
 class CoordinatorBusy(CoordinatorError): pass
 class CoordinatorTimeout(CoordinatorError): pass
 class CoordinatorClosing(CoordinatorError): pass
+class CoordinatorSafeMode(CoordinatorError): pass
 class LeaseOwnershipError(CoordinatorError): pass
 class ReconciliationError(CoordinatorError): pass
 
@@ -70,6 +71,7 @@ class ConcurrencyCoordinator:
         self._quarantine: dict[BranchResource, QuarantineRecord] = {}
         self._waiters: deque[_Waiter] = deque()
         self._closing = False
+        self._safe_mode_reason: str | None = None
         self._diagnostics: list[str] = []
         self._recovery: list[dict] = []
 
@@ -100,6 +102,8 @@ class ConcurrencyCoordinator:
         requested = self._normalize(resources)
         deadline = None if wait_timeout is None else monotonic() + wait_timeout
         with self._cv:
+            if self._safe_mode_reason is not None:
+                raise CoordinatorSafeMode("SAFE_MODE global aktif: " + self._safe_mode_reason)
             if self._closing:
                 raise CoordinatorClosing("Coordinator sedang shutdown.")
             if (any(x.operation_id == operation_id for x in self._leases.values())
@@ -115,6 +119,8 @@ class ConcurrencyCoordinator:
             self._waiters.append(waiter)
             try:
                 while True:
+                    if self._safe_mode_reason is not None:
+                        raise CoordinatorSafeMode("SAFE_MODE global aktif: " + self._safe_mode_reason)
                     if self._closing:
                         raise CoordinatorClosing("Antrean dibatalkan saat shutdown.")
                     if self._waiters and self._waiters[0] is waiter and self._can_grant(requested):
@@ -185,6 +191,42 @@ class ConcurrencyCoordinator:
         with self._cv:
             return self._quarantine_lease(self._owned(lease), reason, last_stage)
 
+    def enter_safe_mode(self, reason: str) -> None:
+        if not isinstance(reason, str) or not reason.strip():
+            raise ContractError("Alasan SAFE_MODE wajib diisi.")
+        with self._cv:
+            self._safe_mode_reason = reason.strip()
+            self._diagnostics.append("GLOBAL SAFE_MODE: " + self._safe_mode_reason)
+            self._cv.notify_all()
+
+    def restore_quarantine(self, operation_id: UUID, resources: Iterable[BranchResource],
+                           reason: str, last_stage: str = "") -> QuarantineRecord:
+        """Restore persisted unresolved resources before accepting new work."""
+        if not isinstance(operation_id, UUID):
+            raise ContractError("operation_id pemulihan harus UUID.")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ContractError("Alasan pemulihan wajib diisi.")
+        normalized = self._normalize(resources)
+        with self._cv:
+            if any(resource in self._owners for resource in normalized):
+                raise CoordinatorError("Tidak dapat memulihkan quarantine saat resource masih memiliki owner aktif.")
+            record = QuarantineRecord(operation_id, normalized, reason, last_stage, monotonic())
+            for resource in normalized:
+                self._quarantine.setdefault(resource, record)
+            self._recovery.append({
+                "operation_id": str(operation_id),
+                "resources": tuple((r.repository_key, r.branch_name) for r in normalized),
+                "last_stage": last_stage,
+                "state": "quarantined",
+                "instruction": "Reconcile durable journal and remote state before any new mutation.",
+            })
+            self._diagnostics.append(
+                "startup recovery operation=%s restored %d quarantined resource(s)" %
+                (operation_id, len(normalized))
+            )
+            self._cv.notify_all()
+            return record
+
     def reconcile(self, resource: BranchResource, evidence: str, recovery_decision: str):
         if not evidence.strip():
             raise ReconciliationError("Bukti rekonsiliasi wajib diisi.")
@@ -251,7 +293,7 @@ class ConcurrencyCoordinator:
 
     def snapshot(self):
         with self._cv:
-            return {"closing": self._closing, "active_leases": len(self._leases),
+            return {"closing": self._closing, "safe_mode": self._safe_mode_reason is not None,\n                "safe_mode_reason": self._safe_mode_reason, "active_leases": len(self._leases),
                 "locked_resources": tuple(sorted(self._owners)),
                 "quarantined_resources": tuple(sorted(self._quarantine)),
                 "queued_operations": tuple(w.operation_id for w in self._waiters),
