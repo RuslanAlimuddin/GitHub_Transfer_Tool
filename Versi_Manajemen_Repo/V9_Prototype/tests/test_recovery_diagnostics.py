@@ -2,6 +2,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from uuid import uuid4
 
@@ -110,6 +111,18 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
             set(payload["unresolved_operations"][0]),
             {"operation_id", "state", "last_stage", "remote_outcome", "resources", "next_action"},
         )
+
+    def test_refresh_uses_single_snapshot_without_full_validation_or_n_plus_one_reads(self):
+        self._add_operation("LEASED", "github-repo-id:snapshot", "main")
+        with (
+            patch.object(self.host.journal, "validate", side_effect=AssertionError("full validation called")),
+            patch.object(self.host.journal, "list_recovery_operations", side_effect=AssertionError("legacy list called")),
+            patch.object(self.host.journal, "get_operation", side_effect=AssertionError("per-operation read called")),
+        ):
+            report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertTrue(report.journal_available)
+        self.assertEqual(len(report.unresolved_operations), 1)
+        self.assertEqual(report.unresolved_operations[0].resources[0].branch_name, "main")
 
     def test_overlapping_claims_and_global_safe_mode_are_reported_without_mutation(self):
         self._add_operation("LEASED", "github-repo-id:overlap", "main")
