@@ -185,6 +185,72 @@ class ApplicationHostTests(unittest.TestCase):
         self.assertIn(resource, snapshot["quarantined_resources"])
         self.assertEqual(events[-1], "guard_release")
 
+    def test_component_stop_failure_retains_guard_and_retries_component_cleanup(self):
+        events = []
+        attempts = []
+
+        def fail_ui_once():
+            attempts.append("stop")
+            if len(attempts) == 1:
+                raise RuntimeError("injected UI stop failure")
+            events.append("ui_stopped")
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-ui-stop-failure"),
+            ui_start=lambda: events.append("ui_started"),
+            ui_stop=fail_ui_once,
+        ).start()
+        guard = host.guard
+        with self.assertRaisesRegex(RuntimeError, "belum aman"):
+            host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPING)
+        self.assertTrue(host.ui_active)
+        self.assertIs(host.guard, guard)
+        self.assertTrue(guard.is_held)
+
+        host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertFalse(host.ui_active)
+        self.assertIsNone(host.guard)
+        self.assertFalse(guard.is_held)
+        self.assertEqual(attempts, ["stop", "stop"])
+
+    def test_startup_cleanup_failure_keeps_guard_until_shutdown_retry(self):
+        events = []
+        stop_attempts = []
+
+        def fail_worker_start():
+            events.append("worker_start")
+            raise RuntimeError("injected worker start failure")
+
+        def fail_worker_stop_once():
+            stop_attempts.append("stop")
+            if len(stop_attempts) == 1:
+                raise RuntimeError("injected worker stop failure")
+            events.append("worker_stopped")
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-start-cleanup-failure"),
+            worker_start=fail_worker_start,
+            worker_stop=fail_worker_stop_once,
+        )
+        with self.assertRaises(ApplicationStartupError):
+            host.start()
+        guard = host.guard
+        self.assertIsNotNone(guard)
+        self.assertTrue(guard.is_held)
+        self.assertTrue(host.worker_active)
+        self.assertEqual(host.state, HostState.FAILED)
+
+        host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertFalse(host.worker_active)
+        self.assertIsNone(host.guard)
+        self.assertFalse(guard.is_held)
+        self.assertEqual(stop_attempts, ["stop", "stop"])
+
     def test_checkpoint_failure_retains_guard_and_retry_completes_shutdown(self):
         events = []
         host = ApplicationHost(
