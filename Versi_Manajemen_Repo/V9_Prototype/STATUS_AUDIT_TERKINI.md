@@ -272,3 +272,37 @@ Fondasi V8 memiliki pemisahan dasar yang berguna: konfigurasi lokal, klien REST,
 
 ### Langkah berikutnya
 Lanjutkan audit rinci pada kontrak data dan alur mutasi: validasi nama/path, batas ukuran dan file besar, tree terpotong, commit multi-file, race/conflict pada pembaruan ref, transfer lintas repository dan kondisi parsial, serta alur rename/move/delete/undo. Setelah itu tetapkan spesifikasi adapter/engine V9 terpisah.
+
+
+## 13. Checkpoint 07 — audit alur mutasi dan kontrak data (30 November 2026)
+
+### Ruang lingkup yang diperiksa
+Melanjutkan Checkpoint 06 dengan membaca validasi path/branch, dialog dan rencana upload, commit multi-file, penanganan pohon truncated, rename/move/delete, download, transfer lintas repository, sinkronisasi lokal, undo, serta administrasi repository.
+
+### Temuan utama
+- Upload memiliki preview dan klasifikasi file yang baik, termasuk aturan abaikan, file sama, duplikat, konflik, batas 100 MiB, serta satu commit untuk banyak file.
+- commit_perubahan membuat tree berdasarkan HEAD terbaru, tetapi tidak memverifikasi bahwa SHA path yang akan ditimpa/dihapus masih sama dengan snapshot yang ditinjau pengguna. Perubahan kolaborator pada path yang sama berisiko tertimpa/terhapus.
+- Tree truncated sudah memblokir beberapa operasi folder/transfer, tetapi operasi upload/pembuatan folder masih dapat mengandalkan cache pohon yang tidak lengkap.
+- Rename/move dan delete memakai path serta SHA dari snapshot yang dimuat sebelumnya; perlu precondition sebelum mutasi.
+- Transfer lintas repository sudah memakai urutan copy tujuan dahulu lalu delete sumber dan melaporkan kegagalan parsial. Namun source SHA perlu diverifikasi ulang sebelum delete agar versi baru yang dibuat kolaborator tidak ikut terhapus.
+- Download menulis langsung ke file tujuan dengan write_bytes; belum terlihat konfirmasi overwrite file lokal atau pola file sementara.
+- Pemeriksaan tanggal sinkronisasi lokal membatasi permintaan tanggal tambahan sampai 60 file per putaran.
+- Undo mempertahankan riwayat dengan membuat commit baru dan menolak commit awal/merge commit.
+- Fungsi rename/delete repository perlu kebijakan eksplisit apakah status read-only juga melarang administrasi repository.
+
+### Prioritas desain V9
+1. Snapshot/precondition untuk HEAD dan SHA path; abort + refresh bila berubah.
+2. Tolak operasi yang memerlukan daftar lengkap saat tree truncated.
+3. Download aman dengan collision policy dan file sementara.
+4. Enforcement perlindungan repository yang konsisten untuk seluruh operasi tulis/admin.
+5. Validasi path dan branch lengkap serta portabel.
+6. Transparansi cakupan pemeriksaan tanggal sinkronisasi.
+
+### Status dan batas
+- Source V8 diperiksa secara baca-saja; tidak ada file V8 yang diubah.
+- Tidak ada kode V9 yang diubah.
+- Tidak ada pengujian runtime, uji API, atau pengujian destruktif yang dijalankan.
+- Temuan di atas adalah audit statis dan perlu dibuktikan lewat pengujian terkontrol sebelum dijadikan klaim runtime.
+
+### Langkah berikutnya
+Rancang kontrak adapter/engine V9 berdasarkan Checkpoint 06–07: model Repository/Branch/Tree Snapshot, operasi mutasi dengan expected head/path SHA, GitHub client dengan retry aman, Job Manager, konfigurasi tervalidasi, serta Protection Service. Setelah kontrak disepakati, buat modul V9 terpisah dan uji pada repository percobaan.
