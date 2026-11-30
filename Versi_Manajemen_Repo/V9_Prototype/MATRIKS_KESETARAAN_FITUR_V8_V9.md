@@ -282,3 +282,17 @@ Status: prototipe mock workflow; belum operasional dan tidak terhubung ke GitHub
 File baru: `engine_v9/workflow_adapter.py`, `tests/test_workflow_adapter.py`.
 
 Tes adapter khusus: 10 skenario lulus pada harness lokal terisolasi. Pengujian regresi lengkap pada salinan branch belum dinyatakan lulus. Status F01–F60 tetap mengikuti implementasi masing-masing; mock workflow ini bukan fitur transfer GitHub operasional.
+
+## 10. Checkpoint 13 — multi-file dan portable path safety
+
+| Kontrol | Implementasi | Status bukti |
+|---|---|---|
+| Case-insensitive collision | NFC + casefold collision key | Tes ditambahkan; belum ada hasil run penuh |
+| Unicode composed/decomposed | Unicode NFC normalization | Tes ditambahkan; belum ada hasil run penuh |
+| File-vs-folder prefix collision | Pemeriksaan prefix pada path canonical | Tes ditambahkan; belum ada hasil run penuh |
+| Multi-file destination verification | Semua destination SHA diverifikasi sebelum source delete | Tes ditambahkan |
+| Multi-file source refresh | Semua source SHA diperiksa ulang sebelum delete | Tes ditambahkan |
+| Satu item gagal | Seluruh operasi delete ditahan | Tes ditambahkan |
+| CI | Workflow read-only compileall + unittest | File tersedia; run belum terlihat saat checkpoint |
+
+Suite diharapkan berisi 56 test methods. Belum boleh dicatat lulus sampai hasil CI atau eksekusi lokal lengkap tersedia. Tidak ada pengujian filesystem Windows/macOS nyata.
