@@ -1449,3 +1449,43 @@ Rancang bootstrap desktop:
 
 Kalimat pemanggil:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 45. Rancang dan bangun asynchronous desktop bootstrap yang memasang WM_DELETE_WINDOW sebelum startup, memulai composition melalui root.after, dan menangani close saat STARTING serta partial-startup cleanup pada Checkpoint 46. Jangan tambahkan halaman Recovery Center atau GitHub transport nyata.”**
+
+
+## Checkpoint 46 — asynchronous desktop bootstrap (1 Desember 2026)
+
+Dokumen: `DESAIN_ASYNCHRONOUS_DESKTOP_BOOTSTRAP_V9.md`  
+Commit kode diuji: `f5522c575d771040fb5cc845c9b0f04442786ab5`  
+CI: https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46533747475
+
+Implementasi:
+- `engine_v9/desktop_bootstrap.py`: pasang WM_DELETE_WINDOW sebelum startup; jadwalkan startup lewat root.after(0); worker menjalankan core composition; main thread menerima hasil melalui Queue(maxsize=1).
+- Close saat START_SCHEDULED membatalkan startup.
+- Close saat STARTING ditunda sampai startup selesai, kemudian shutdown normal.
+- Startup blocked/partial cleanup dapat dicoba ulang lewat close request berikutnya.
+- Root callbacks, controller attachment, UI callbacks, dan root.destroy hanya main thread.
+- `RecoveryCenterApplication.start(defer_ui=True)` memisahkan core startup dari UI controller; attach controller dilakukan main thread.
+- `engine_v9/data_paths.py` dan `desktop_application_factory.py` menetapkan path journal per-user (LOCALAPPDATA / XDG_DATA_HOME / macOS Application Support). Relative path dan Windows tanpa LOCALAPPDATA fail-closed. Factory belum membuka DB.
+
+Tes `tests/test_desktop_bootstrap.py` mencakup startup callback order, close sebelum startup, close selama STARTING, startup exception, partial cleanup failure/retry, main-thread-only root calls, dan path resolver/factory.
+
+CI final run 46533747475:
+- Ubuntu 279 tests, 278 pass, 1 skip.
+- Windows 279/279 pass.
+- Compileall sukses kedua OS.
+- Kedua job SUCCESS.
+
+Batas:
+- Belum di-wire ke UI entrypoint.
+- Tidak ada Recovery Center page, GUI test, V8 change, main merge, atau GitHub transport nyata.
+
+### Tugas berikutnya — Checkpoint 47
+Audit/wire lifecycle bootstrap ke desktop entrypoint:
+1. Pertahankan satu Tk root, satu shell, satu mainloop.
+2. Startup/close-blocked feedback tanpa detail internal.
+3. Host callbacks non-Tk; widget hanya main thread.
+4. Smoke harness urutan root → shell → close handler → after(0) → mainloop.
+5. Uji page/skin rebuild saat RUNNING.
+6. Jangan buat halaman Recovery Center atau GitHub transport nyata.
+
+Kalimat pemanggil:
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 46. Audit dan integrasikan asynchronous bootstrap ke entrypoint desktop dengan satu Tk root, satu shell, satu mainloop, serta smoke harness lifecycle dan skin/page rebuild pada Checkpoint 47. Jangan tambahkan halaman Recovery Center atau GitHub transport nyata.”**
