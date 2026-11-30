@@ -192,5 +192,62 @@ class ApplicationHostTests(unittest.TestCase):
         self.assertFalse(self.path.exists())
 
 
+    def test_job_submission_is_rejected_until_ready_and_after_shutdown_begins(self):
+        events = []
+        host_ref = {}
+
+        def worker_start():
+            events.append("worker_start")
+            with self.assertRaises(HostJobRejected):
+                host_ref["host"].submit_job(lambda: events.append("too_early"))
+
+        def worker_stop():
+            events.append("worker_stop")
+            with self.assertRaises(HostJobRejected):
+                host_ref["host"].submit_job(lambda: events.append("too_late"))
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-job-gate"),
+            worker_start=worker_start,
+            worker_stop=worker_stop,
+        )
+        host_ref["host"] = host
+        host.start()
+        self.assertTrue(host.is_ready)
+        self.assertEqual(events, ["guard_acquire", "worker_start"])
+        self.assertEqual(host.submit_job(lambda value: value + 1, 40), 41)
+        host.shutdown()
+        self.assertEqual(events[-2:], ["worker_stop", "guard_release"])
+        self.assertFalse(host.is_ready)
+        with self.assertRaises(HostJobRejected):
+            host.submit_job(lambda: None)
+
+    def test_migration_or_bootstrap_failure_is_fail_closed(self):
+        events = []
+        coordinator = ConcurrencyCoordinator()
+
+        def fail_bootstrap(path, target_coordinator):
+            events.append("bootstrap")
+            raise RuntimeError("injected migration failure")
+
+        host = ApplicationHost(
+            self.path,
+            coordinator=coordinator,
+            guard_factory=lambda: RecordingGuard(events, "host-migration-failure"),
+            bootstrap_factory=fail_bootstrap,
+            ui_start=lambda: events.append("ui_start"),
+            worker_start=lambda: events.append("worker_start"),
+        )
+        with self.assertRaises(ApplicationStartupError):
+            host.start()
+        self.assertEqual(events, ["guard_acquire", "bootstrap", "guard_release"])
+        self.assertEqual(host.state, HostState.FAILED)
+        self.assertFalse(host.is_ready)
+        self.assertTrue(coordinator.snapshot()["safe_mode"])
+        with self.assertRaises(CoordinatorSafeMode):
+            coordinator.acquire(uuid4(), [BranchResource("repo:migration", "main")])
+
+
 if __name__ == "__main__":
     unittest.main()
