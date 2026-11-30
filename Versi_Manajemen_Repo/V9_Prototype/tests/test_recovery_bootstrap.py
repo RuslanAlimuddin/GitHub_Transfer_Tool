@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
+from engine_v9.contracts import OperationStatus
 from engine_v9.concurrency import (
     BranchResource, ConcurrencyCoordinator, CoordinatorBusy, CoordinatorSafeMode,
 )
@@ -64,7 +65,7 @@ class RecoveryBootstrapTests(unittest.TestCase):
         )
         self.assertEqual(RecoveryBootstrap(self.journal, self.coordinator).initialize(), ())
         lease = self.coordinator.acquire(uuid4(), [BranchResource("repo:source", "main")])
-        self.coordinator.release(lease, __import__("engine_v9.contracts", fromlist=["OperationStatus"]).OperationStatus.SUCCESS)
+        self.coordinator.release(lease, OperationStatus.SUCCESS)
 
     def test_overlapping_unresolved_resource_claims_enter_global_safe_mode(self):
         self.make_unresolved()
