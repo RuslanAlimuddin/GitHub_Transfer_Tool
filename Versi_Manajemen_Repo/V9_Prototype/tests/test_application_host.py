@@ -137,7 +137,7 @@ class ApplicationHostTests(unittest.TestCase):
         )
         with self.assertRaises(ApplicationStartupError):
             host.start()
-        self.assertEqual(events, ["guard_acquire"])
+        self.assertEqual(events, ["guard_acquire", "guard_release"])
         self.assertFalse(self.path.exists())
         self.assertEqual(host.state, HostState.FAILED)
 
