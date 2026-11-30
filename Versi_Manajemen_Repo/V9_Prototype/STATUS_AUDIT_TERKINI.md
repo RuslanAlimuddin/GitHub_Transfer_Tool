@@ -764,3 +764,26 @@ Tugas berikutnya:
 3. Audit jalur exception/cleanup pada orchestration agar tidak ada lease bocor.
 4. Rancang persistent recovery journal sebagai desain saja; jangan aktifkan transport nyata.
 5. Pertahankan V8 tanpa perubahan dan jangan merge ke main.
+
+
+## Checkpoint 21 — threaded contention dan shutdown regression (30 November 2026)
+
+Tambahan tes baru: `tests/test_concurrency_stress.py`.
+
+Skenario yang dicakup:
+- Dua resource independen dapat memperoleh lease secara bersamaan.
+- Dua contender transfer berlawanan arah A→B dan B→A tidak deadlock dan tidak meninggalkan partial lock.
+- Tiga waiter pada resource yang sama dilayani FIFO.
+- Shutdown ketika satu lease aktif dan satu job menunggu: waiter dibangunkan dengan CoordinatorClosing, lease aktif tidak dilepas diam-diam, lalu dikarantina saat deadline dan dibuka hanya setelah rekonsiliasi kedua resource.
+
+Catatan:
+- Tes ini menggunakan thread Python dan coordinator in-memory; tidak membuat worker aplikasi, tidak memanggil jaringan, dan tidak mengakses GitHub API.
+- Tes menambahkan 4 test methods. Hasil CI untuk commit ini masih harus diperiksa sebelum menyatakan suite lulus.
+- Tes exception/cleanup orchestration tetap dilengkapi oleh `test_coordinated_workflow.py`; belum ada bukti untuk lifecycle UI/desktop worker nyata.
+
+Langkah berikutnya setelah CI:
+1. Jika tes hijau, audit diff branch dan jumlah tes final.
+2. Susun desain persistent recovery journal (format record, atomic write, fsync, replay, corrupt-record handling, schema version, dan recovery policy) sebagai dokumen saja.
+3. Jangan implementasikan persistence/transport nyata sebelum desain direview.
+
+Batas tetap: jangan ubah V8, jangan aktifkan operasi GitHub nyata, dan jangan merge ke main.
