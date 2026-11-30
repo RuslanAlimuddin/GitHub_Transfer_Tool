@@ -124,14 +124,17 @@ journal.append_event(
 )
 class CrashJournal(SQLiteRecoveryJournal):
     def __init__(self, path):
-        self.transaction_count = 0
+        self.delete_barrier_armed = False
         super().__init__(path)
+    def append_event(self, *args, **kwargs):
+        if kwargs.get("stage") == "delete":
+            self.delete_barrier_armed = True
+        return super().append_event(*args, **kwargs)
     def _before_transaction_commit(self):
-        self.transaction_count += 1
-        if self.transaction_count == 2 and point == "before":
+        if self.delete_barrier_armed and point == "before":
             os._exit(77)
     def _after_transaction_commit(self):
-        if self.transaction_count == 2 and point == "after":
+        if self.delete_barrier_armed and point == "after":
             os._exit(77)
 crash_journal = CrashJournal(path)
 crash_journal.append_event(
