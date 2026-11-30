@@ -9,7 +9,9 @@ from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
-from engine_v9.concurrency import ConcurrencyCoordinator
+from engine_v9.concurrency import (
+    BranchResource, ConcurrencyCoordinator, CoordinatorSafeMode,
+)
 from engine_v9.contracts import RepositoryIdentity, SnapshotState
 from engine_v9.coordinated_workflow import CoordinatedMockTransferWorkflow
 from engine_v9.identity import CanonicalRepositoryIdentityResolver
@@ -72,6 +74,8 @@ class JournalFaultInjectionTests(unittest.TestCase):
         self.assertEqual(coordinator.snapshot()["active_leases"], 1)
         self.assertEqual(len(coordinator.snapshot()["quarantined_resources"]), 2)
         self.assertTrue(coordinator.snapshot()["safe_mode"])
+        with self.assertRaises(CoordinatorSafeMode):
+            coordinator.acquire(uuid4(), [BranchResource("repo:unrelated", "main")])
         return journal
 
     def test_failure_before_barrier_commit_rolls_back_and_never_calls_backend(self):
@@ -130,6 +134,8 @@ class JournalFaultInjectionTests(unittest.TestCase):
                          ["copy", "verify_destination", "refresh_source", "delete_source"])
         snapshot = coordinator.snapshot()
         self.assertTrue(snapshot["safe_mode"])
+        with self.assertRaises(CoordinatorSafeMode):
+            coordinator.acquire(uuid4(), [BranchResource("repo:unrelated", "main")])
         self.assertEqual(snapshot["active_leases"], 1)
         self.assertEqual(len(snapshot["quarantined_resources"]), 2)
         self.assertEqual(journal.get_operation(self.operation_id)["state"], "QUARANTINED")
