@@ -1,5 +1,6 @@
 """Host-gated worker queue tests; all tasks remain local and mock-only."""
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from uuid import uuid4
@@ -179,6 +180,54 @@ class HostWorkerQueueTests(unittest.TestCase):
         with self.assertRaises(WorkerQueueClosed):
             claimed.run()
         self.assertEqual(calls, [])
+
+
+
+    def test_shutdown_requests_cancel_for_active_mutating_worker(self):
+        queue = HostWorkerQueue()
+        entered = threading.Event()
+        allow_finish = threading.Event()
+        worker_holder = {}
+        observed = []
+        operation_id = uuid4()
+        lifecycle = JobLifecycle(operation_id)
+
+        def worker_stop():
+            observed.append(lifecycle.state)
+            allow_finish.set()
+            worker_holder["thread"].join(2)
+
+        host = self.make_host(
+            queue, "worker-queue-active-cancel", worker_stop=worker_stop
+        ).start()
+
+        def task(*, job):
+            job.start()
+            job.mark_mutation_started()
+            entered.set()
+            if not allow_finish.wait(2):
+                raise TimeoutError("worker stop did not release test task")
+            self.assertTrue(job.cancel_requested)
+            self.assertEqual(job.state, JobState.CANCELLING)
+            job.finish(JobState.PARTIAL)
+            return "partial"
+
+        queue.submit(host, task, operation_id=operation_id, job=lifecycle)
+        item = queue.take_next()
+        worker = threading.Thread(target=item.run)
+        worker_holder["thread"] = worker
+        worker.start()
+        self.assertTrue(entered.wait(2))
+        self.assertEqual(queue.active_count, 1)
+
+        host.shutdown()
+        worker.join(2)
+
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(observed, [JobState.CANCELLING])
+        self.assertEqual(lifecycle.state, JobState.PARTIAL)
+        self.assertTrue(lifecycle.mutation_started)
+        self.assertEqual(queue.active_count, 0)
 
 
 
