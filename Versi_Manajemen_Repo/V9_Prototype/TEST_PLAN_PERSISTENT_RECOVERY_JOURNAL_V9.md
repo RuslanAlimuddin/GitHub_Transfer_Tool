@@ -1,0 +1,226 @@
+# Test Plan Persistent Recovery Journal V9
+
+Status: SPESIFIKASI PENGUJIAN — belum ada implementasi SQLite. Seluruh skenario di bawah adalah kriteria penerimaan untuk tahap implementasi kelak. Pengujian tidak boleh menggunakan repository GitHub sungguhan atau credential.
+
+Dokumen terkait:
+- `DESAIN_PERSISTENT_RECOVERY_JOURNAL_V9.md`
+- `DESAIN_CONCURRENCY_COORDINATOR_V9.md`
+- `STATUS_AUDIT_TERKINI.md`
+
+## 1. Tujuan dan aturan keselamatan
+
+Membuktikan bahwa journal lokal tidak pernah membuat aplikasi menganggap operasi remote aman ketika hasilnya belum diketahui.
+
+Invarian utama:
+1. Tidak ada mutasi remote sebelum mutation barrier berhasil commit durable.
+2. Kegagalan menulis journal sebelum barrier berarti transport mutasi tidak boleh dipanggil.
+3. Setelah barrier, crash atau kegagalan pencatatan hasil berarti resource masuk recovery/quarantine, bukan retry otomatis.
+4. Lock in-memory baru boleh dilepas setelah hasil terminal tercatat durable.
+5. Startup tidak menerima mutasi baru sebelum pemeriksaan journal dan pemulihan resource selesai.
+6. Journal corrupt/tidak dapat dibaca berarti SAFE_MODE global; jangan membuat database kosong sebagai pengganti.
+7. Satu event logis tidak boleh tercatat dua kali akibat retry pemanggilan pencatatan.
+8. Credential, header authorization, isi file, dan payload repository tidak boleh masuk journal/log.
+
+## 2. Lingkungan dan strategi pengujian
+
+Lapisan pengujian:
+- Unit: repository SQLite, schema, event writer, state transition validator.
+- Integration: coordinator + journal + mock workflow.
+- Fault injection: simulasi disk penuh, permission denied, SQLite busy/locked, exception saat commit, dan crash pada titik barrier.
+- Process recovery: jalankan child process mock, hentikan paksa pada titik yang sudah ditentukan, lalu buka journal melalui proses baru.
+- Compatibility: seluruh tes berjalan offline dan hanya menggunakan temporary directory/database.
+
+Semua pengujian harus:
+- memakai mock backend;
+- tidak menghubungi GitHub atau jaringan;
+- menggunakan database sementara;
+- mencatat event/assertion yang menentukan apakah mutation callback sempat dipanggil;
+- membersihkan temporary data setelah tes, kecuali fixture crash yang sengaja dipertahankan sampai proses recovery selesai.
+
+Tes crash tidak cukup hanya melempar exception dalam fungsi yang sama. Minimal sebagian skenario harus menghentikan proses child secara paksa untuk membuktikan perilaku startup setelah proses benar-benar hilang.
+
+## 3. Matrix A — schema dan migrasi
+
+| ID | Skenario | Setup/fault | Hasil wajib |
+|---|---|---|---|
+| SCH-01 | Database baru | File belum ada | Membuat schema versi awal dalam transaksi; integrity check lulus |
+| SCH-02 | Schema versi saat ini | Buka DB valid | Tidak ada migrasi ulang; data tetap sama |
+| SCH-03 | Upgrade satu versi | Fixture DB versi N-1 | Migrasi atomik ke N; event dan resource tidak hilang |
+| SCH-04 | Upgrade dari semua versi didukung | Fixture tiap versi | Semua migrasi berurutan; hasil schema identik |
+| SCH-05 | Versi lebih baru | DB user_version lebih tinggi | SAFE_MODE; tidak menurunkan versi atau mengubah DB |
+| SCH-06 | Versi negatif/tidak dikenal | Manipulasi user_version | SAFE_MODE dan diagnostik |
+| SCH-07 | Migrasi gagal di tengah | Inject exception sebelum commit | Rollback penuh; backup lama tetap dapat dibuka |
+| SCH-08 | Crash saat migrasi | Kill child process di tengah transaksi | Setelah restart DB berada di versi lama atau baru secara utuh; tidak parsial |
+| SCH-09 | Foreign key | Hapus/ubah parent pada fixture | foreign_key_check gagal dan masuk SAFE_MODE |
+| SCH-10 | Constraint | Duplikasi operation_id/sequence | Ditolak database; tidak membuat record ambigu |
+
+Acceptance: setiap migrasi punya nomor versi, tes fixture sebelum/sesudah, dan tidak pernah menghapus atau mengabaikan data unresolved.
+
+## 4. Matrix B — transaksi, atomicity, dan idempotency
+
+| ID | Skenario | Setup/fault | Hasil wajib |
+|---|---|---|---|
+| TX-01 | Insert operation | Insert operation + resources + event | Semua commit atau semuanya rollback |
+| TX-02 | Kegagalan insert resource | Inject constraint error | Tidak ada operation yatim |
+| TX-03 | Event sequence | Tulis beberapa event | Sequence naik monoton tanpa gap yang tidak dijelaskan |
+| TX-04 | Duplicate command | Kirim command pencatatan sama dua kali | Satu efek logis; retry mengembalikan hasil sebelumnya |
+| TX-05 | Duplicate sequence berbeda payload | Pakai sequence yang sudah ada | Ditolak; operasi masuk diagnostic/recovery path |
+| TX-06 | Duplicate idempotency key | Gunakan key yang sama | Tidak menambah event kedua |
+| TX-07 | Out-of-order transition | Tulis terminal sebelum mutation stage yang diwajibkan | Ditolak |
+| TX-08 | Terminal immutability | Coba ubah SUCCEEDED menjadi MUTATION_STARTED | Ditolak; koreksi hanya melalui reconciliation event |
+| TX-09 | Rollback sebelum commit | Exception di tengah transaksi | Tidak ada bagian transaksi yang terlihat |
+| TX-10 | Commit berhasil lalu caller timeout | Commit terjadi, hasil tidak diterima caller | Retry idempotent tidak menggandakan event |
+| TX-11 | Multi-thread writers | Beberapa connection menulis event | Tidak ada sequence duplikat; konflik ditangani secara bounded |
+| TX-12 | Event JSON tidak valid | Inject payload malformed | Ditolak sebelum commit |
+
+Desain idempotency harus memakai `idempotency_key` stabil per aksi logis selain UNIQUE(operation_id, sequence_no). Sequence unik saja tidak cukup untuk mengenali retry ketika caller tidak mengetahui apakah commit sebelumnya berhasil.
+
+## 5. Matrix C — mutation barrier dan mock transport
+
+| ID | Titik crash/fault | Ekspektasi saat operasi berjalan | Ekspektasi setelah restart |
+|---|---|---|---|
+| MUT-01 | Sebelum PENDING commit | Mutasi tidak dipanggil | Tidak ada operasi atau hanya transaksi rollback |
+| MUT-02 | Setelah PENDING commit, sebelum lease | Mutasi tidak dipanggil | PENDING ditinjau; tidak ada remote effect |
+| MUT-03 | Setelah lease, sebelum LEASED commit | Mutasi tidak dipanggil | PENDING dianggap tidak melewati barrier; resource diverifikasi sebelum dibersihkan |
+| MUT-04 | LEASED commit gagal | Mutasi tidak dipanggil | PENDING/record lama tetap konsisten |
+| MUT-05 | Preflight gagal | Mutasi tidak dipanggil | FAILED sebelum mutation barrier; resource dapat dibuka setelah final event durable |
+| MUT-06 | Mutation barrier commit gagal | Transport callback tidak boleh dipanggil | SAFE recovery; tidak ada asumsi mutasi terjadi |
+| MUT-07 | Barrier commit sukses, sebelum request | Tidak ada retry otomatis | Resource quarantine; remote state dianggap unknown |
+| MUT-08 | Request dikirim, respons hilang | Tidak ada retry mutasi otomatis | UNCERTAIN; rekonsiliasi wajib |
+| MUT-09 | Respons sukses diterima, sebelum event hasil commit | Tidak ada langkah berikutnya | Recovery menganggap hasil tahap unknown dan verifikasi remote |
+| MUT-10 | Hasil tahap commit sukses | Tahap tercatat | Recovery melanjutkan dari pemeriksaan tahap berikutnya, bukan mengulang mutasi |
+| MUT-11 | Terminal commit sukses, sebelum release RAM | Lease masih tertahan sementara | Startup membaca terminal state dan dapat membangun ulang coordinator tanpa stale lock |
+| MUT-12 | Terminal commit gagal | Lease tidak dilepas | Record barrier terakhir menyebabkan quarantine saat restart |
+
+Pengujian wajib membuktikan urutan: journal barrier commit -> transport mock callback. Assertion hanya pada status akhir tidak cukup; tes harus merekam bahwa transport sama sekali belum dipanggil saat commit barrier gagal.
+
+## 6. Matrix D — workflow copy/move multi-stage
+
+| ID | Skenario | Hasil wajib |
+|---|---|---|
+| WF-01 | Copy sukses | Destination copy intent, remote outcome, verification, dan terminal result tercatat dalam urutan benar |
+| WF-02 | Copy uncertain | Destination dan source tetap blocked sampai bukti menentukan dampak |
+| WF-03 | Move: copy sukses + destination verified | Belum boleh delete source tanpa source refresh dan delete barrier |
+| WF-04 | Crash setelah destination verified, sebelum source delete barrier | Tidak ada delete; recovery verifikasi ulang destination dan source |
+| WF-05 | Delete barrier commit gagal | Delete source tidak dipanggil |
+| WF-06 | Delete request uncertain | Source dan destination tetap blocked sampai rekonsiliasi |
+| WF-07 | Delete response sukses, event hasil gagal | Recovery tidak mengulang delete; verifikasi keadaan remote |
+| WF-08 | Partial known | Catat tahap sukses/gagal secara terpisah; terminal PARTIAL hanya setelah tidak ada tindakan tersisa |
+| WF-09 | Exception sebelum mutation barrier | Release aman setelah FAILED durable |
+| WF-10 | Exception setelah mutation barrier | Quarantine; tidak ada release optimistis |
+
+Setiap tahap mutasi harus punya stage/attempt ID sendiri. Satu flag MUTATION_STARTED global tidak cukup untuk menjelaskan copy destination dan delete source yang merupakan dua efek berbeda.
+
+## 7. Matrix E — disk, permission, lock, dan resource exhaustion
+
+| ID | Skenario | Hasil wajib |
+|---|---|---|
+| IO-01 | Disk penuh saat PENDING | Tidak ada mutasi; UI menampilkan kegagalan journal |
+| IO-02 | Disk penuh saat mutation barrier | Transport tidak dipanggil |
+| IO-03 | Disk penuh saat simpan hasil setelah remote response | Lease tetap tertahan; hasil diperlakukan unknown untuk recovery |
+| IO-04 | Permission denied membuka DB | SAFE_MODE; tidak membuat DB alternatif diam-diam |
+| IO-05 | Permission denied saat commit | Mutasi baru diblokir; operasi yang sudah melewati barrier dikarantina |
+| IO-06 | SQLite busy/locked | Retry terbatas untuk transaksi journal; jangan retry mutasi remote |
+| IO-07 | Database read-only | Tidak ada mutasi baru |
+| IO-08 | WAL/SHM tidak dapat ditulis | Startup gagal aman |
+| IO-09 | Ruang disk menipis saat backup | DB utama tidak rusak; backup gagal dilaporkan |
+| IO-10 | File database hilang | SAFE_MODE/recovery-required; jangan menganggap tidak ada operasi aktif |
+
+## 8. Matrix F — crash, WAL, dan korupsi
+
+| ID | Skenario | Hasil wajib |
+|---|---|---|
+| CR-01 | Kill sebelum transaksi commit | Tidak ada transaksi parsial |
+| CR-02 | Kill setelah commit | Record committed ditemukan saat restart |
+| CR-03 | Kill saat WAL aktif | SQLite memulihkan transaksi committed secara konsisten |
+| CR-04 | WAL terpotong/rusak | Integrity check; SAFE_MODE jika tidak dapat dipulihkan |
+| CR-05 | Main DB corrupt | SAFE_MODE global; jangan auto-recreate |
+| CR-06 | Event sequence hilang | SAFE_MODE dan diagnostik |
+| CR-07 | Operation resource tanpa parent | Foreign key/integrity gagal; SAFE_MODE |
+| CR-08 | Event referensi operation hilang | SAFE_MODE |
+| CR-09 | Quick check gagal | Tidak ada mutasi; pertahankan salinan bukti |
+| CR-10 | Recovery dari DB valid setelah crash | Semua operasi unresolved dipulihkan sebagai blocked/quarantined |
+
+Jika DB tidak bisa dibaca sehingga daftar resource tidak dapat dipercaya, SAFE_MODE harus memblokir seluruh mutasi aplikasi, bukan hanya resource yang berhasil diparse.
+
+## 9. Matrix G — startup recovery dan keputusan rekonsiliasi
+
+| ID | State terakhir | Bukti recovery | Hasil wajib |
+|---|---|---|---|
+| REC-01 | PENDING, no barrier | Tidak ada mutation event | Tidak ada remote mutasi; finalisasi/cancel hanya setelah validasi |
+| REC-02 | LEASED, no barrier | Tidak ada mutation event | Tidak ada remote mutasi; validasi resource lalu bersihkan lease lama |
+| REC-03 | MUTATION_STARTED | Tidak ada bukti remote | Quarantine; jangan retry |
+| REC-04 | UNCERTAIN | Remote state belum diperiksa | Quarantine |
+| REC-05 | PARTIAL | Tahap tersisa tidak ada, outcome diketahui | Tampilkan hasil parsial; release sesuai policy setelah durable terminal |
+| REC-06 | QUARANTINED | Bukti lengkap untuk satu resource | Resource itu dapat direkonsiliasi; resource lain tetap blocked |
+| REC-07 | QUARANTINED | Bukti tidak cukup/bertentangan | Tetap quarantine |
+| REC-08 | SUCCEEDED/FAILED/CANCELLED terminal | DB integrity valid | Tidak dipulihkan sebagai active lease |
+| REC-09 | Reconciliation command diulang | Idempotency key sama | Tidak menggandakan event atau mengubah keputusan |
+| REC-10 | Dua unresolved operation share resource | Salah satunya direkonsiliasi | Resource tetap blocked sampai seluruh operasi terkait diselesaikan |
+
+Reconciliation harus mencatat siapa/komponen yang memutuskan, timestamp, bukti ringkas, resource yang terdampak, dan keputusan. Bukti tidak boleh berupa credential atau konten file.
+
+## 10. Matrix H — backup, restore, retensi
+
+| ID | Skenario | Hasil wajib |
+|---|---|---|
+| BK-01 | Backup saat idle | Backup dapat dibuka dan integrity check lulus |
+| BK-02 | Backup saat writer aktif | Snapshot konsisten melalui SQLite backup API |
+| BK-03 | Restore backup | Restore dilakukan saat aplikasi tertutup dan current DB disalin dulu |
+| BK-04 | Backup lebih lama dari operasi terakhir | Semua resource/operasi yang tidak ada di backup dianggap tidak diketahui; jangan buka mutasi |
+| BK-05 | Backup corrupt | Ditolak; DB aktif tidak tertimpa |
+| BK-06 | Retensi terminal record | Hanya record terminal yang tidak direferensikan unresolved boleh diarsipkan |
+| BK-07 | Retensi quarantine | Tidak pernah dihapus otomatis |
+| BK-08 | Backup berisi data sensitif | Pemeriksaan memastikan credential/payload tidak tersimpan |
+
+Peringatan penting: restore backup lama dapat menghilangkan pengetahuan tentang operasi yang terjadi setelah backup. Karena itu restore tidak otomatis menghasilkan state aman; diperlukan recovery mode dan pemeriksaan semua operasi sejak waktu backup.
+
+## 11. Matrix I — single-instance dan konkurensi
+
+| ID | Skenario | Hasil wajib |
+|---|---|---|
+| SI-01 | Jalankan instance kedua | Ditolak sebelum menerima pekerjaan mutasi |
+| SI-02 | Instance pertama crash | Lock OS dilepas oleh OS; startup kedua tetap menjalankan journal recovery |
+| SI-03 | Lock file tertinggal | Tidak dihapus hanya karena umur; owner process diverifikasi |
+| SI-04 | Dua worker satu proses | Setiap thread punya connection yang aman; transaksi terserialisasi dengan benar |
+| SI-05 | Coordinator dan journal berbeda status | Fail closed; journal menjadi sumber recovery, tidak melepas resource diam-diam |
+| SI-06 | Fencing epoch tidak tersedia | Tidak mengizinkan multi-instance/multi-process mutation |
+
+## 12. Matrix J — privasi dan diagnostik
+
+- Pastikan token, password, Authorization header, cookie, isi file, blob, dan payload tidak muncul pada DB, event, exception, atau ekspor diagnostik.
+- Pastikan path dan nama repository/branch hanya disimpan bila diperlukan untuk recovery.
+- Pastikan file DB, WAL, SHM, backup, dan ekspor diagnostik berada di direktori user yang aksesnya dibatasi.
+- Pastikan error tidak mencetak SQL parameter sensitif.
+- Pastikan diagnostic export read-only dan tidak mengubah status operation.
+
+## 13. Kriteria penerimaan sebelum transport nyata dipertimbangkan
+
+Semua syarat ini wajib terpenuhi:
+1. Semua unit/integration tests lulus pada OS target, minimal Windows yang digunakan aplikasi, dan satu CI Linux.
+2. Process-kill tests lulus pada setiap titik mutation barrier yang kritis.
+3. Tidak ada mutasi mock yang berjalan ketika journal gagal commit barrier.
+4. Semua crash-after-barrier pulih sebagai quarantine/uncertain dan tidak pernah auto-retry.
+5. Disk full, permission denied, DB corrupt, unknown schema, dan restore backup lama berakhir fail-closed.
+6. Idempotency terbukti untuk commit berhasil tetapi caller timeout.
+7. Tidak ada credential/payload sensitif di journal.
+8. Backup/restore dan migrasi teruji dari setiap schema yang didukung.
+9. Single-instance gate teruji pada Windows.
+10. Review keamanan dan persetujuan eksplisit dilakukan sebelum implementasi transport remote.
+
+## 14. Keputusan desain yang direkomendasikan untuk dibahas
+
+| Topik | Rekomendasi awal | Status |
+|---|---|---|
+| Lokasi DB Windows | `%LOCALAPPDATA%\\GitHubTransferTool\\V9\\recovery.sqlite3` | Usulan, belum disetujui |
+| Instance | Satu instance per user/session | Usulan, belum disetujui |
+| Retensi terminal | 90 hari lalu arsip; quarantine/unresolved tanpa batas | Usulan, perlu evaluasi |
+| Backup | SQLite backup API sebelum migrasi dan backup berkala | Usulan, frekuensi belum diputuskan |
+| SAFE_MODE | Blokir seluruh mutasi sampai integritas pulih | Prinsip wajib |
+| Recovery UX | Daftar unresolved + bukti + keputusan per resource; tidak ada tombol retry mutasi langsung | Usulan UX |
+| Idempotency | Stable idempotency_key per logical event/action | Kebutuhan teknis |
+| Crash testing | Child process + hard termination | Kebutuhan pengujian |
+
+## 15. Larangan
+
+Dokumen ini hanya spesifikasi. Jangan menambahkan SQLite, file database, migrasi, backup otomatis, transport GitHub, credential, atau operasi remote sebagai bagian dari checkpoint dokumentasi ini.
