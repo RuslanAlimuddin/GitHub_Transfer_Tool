@@ -276,31 +276,6 @@ class SQLiteRecoveryJournal:
         except sqlite3.DatabaseError as exc:
             raise JournalIntegrityError("WAL checkpoint gagal; journal tidak dapat ditutup dengan aman.") from exc
 
-    def close(self) -> None:
-        """Checkpoint WAL and return the file to DELETE mode for clean process teardown.
-
-        The next application start explicitly restores WAL mode during
-        initialization. This method must only run after worker activity has stopped.
-        """
-        try:
-            with self._reader() as conn:
-                row = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-                if row is None or int(row[0]) != 0:
-                    raise JournalIntegrityError("WAL masih digunakan; journal tidak dapat ditutup.")
-                mode = conn.execute("PRAGMA journal_mode=DELETE").fetchone()
-                if mode is None or str(mode[0]).lower() != "delete":
-                    raise JournalIntegrityError("SQLite tidak dapat kembali ke DELETE mode.")
-        except JournalIntegrityError:
-            raise
-        except sqlite3.DatabaseError as exc:
-            raise JournalIntegrityError("Journal gagal ditutup dengan aman.") from exc
-
-    def __enter__(self) -> "SQLiteRecoveryJournal":
-        return self
-
-    def __exit__(self, exc_type, exc, traceback) -> None:
-        self.close()
-
     def validate(self) -> None:
         try:
             with self._reader() as conn:
