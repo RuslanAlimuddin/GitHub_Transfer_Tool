@@ -543,3 +543,39 @@ CI final:
 
 ### Target Checkpoint 37
 Rancang presentasi Recovery Center read-only berdasarkan kontrak ini. Uji pemetaan label Indonesia, peringatan SAFE_MODE, status journal tidak tersedia, dan penjelasan tindakan manual. Tidak boleh ada tombol yang mengubah state atau menghubungi GitHub pada checkpoint presentasi.
+
+
+## Hasil aktual Checkpoint 37 — Recovery Center presentation contract
+
+Status: **DIUJI LULUS pada CI Ubuntu dan Windows**.
+
+CI:
+- Run: [46523554686](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46523554686)
+- Commit: `090be0c21d8c078828910004f8f289c00b7c5291`
+- Ubuntu: **221 tests, 220 passed, 1 skipped** (native Windows mutex).
+- Windows: **221 tests, 221 passed**.
+- Compileall SUCCESS pada kedua platform.
+
+File baru:
+- `engine_v9/recovery_center_presentation.py`
+- `tests/test_recovery_center_presentation.py`
+- `DESAIN_RECOVERY_CENTER_V9.md`
+
+### Matriks pengujian presentasi
+| Kondisi | Hasil yang diwajibkan | Hasil |
+|---|---|---|
+| SAFE_MODE aktif | Banner kritis dan larangan melewati pengamanan | Lulus |
+| Journal corrupt/unavailable | Banner kritis; jangan aktifkan perubahan | Lulus |
+| Remote outcome unknown | Peringatan JANGAN ulangi operasi otomatis | Lulus |
+| LEASED | Label resource sedang dikunci | Lulus |
+| MUTATION_STARTED | Label perubahan mungkin sudah dimulai | Lulus |
+| QUARANTINED | Label dikarantina | Lulus |
+| Host stopping | Status sedang berhenti | Lulus |
+| Tidak ada unresolved operation | Pesan kondisi kosong | Lulus |
+| Kode tak dikenal | Fallback generik; kode asing tidak ditampilkan | Lulus |
+| View-model interaksi | `read_only=True`, `available_actions=()` | Lulus |
+
+Batas:
+- Pengujian ini memvalidasi view-model/pemetaan teks, bukan rendering visual Tkinter.
+- Tidak ada tombol, callback, retry, reconciliation, release quarantine, restore, force shutdown, atau operasi GitHub.
+- Integrasi UI dan uji visual/manual masih menjadi pekerjaan terpisah.
