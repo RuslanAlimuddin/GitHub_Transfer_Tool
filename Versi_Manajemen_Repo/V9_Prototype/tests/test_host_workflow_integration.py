@@ -178,6 +178,59 @@ class HostWorkflowIntegrationTests(unittest.TestCase):
         self.assertEqual(host.state.value, "stopped")
         self.assertEqual(executor.alive_workers, ())
 
+    def test_shutdown_deadline_after_copy_reconciles_without_source_delete(self):
+        import threading
+        import time
+        coordinator = ConcurrencyCoordinator()
+        queue = HostWorkerQueue()
+        executor = WorkerExecutor(queue, max_workers=1)
+        host = self.make_host(
+            coordinator, "host-aftercopy-deadline-test",
+            job_queue=queue, worker_executor=executor,
+        ).start()
+        entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+        backend = self.make_backend()
+
+        def hook(stage):
+            if stage == "after_copy":
+                entered.set()
+                if not release.wait(3):
+                    raise TimeoutError("test release timeout")
+
+        backend.stage_hook = hook
+        workflow = CoordinatedMockTransferWorkflow(
+            coordinator, CanonicalRepositoryIdentityResolver(),
+            journal=host.journal, app_instance_id="deadline-aftercopy",
+        )
+        plan = self.make_plan()
+        observed, errors = [], []
+
+        def task(*, job):
+            try:
+                observed.append(workflow.execute(MockTransferWorkflowAdapter(backend), plan, job=job))
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                finished.set()
+
+        queue.submit(host, task, operation_id=plan.operation_id)
+        self.assertTrue(entered.wait(2))
+        with self.assertRaises(ShutdownDeadlineExceeded):
+            host.shutdown(timeout_seconds=0.05)
+        self.assertEqual(host.state.value, "stopping")
+        release.set()
+        self.assertTrue(finished.wait(2))
+        limit = time.monotonic() + 2
+        while executor.alive_workers and time.monotonic() < limit:
+            time.sleep(0.005)
+        self.assertEqual(errors, [])
+        self.assertEqual(observed[0].status, OperationStatus.PARTIAL)
+        self.assertEqual([call[0] for call in backend.calls], ["copy", "verify_destination"])
+        self.assertIn("docs/a.txt", backend.source_path_shas)
+        self.assertEqual(host.journal.get_operation(plan.operation_id)["state"], "PARTIAL")
+        host.shutdown(timeout_seconds=2)
+        self.assertEqual(host.state.value, "stopped")
+
     def test_worker_start_callback_cannot_submit_before_host_ready(self):
         coordinator = ConcurrencyCoordinator()
         host_ref = {}
