@@ -17,6 +17,7 @@ from .recovery_diagnostics_adapter import (
 )
 from .recovery_diagnostics_service import RecoveryDiagnosticsService, RecoveryDiagnosticsResult
 from .recovery_center_tk_controller import RecoveryCenterTkController, TkSchedulerPort
+from .worker_executor import ShutdownDeadline
 
 
 class RecoveryCenterRootPort(TkSchedulerPort, Protocol):
