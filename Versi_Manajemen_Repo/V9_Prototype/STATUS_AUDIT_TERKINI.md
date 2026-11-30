@@ -690,3 +690,45 @@ Tugas berikutnya:
 3. Audit race/FIFO, rekonsiliasi multi-resource, dan shutdown.
 4. Rancang canonical repository identity resolver sebelum integrasi coordinator dengan workflow adapter.
 5. Jangan aktifkan GitHub API nyata, jangan ubah V8, dan jangan merge ke main.
+
+
+## Checkpoint 19 — audit keselamatan, identity resolver, dan CI hijau (30 November 2026)
+
+Perbaikan audit setelah Checkpoint 18:
+- Coordinator mencatat batas mutasi melalui mark_mutation_started(); FAILED/CANCELLED ditolak sebagai hasil pelepasan lock setelah batas tersebut. Hasil tidak pasti harus UNCERTAIN atau PARTIAL dengan remote_state_known=False dan direkonsiliasi.
+- operation_id duplikat ditolak baik ketika sudah memiliki lease maupun ketika masih mengantre.
+- request_cancel tidak lagi memanggil JobLifecycle sambil memegang mutex coordinator, menghindari lock-order inversion dengan worker.
+- Tes regresi ditambahkan untuk batas mutasi, duplikasi operation_id, exception setelah mutasi, dan callback cancellation tanpa menahan mutex coordinator.
+- Ditambahkan engine_v9/identity.py: CanonicalRepositoryIdentityResolver dan RepositoryIdentityConflict. Resolver menyatukan alias repository ID serta owner/name, mempertahankan key ketika nama repository berubah dengan ID sama, dan menolak konflik alias/ID.
+- BranchResource.from_identity sekarang mewajibkan resolver kanonis; semua tes resource menggunakan resolver.
+
+Pengujian:
+- GitHub Actions run 46360571305 pada commit 635ef6a3252a09e881b90e0a2fbe5abf85c56486: compileall SUCCESS, unittest 103/103 lulus, 0 gagal.
+- Satu kegagalan sebelumnya pada test shutdown adalah assertion yang mengharapkan BUSY setelah coordinator CLOSING; diperbaiki menjadi CoordinatorClosing. Satu kegagalan awal identity test menemukan alias nama dengan ID berbeda belum ditolak; resolver diperketat dan CI berikutnya hijau.
+- Total 103 tes terdiri dari suite dasar 77, tes coordinator 20, dan tes identity 6.
+
+Commit utama:
+- Release-safety coordinator: ccfce374c3adf50e20f61f6efd5baa10b361e061
+- Mutation-boundary tests: 53b9d9f47697a7a3bedeba9c15c0cfc42df11c93
+- Canonical identity resolver: e560acde8ee653cc389b3b2a4f3243b32d4a26e2
+- Resolver conflict hardening: cbd7901ce59ddaffd8e314c0e9d26b902a077e57
+- Mutex-order correction: 2d063803e25eaf735cc7d0514e04ce5c4030bf21
+- Latest regression test commit: 635ef6a3252a09e881b90e0a2fbe5abf85c56486
+
+Status branch:
+- v9-engine-foundation 100 commit di depan main, 0 di belakang.
+- Compare terhadap main hanya menunjukkan file workflow V9, dokumen V9, engine_v9, dan tests V9. Tidak ada file V8 berubah.
+- Tidak ada merge ke main dan tidak ada GitHub API nyata di engine V9.
+
+Batas/risko yang masih berlaku:
+- Resolver hanya kanonis dalam satu instance resolver/proses; jangan membuat resolver baru per job. Satu coordinator/application instance harus memakai satu resolver bersama.
+- Alias nama lama dipertahankan setelah rename untuk keselamatan. Nama lama yang kemudian dipakai repository lain akan ditolak sampai resolver baru/rekonsiliasi identitas dilakukan; ini fail-closed.
+- Coordinator belum diintegrasikan ke MockTransferWorkflowAdapter. Caller nantinya wajib acquire semua resource, refresh snapshot/preflight setelah lock, memanggil mark_mutation_started tepat sebelum mutasi pertama, lalu release/quarantine berdasarkan hasil terminal.
+- Tidak ada persistent recovery journal, fencing token, distributed lock, atau perlindungan lintas proses. Transport nyata tetap dilarang.
+
+Tugas berikutnya:
+1. Audit API integrasi coordinator dengan MockTransferWorkflowAdapter tanpa mengaktifkan transport nyata.
+2. Rancang orchestration layer yang mengakuisisi lock sumber+tujuan atomik, refresh snapshot/preflight setelah lock, lalu menjalankan adapter mock.
+3. Pastikan cancellation, exception, partial, uncertain, dan shutdown selalu berakhir pada release/quarantine yang tepat.
+4. Tambahkan integration tests dengan mock backend.
+5. Pertahankan V8 tanpa perubahan; jangan aktifkan GitHub API nyata; jangan merge ke main.
