@@ -51,7 +51,9 @@ class SnapshotState:
     captured_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def __post_init__(self) -> None:
-        if not self.branch_name.strip() or not self.head_sha.strip():
+        from .validation import validate_branch_name
+        validate_branch_name(self.branch_name)
+        if not self.head_sha.strip():
             raise ContractError("Branch dan HEAD SHA wajib tersedia.")
         if self.captured_at.tzinfo is None:
             raise ContractError("captured_at harus memiliki zona waktu.")
@@ -86,8 +88,10 @@ class MutationPlan:
     payload_fingerprint: str = ""
 
     def __post_init__(self) -> None:
-        if not self.operation_type.strip() or not self.branch_name.strip():
-            raise ContractError("Jenis operasi dan branch wajib diisi.")
+        from .validation import validate_branch_name
+        validate_branch_name(self.branch_name)
+        if not self.operation_type.strip():
+            raise ContractError("Jenis operasi wajib diisi.")
         if not self.expected_head_sha.strip():
             raise ContractError("expected_head_sha wajib diisi untuk operasi mutasi.")
         paths = [item.path for item in self.path_preconditions]
