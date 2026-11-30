@@ -57,6 +57,10 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
 
     def test_event_idempotency_returns_original_event(self):
         self.create()
+        self.journal.append_event(
+            self.operation_id, idempotency_key="lease", event_type="lease_acquired", stage="lease",
+            new_state="LEASED", remote_outcome="not_started", resource_state="locked,
+        )
         first = self.journal.append_event(
             self.operation_id, idempotency_key="barrier:copy:1", event_type="mutation_boundary",
             stage="copy", new_state="MUTATION_STARTED", remote_outcome="unknown",
@@ -92,6 +96,14 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
 
     def test_terminal_state_rejects_further_events(self):
         self.create()
+        self.journal.append_event(
+            self.operation_id, idempotency_key="lease", event_type="lease_acquired", stage="lease",
+            new_state="LEASED", remote_outcome="not_started", resource_state="locked",
+        )
+        self.journal.append_event(
+            self.operation_id, idempotency_key="barrier", event_type="mutation_boundary", stage="copy",
+            new_state="MUTATION_STARTED", remote_outcome="unknown", resource_state="quarantined",
+        )
         self.journal.append_event(
             self.operation_id, idempotency_key="finish", event_type="finished", stage="done",
             new_state="SUCCEEDED", remote_outcome="known", resource_state="reconciled",
@@ -142,6 +154,10 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
 
     def test_recovery_list_excludes_terminal_success(self):
         self.create()
+        self.journal.append_event(
+            self.operation_id, idempotency_key="lease", event_type="lease_acquired", stage="lease",
+            new_state="LEASED", remote_outcome="not_started", resource_state="locked",
+        )
         self.journal.append_event(
             self.operation_id, idempotency_key="finish", event_type="finished", stage="done",
             new_state="SUCCEEDED", remote_outcome="known",
