@@ -1,0 +1,142 @@
+"""End-to-end host + durable journal + coordinated mock workflow tests."""
+import tempfile
+import unittest
+from pathlib import Path
+from uuid import uuid4
+
+from engine_v9.application_host import ApplicationHost, HostJobRejected
+from engine_v9.concurrency import CoordinatorBusy, ConcurrencyCoordinator
+from engine_v9.contracts import OperationStatus, RepositoryIdentity, SnapshotState
+from engine_v9.coordinated_workflow import CoordinatedMockTransferWorkflow
+from engine_v9.identity import CanonicalRepositoryIdentityResolver
+from engine_v9.instance_guard import InstanceAlreadyRunning, SingleInstanceGuard
+from engine_v9.transfer import TransferItem, TransferPlan
+from engine_v9.workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
+
+
+_ACTIVE_GUARDS = set()
+
+
+class FakeMutexBackend:
+    def __init__(self, name):
+        if name in _ACTIVE_GUARDS:
+            raise InstanceAlreadyRunning(name)
+        _ACTIVE_GUARDS.add(name)
+        self.name = name
+
+    def close(self):
+        _ACTIVE_GUARDS.discard(self.name)
+
+
+class HostWorkflowIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.database = Path(self.temp.name) / "recovery.sqlite3"
+        self.source = RepositoryIdentity("alice", "source", 11)
+        self.destination = RepositoryIdentity("bob", "destination", 22)
+        self.source_snapshot = SnapshotState(self.source, "main", "source-head-1", True)
+        self.destination_snapshot = SnapshotState(self.destination, "main", "destination-head-1", True)
+
+    def make_host(self, coordinator, name, **callbacks):
+        return ApplicationHost(
+            self.database,
+            coordinator=coordinator,
+            guard_factory=lambda: SingleInstanceGuard(
+                name, backend_factory=FakeMutexBackend
+            ),
+            **callbacks,
+        )
+
+    def make_plan(self):
+        return TransferPlan(
+            uuid4(), self.source_snapshot, self.destination_snapshot,
+            (TransferItem("docs/a.txt", "archive/a.txt", "blob-A"),),
+            move=False,
+        )
+
+    def make_backend(self, *, raise_at=None):
+        return MockTransferBackend(
+            self.source_snapshot, self.destination_snapshot,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None},
+            raise_at=raise_at,
+        )
+
+    def test_uncertain_operation_is_recovered_before_second_host_accepts_jobs(self):
+        first_coordinator = ConcurrencyCoordinator()
+        first_host = self.make_host(first_coordinator, "host-restart-test").start()
+        first_resolver = CanonicalRepositoryIdentityResolver()
+        first_workflow = CoordinatedMockTransferWorkflow(
+            first_coordinator, first_resolver, journal=first_host.journal,
+            app_instance_id="first-process",
+        )
+        first_backend = self.make_backend(raise_at="copy_after")
+        first_plan = self.make_plan()
+
+        result = first_host.submit_job(
+            first_workflow.execute, MockTransferWorkflowAdapter(first_backend), first_plan
+        )
+        self.assertEqual(result.status, OperationStatus.UNCERTAIN)
+        self.assertEqual(first_backend.calls, [("copy",)])
+        self.assertEqual(first_host.journal.get_operation(first_plan.operation_id)["state"], "QUARANTINED")
+        first_host.shutdown()
+
+        second_coordinator = ConcurrencyCoordinator()
+        activation_observations = []
+
+        def ui_start():
+            activation_observations.append(
+                ("ui", len(second_coordinator.snapshot()["quarantined_resources"]))
+            )
+
+        def worker_start():
+            activation_observations.append(
+                ("worker", len(second_coordinator.snapshot()["quarantined_resources"]))
+            )
+
+        second_host = self.make_host(
+            second_coordinator, "host-restart-test",
+            ui_start=ui_start, worker_start=worker_start,
+        ).start()
+        self.assertEqual(activation_observations, [("ui", 2), ("worker", 2)])
+        self.assertIn(first_plan.operation_id, second_host.restored_operations)
+
+        second_workflow = CoordinatedMockTransferWorkflow(
+            second_coordinator, CanonicalRepositoryIdentityResolver(),
+            journal=second_host.journal, app_instance_id="second-process",
+        )
+        retry_plan = self.make_plan()
+        retry_backend = self.make_backend()
+        with self.assertRaises(CoordinatorBusy):
+            second_host.submit_job(
+                second_workflow.execute, MockTransferWorkflowAdapter(retry_backend), retry_plan
+            )
+        self.assertEqual(retry_backend.calls, [])
+        self.assertEqual(
+            len(second_coordinator.snapshot()["quarantined_resources"]), 2
+        )
+        second_host.shutdown()
+
+    def test_worker_start_callback_cannot_submit_before_host_ready(self):
+        coordinator = ConcurrencyCoordinator()
+        host_ref = {}
+        rejected = []
+
+        def worker_start():
+            try:
+                host_ref["host"].submit_job(lambda: "must-not-run")
+            except HostJobRejected:
+                rejected.append(True)
+
+        host = self.make_host(
+            coordinator, "host-start-gate-test", worker_start=worker_start
+        )
+        host_ref["host"] = host
+        host.start()
+        self.assertEqual(rejected, [True])
+        self.assertTrue(host.is_ready)
+        host.shutdown()
+
+
+if __name__ == "__main__":
+    unittest.main()
