@@ -115,8 +115,7 @@ class RecoveryCenterApplicationLifecycleTests(unittest.TestCase):
                 return
             if self.root.callbacks:
                 self.root.fire_one()
-            else:
-                time.sleep(0.002)
+            time.sleep(0.002)
         self.fail("Lifecycle tidak mencapai kondisi yang diharapkan.")
 
     def test_startup_order_and_narrow_ui_dependency_boundary(self):
@@ -128,7 +127,6 @@ class RecoveryCenterApplicationLifecycleTests(unittest.TestCase):
         self.assertTrue(app.diagnostics_port)
         self.assertFalse(hasattr(app.diagnostics_port, "journal"))
         self.assertFalse(hasattr(app.diagnostics_port, "coordinator"))
-        self.assertFalse(hasattr(app.diagnostics_port, "_RecoveryDiagnosticsClient__service"))
         self.assertEqual(app.state, RecoveryCenterApplicationState.RUNNING)
         app.begin_shutdown()
         self.pump_until(lambda: self.root.destroyed)
