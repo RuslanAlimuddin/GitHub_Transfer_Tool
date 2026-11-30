@@ -151,3 +151,40 @@ Tidak ada integrasi yang boleh dimulai sebelum kontrak data dan pengujian untuk 
 | Rename/hapus repo | Rename konfirmasi; hapus dua konfirmasi + ketik owner/name; delete tidak bisa dibatalkan | Proteksi bukan larangan delete; perlu penjelasan eksplisit dan hasil remote tak pasti | Pertahankan pengamanan berlapis; jelaskan bahwa read-only bukan proteksi penghapusan; rekonsiliasi setelah timeout |
 
 Catatan: ini temuan statis tahap awal, bukan hasil uji runtime. Tidak ada perubahan pada file V8.
+
+
+## 9. Audit alur mutasi dan kontrak data — tahap 2 (30 November 2026)
+
+Audit statis tambahan pada source V8, melanjutkan Checkpoint 06. Ruang lingkup: validasi path/branch, upload, commit multi-file, tree truncated, rename/move/delete, download, transfer lintas repository, sinkronisasi lokal, undo, dan administrasi repository.
+
+### Temuan teknis
+
+| ID | Area | Perilaku V8 yang diperiksa | Risiko/implikasi untuk V9 | Kontrak yang disarankan |
+|---|---|---|---|---|
+| M01 | Path | path_sah hanya menolak path kosong, slash awal/akhir, backslash, segmen kosong, titik, dan titik-ganda | Belum cukup sebagai validasi nama portable lintas Windows/macOS/Linux; validasi nama tunggal rename juga minimal | Validasi per segmen, karakter kontrol/reserved name, normalisasi, dan aturan portabilitas yang eksplisit |
+| M02 | Branch | branch_sah memeriksa banyak karakter terlarang Git, tetapi belum sepenuhnya mereplikasi git check-ref-format per segmen | Nama yang lolos validasi aplikasi berpotensi ditolak GitHub/Git | Validasi branch berbasis aturan Git yang lengkap dan uji batas |
+| M03 | Upload | Preview mengelompokkan baru/berubah/sama/bentrok/duplikat/besar; file >100 MiB dilewati; aturan abaikan dapat dioverride; banyak file menjadi satu commit | Perilaku baik yang wajib dipertahankan; keputusan preview dapat kedaluwarsa sebelum commit | Preview immutable dengan snapshot head SHA dan SHA file; revalidasi sebelum mutasi |
+| M04 | Commit multi-file | commit_perubahan membaca HEAD terkini, membuat blob/tree/commit, lalu menggeser ref non-force | Tidak membandingkan SHA file yang direncanakan dengan isi terkini pada branch; perubahan kolaborator pada path sama dapat tertimpa atau terhapus walau ref update fast-forward | Terapkan precondition expected head/path SHA; bila berubah, batalkan dan minta refresh/preview ulang |
+| M05 | Tree truncated | Beberapa operasi folder/transfer diblokir bila pohon terpotong | Upload dan pembuatan folder masih mengandalkan cache entries yang mungkin tidak lengkap; konflik tersembunyi berpotensi tidak terdeteksi | Semua operasi yang memerlukan deteksi konflik lengkap harus menolak tree truncated atau melakukan pemeriksaan path langsung |
+| M06 | Rename/move | File/folder dipindah dengan menambahkan path baru dan menghapus path lama dalam satu commit; folder diblokir saat tree truncated | Mengandalkan daftar entries dan SHA lama; perubahan remote setelah pohon dimuat bisa membuat data baru terhapus atau versi lama yang dipindahkan | Validasi ulang setiap sumber dan tujuan terhadap snapshot terbaru; cegah move ke descendant dan collision |
+| M07 | Delete | File/folder dihapus dalam satu commit; folder memerlukan konfirmasi ketik HAPUS dan tree lengkap | Penghapusan berdasarkan path tanpa precondition SHA dapat menghapus versi terbaru yang berubah setelah daftar dimuat | Hapus hanya bila expected SHA masih cocok; tampilkan perubahan sejak preview |
+| M08 | Download | Blob diunduh lalu ditulis langsung dengan write_bytes ke tujuan lokal | File lokal dengan nama sama dapat tertimpa tanpa konfirmasi; kegagalan di tengah penulisan dapat meninggalkan file parsial | Deteksi collision lokal; kebijakan skip/replace/rename eksplisit; tulis ke .part lalu atomic replace |
+| M09 | Transfer lintas repo | Tujuan diperiksa untuk konflik; copy dilakukan dahulu, move menghapus sumber dalam commit terpisah; error penghapusan dilaporkan | Sumber memakai SHA cache lama, sementara delete berdasarkan path; perubahan sumber sesudah pemuatan dapat menyebabkan versi baru terhapus. Operasi lintas repo tidak atomik | Snapshot kedua repository/branch; verifikasi ulang source SHA dan destination head/conflict sebelum copy; setelah copy sukses, verifikasi source SHA lagi sebelum delete; laporkan status parsial |
+| M10 | Sinkronisasi lokal | Perbandingan mengelompokkan baru/beda/repo-only/sama/bentrok/besar; cek tanggal GitHub untuk maksimum 60 file beda yang tanggalnya belum diketahui | File beda di luar 60 kandidat tidak memperoleh pemeriksaan tanggal; peringatan lokal lebih lama mungkin tidak lengkap | Tampilkan cakupan pemeriksaan dan status tanggal tidak diketahui; sediakan pemeriksaan penuh yang dapat dilanjutkan |
+| M11 | Undo | Undo hanya untuk commit terakhir dengan satu parent; membuat commit baru berisi tree parent, riwayat tidak dihapus | Perilaku aman secara historis; hasil tetap dapat konflik jika branch berubah setelah konfirmasi | Pertahankan revert commit; ikat tindakan pada head SHA yang ditinjau dan batalkan jika head berubah |
+| M12 | Repo admin | Delete repository memakai dua konfirmasi dan ketik full_name; rename memakai konfirmasi | Guard read-only tidak dipanggil langsung oleh fungsi rename/delete repository; delete hanya memberi peringatan tambahan bila protected | Definisikan apakah read-only melarang rename/delete; enforcement terpusat dan konsisten, tanpa mengandalkan peringatan saja |
+
+### Urutan risiko yang harus ditangani sebelum operasi nyata V9
+
+1. **Kritis:** cegah overwrite/delete berdasarkan snapshot basi (M04, M06, M07, M09).
+2. **Tinggi:** cegah konflik tersembunyi pada tree truncated (M05).
+3. **Tinggi:** lindungi file lokal saat download (M08).
+4. **Tinggi:** definisikan cakupan perlindungan repository (M12).
+5. **Menengah:** lengkapi validasi path/branch (M01, M02).
+6. **Menengah:** transparansi batas pemeriksaan tanggal (M10).
+
+### Batas pemeriksaan
+
+- Audit bersifat statis berdasarkan source V8 pada branch main.
+- Tidak menjalankan operasi GitHub nyata dan tidak mengubah file V8.
+- Temuan merupakan risiko desain yang perlu dikonfirmasi melalui pengujian terkontrol sebelum implementasi final.
