@@ -207,12 +207,20 @@ class ConcurrencyCoordinator:
             self._cv.notify_all()
 
     def request_cancel(self, lease: ResourceLease, job):
+        # Never hold the coordinator mutex while acquiring JobLifecycle's lock.
+        # Worker code may need the opposite sequence at the mutation boundary.
         with self._cv:
             self._owned(lease)
-            safe = bool(job.request_cancel())
+        safe = bool(job.request_cancel())
+        with self._cv:
+            try:
+                self._owned(lease)
+            except LeaseOwnershipError:
+                # The worker may have completed and released the lease meanwhile.
+                return False
             if not safe:
                 self._mutation_started.add(lease.lease_id)
-            if safe:
+            else:
                 self._drop(lease)
                 self._cv.notify_all()
             return safe
