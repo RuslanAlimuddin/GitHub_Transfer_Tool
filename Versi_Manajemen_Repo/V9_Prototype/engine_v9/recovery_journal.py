@@ -88,14 +88,24 @@ class SQLiteRecoveryJournal:
             conn.close()
             raise
 
+    def _before_transaction_commit(self) -> None:
+        """Fault-injection seam; production implementation intentionally does nothing."""
+        return None
+
+    def _after_transaction_commit(self) -> None:
+        """Fault-injection seam for the commit-acknowledgement ambiguity window."""
+        return None
+
     @contextmanager
     def _transaction(self):
         conn = self._connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
             yield conn
+            self._before_transaction_commit()
             conn.commit()
-        except Exception:
+            self._after_transaction_commit()
+        except BaseException:
             if conn.in_transaction:
                 conn.rollback()
             raise
