@@ -360,3 +360,14 @@ Tugas berikutnya:
 4. Audit ulang diff dan seluruh safety gate.
 
 Batas tetap: jangan ubah V8, jangan aktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan.
+
+
+### Hasil regresi Checkpoint 13
+GitHub Actions run [46357361704](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46357361704) berhasil:
+- compileall SUCCESS
+- unittest: 56/56 lulus, 0 gagal
+- Runner: Ubuntu, Python 3.11
+
+Dua kegagalan awal pada integrasi collision guard ke TransferPlan telah diperbaiki pada commit `9396c5c73f79d2304793b56d8391534e453fe909`. Perubahan sesudah commit tersebut adalah dokumentasi dan path trigger CI; tidak mengubah kode yang diuji.
+
+Langkah berikutnya: integrasikan JobLifecycle/cancellation ke MockTransferWorkflowAdapter, tetap mock-only dan tanpa operasi GitHub nyata.
