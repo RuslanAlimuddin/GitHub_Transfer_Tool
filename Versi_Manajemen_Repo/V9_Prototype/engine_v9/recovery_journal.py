@@ -75,11 +75,18 @@ class SQLiteRecoveryJournal:
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(str(self.path), timeout=self.busy_timeout_ms / 1000, isolation_level=None)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
-        conn.execute("PRAGMA synchronous=FULL")
-        return conn
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
+            conn.execute("PRAGMA synchronous=FULL")
+            return conn
+        except Exception:
+            # Even a corrupt database can fail while connection PRAGMAs are
+            # being applied. Close the partially initialized handle immediately,
+            # especially on Windows where an orphan handle blocks file cleanup.
+            conn.close()
+            raise
 
     @contextmanager
     def _transaction(self):
