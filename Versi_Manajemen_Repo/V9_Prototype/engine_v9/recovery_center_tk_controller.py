@@ -129,13 +129,20 @@ class RecoveryCenterTkController:
         if self._poll_after_id is not None or self._state is not RecoveryCenterControllerState.RUNNING:
             return
         generation = self._generation
-        self._poll_after_id = self._scheduler.after(
+        token_holder = []
+        token = self._scheduler.after(
             self._poll_interval_ms,
-            lambda: self._poll(generation),
+            lambda: self._poll(generation, token_holder[0]),
         )
+        token_holder.append(token)
+        self._poll_after_id = token
 
-    def _poll(self, scheduled_generation: int) -> None:
+    def _poll(self, scheduled_generation: int, scheduled_token) -> None:
         self._assert_main_thread()
+        # A cancelled callback may still be dispatched by an event loop. It
+        # must not clear or replace a newer timer's token.
+        if self._poll_after_id != scheduled_token:
+            return
         self._poll_after_id = None
         if self._state is not RecoveryCenterControllerState.RUNNING:
             return
@@ -179,13 +186,18 @@ class RecoveryCenterTkController:
 
     def _schedule_shutdown_poll(self) -> None:
         if self._shutdown_after_id is None:
-            self._shutdown_after_id = self._scheduler.after(
+            token_holder = []
+            token = self._scheduler.after(
                 self._shutdown_poll_interval_ms,
-                self._poll_shutdown,
+                lambda: self._poll_shutdown(token_holder[0]),
             )
+            token_holder.append(token)
+            self._shutdown_after_id = token
 
-    def _poll_shutdown(self) -> None:
+    def _poll_shutdown(self, scheduled_token) -> None:
         self._assert_main_thread()
+        if self._shutdown_after_id != scheduled_token:
+            return
         self._shutdown_after_id = None
         if self._state is not RecoveryCenterControllerState.CLOSING:
             return
