@@ -400,3 +400,52 @@ Batas:
 - Mock effect marker adalah bukti titik eksekusi lokal, bukan verifikasi remote.
 - Recovery tidak otomatis menyimpulkan bahwa operasi aman diulang hanya karena crash terjadi sebelum mutation barrier; ia tetap mengarantina unresolved operation.
 - Kegagalan disk/permission/WAL dan fault injection pada journal transaction menjadi target lanjutan.
+
+
+
+## Hasil aktual Checkpoint 34 — fault injection, WAL, dan backup/restore
+
+Status: **DIUJI LULUS pada CI Ubuntu dan Windows**, dengan batasan simulasi yang dijelaskan di bawah.
+
+CI final:
+- Run: [46520104066](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46520104066)
+- Commit: `ea16ac3d0be5212b3f9808a264b508bca5c4534f`
+- Ubuntu: **207 tests, 206 passed, 1 skipped** (native Windows mutex).
+- Windows: **207 tests, 207 passed**.
+- Compileall SUCCESS pada kedua platform.
+
+### Matrix fault injection yang telah diuji
+
+| Area | Fault/titik uji | Hasil aktual |
+|---|---|---|
+| Mutation barrier | Exception sebelum SQLite commit | Transaksi barrier rollback; event barrier tidak terlihat; backend mock tidak dipanggil; operasi dikarantina |
+| Mutation barrier | SQLite `OperationalError: database or disk is full` | Backend mock tidak dipanggil; operasi dikarantina |
+| Mutation barrier | SQLite `OperationalError: attempt to write a readonly database` | Backend mock tidak dipanggil; operasi dikarantina |
+| Mutation barrier | Commit berhasil, exception setelah commit sebelum caller menerima acknowledgement | Event barrier tetap durable; backend mock tidak dipanggil; operasi dikarantina |
+| Delete barrier | Child process hard-exit sebelum commit event delete | Copy barrier tetap ada; delete barrier tidak muncul; tidak ada partial event |
+| Delete barrier | Child process hard-exit sesudah commit event delete | Copy dan delete barrier utuh; last stage adalah delete |
+| Database | File database corrupt/zero-byte | Journal ditolak fail-closed; tidak dibuat ulang sebagai database kosong |
+| WAL | Header WAL non-kosong rusak | Startup menolak journal dengan `JournalIntegrityError` sebelum memperlakukannya sebagai database kosong |
+| Backup/restore | Backup memuat unresolved `MUTATION_STARTED` | State, stage, resource quarantine, dan recovery listing tetap utuh setelah restore |
+| Backup/restore | Backup lebih lama dan kehilangan operasi baru | Restore ditolak; operasi aktif tidak dihapus |
+| Backup/restore | Backup lebih lama dan kehilangan event/status/resource terbaru | Restore ditolak; journal aktif tidak diturunkan |
+
+### Catatan interpretasi dan batas pengujian
+
+1. Disk-full dan read-only/permission failure adalah deterministic fault injection melalui exception SQLite pada titik commit. Ini bukan pengisian disk fisik atau perubahan ACL filesystem yang sungguhan.
+2. WAL test merusak header WAL. Pengujian checksum/frame corruption, kerusakan sektor, dan media storage failure belum dilakukan secara khusus.
+3. Test hard-crash memakai child process dan `os._exit(77)`; ini melewati graceful cleanup Python dan memeriksa journal setelah proses baru membuka database.
+4. Jika commit sudah terjadi tetapi acknowledgement hilang, event tetap tercatat. Workflow tidak melanjutkan ke backend karena pemanggil menerima exception; operasi dikarantina.
+5. Jika barrier gagal sebelum commit, jalur exception tetap menulis catatan quarantine bila journal kembali dapat ditulis. Jika journal tetap gagal, coordinator tetap mempertahankan quarantine in-memory; startup recovery tetap menjadi pengaman setelah proses mati.
+6. Restore lama sekarang ditolak bila akan menghapus operasi, event, atau menurunkan state/resource metadata. Belum ada mekanisme override destruktif; jangan menambahkan override tanpa desain dan persetujuan eksplisit.
+7. Semua tes menggunakan temporary local SQLite dan mock backend; tidak ada GitHub API, credential, atau remote repository mutation.
+
+### Target lanjutan — Checkpoint 35
+
+Audit integrasi SAFE_MODE dan kegagalan journal:
+- kegagalan journal saat startup/bootstrap;
+- kegagalan mutation barrier;
+- kegagalan terminal event sebelum coordinator melepas lease;
+- kegagalan shutdown/checkpoint/close;
+- host harus menolak job baru dan mempertahankan guard ketika status journal tidak dapat dipercaya;
+- diagnostik recovery aman tanpa credential atau payload sensitif.
