@@ -749,3 +749,59 @@ Tugas berikutnya: Checkpoint 32 — mock blocking hooks untuk preflight/copy/ver
 Batas keras: jangan mengubah V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
 
 Frasa untuk melanjutkan di percakapan baru: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 31. Lanjutkan pengujian shutdown di setiap tahap workflow untuk Checkpoint 32.”**
+
+
+## Titik lanjut terbaru — Checkpoint 32 (30 November 2026)
+
+Branch aktif: `v9-engine-foundation`.
+
+Baca terlebih dahulu:
+- `STATUS_AUDIT_TERKINI.md` bagian Checkpoint 32.
+- `engine_v9/application_host.py`
+- `engine_v9/worker_executor.py`
+- `engine_v9/worker_queue.py`
+- `engine_v9/workflow_adapter.py`
+- `engine_v9/coordinated_workflow.py`
+- `engine_v9/recovery_journal.py`
+- `engine_v9/recovery_bootstrap.py`
+- `tests/test_workflow_adapter.py`
+- `tests/test_worker_executor.py`
+- `tests/test_host_workflow_integration.py`
+- `tests/test_recovery_bootstrap.py`
+- `.github/workflows/v9-engine-tests.yml`
+
+Checkpoint 32 selesai:
+- Mock backend memiliki blocking stage hooks dari preflight hingga source delete.
+- Cancellation diuji di tiap stage; tidak ada source delete sebelum destination verification dan source refresh.
+- Pembatalan pre-copy mencegah mutasi; pembatalan pasca-copy tetap melakukan verifikasi destination lalu berhenti secara aman.
+- Satu absolute shutdown deadline dibagikan ke semua worker.
+- Integrasi host + queue + executor menguji timeout sebelum copy dan sesudah copy.
+- Timeout mempertahankan host STOPPING dan single-instance guard selama worker masih hidup.
+- Hasil setelah copy tetapi sebelum source refresh/delete menjadi PARTIAL dengan source tetap ada.
+- Semua tetap local/mock-only.
+
+Verifikasi CI:
+- Run: [46408172352](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46408172352)
+- Commit: `bc2d4ed6574ecfe272fcdd95adf2960d2868ee39`
+- Compileall SUCCESS pada Ubuntu dan Windows.
+- Ubuntu: **188 tests, 187 passed, 1 skipped** (native Windows mutex).
+- Windows: **188 tests, 188 passed**.
+- Kedua job SUCCESS.
+
+Batas:
+- UI desktop belum terhubung ke ApplicationHost.
+- Hard process termination pada setiap blocking stage worker-host belum lengkap; checkpoint berikutnya harus menguji crash proses dan startup recovery bersama.
+- Tidak ada HTTP/API GitHub, credentials, atau remote mutation.
+- V8 tidak diubah dan tidak merge ke `main`.
+
+Tugas berikutnya — Checkpoint 33:
+1. Buat child-process harness yang menjalankan ApplicationHost, WorkerExecutor, dan mock workflow.
+2. Lakukan hard termination sebelum mutation barrier, setelah durable copy barrier, setelah copy mock effect, saat/ setelah destination verification, sebelum source-delete barrier, dan setelah delete effect.
+3. Jalankan proses baru menggunakan journal yang sama; pastikan unresolved operation dipulihkan sebagai quarantine/SAFE_MODE sesuai status durable.
+4. Buktikan tidak ada auto-retry mutasi; recovery harus meminta verifikasi/rekonsiliasi, bukan mengulang copy/delete.
+5. Pastikan guard lama dilepas oleh OS setelah crash dan proses baru tetap menjalankan journal bootstrap sebelum UI/worker aktif.
+6. Pertahankan backend mock-only. Jangan implementasikan transport GitHub nyata, credential, atau remote side effects.
+
+Frasa untuk percakapan berikutnya: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 32. Bangun hard-crash recovery test untuk worker workflow pada Checkpoint 33.”**
+
+Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
