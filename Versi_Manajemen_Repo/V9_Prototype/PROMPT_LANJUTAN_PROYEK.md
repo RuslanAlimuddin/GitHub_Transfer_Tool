@@ -307,3 +307,35 @@ Belum ada API/HTTP atau mutasi GitHub nyata. Transfer masih model kontrak dan fu
 
 ### Tugas berikutnya
 Buat mock workflow adapter yang menguji urutan operasi secara eksplisit: copy → verify destination → refresh source → delete(expected latest HEAD). Buktikan bahwa destination conflict, source berubah, copy tidak terverifikasi, delete failure, dan delete uncertain tidak memicu delete ulang/rollback tujuan. Tetap tidak ada jaringan. Jangan mengubah V8 atau merge ke main.
+
+## Checkpoint 12 — Mock Workflow Adapter (30 November 2026)
+
+Branch kerja: `v9-engine-foundation`.
+
+Sudah ditambahkan:
+- `engine_v9/workflow_adapter.py`: backend mock in-memory dan adapter orkestrasi transfer.
+- `tests/test_workflow_adapter.py`: 10 tes urutan workflow.
+- `engine_v9/__init__.py`: ekspor kelas mock adapter.
+
+Urutan move yang diwajibkan:
+`preflight → copy → verify destination → refresh source → verify source SHA → delete(expected latest HEAD)`.
+
+Pengamanan:
+- Adapter hanya menerima `MockTransferBackend`; belum ada implementasi live.
+- Destination conflict menghentikan alur sebelum copy.
+- Copy gagal atau destination SHA tidak cocok tidak memicu refresh/delete.
+- Source SHA berubah setelah copy tidak memicu delete.
+- Delete menggunakan HEAD terbaru hasil refresh, bukan HEAD preview lama.
+- Delete failure menjadi PARTIAL; delete uncertain menjadi UNCERTAIN; tidak ada retry otomatis atau rollback tujuan.
+- Copy-only tidak melakukan refresh/delete.
+- Satu instance adapter hanya boleh menjalankan satu workflow.
+
+Tes khusus adapter: 10/10 lulus pada harness lokal terisolasi dan compileall berhasil. Regresi gabungan terhadap seluruh file branch belum dijalankan; jangan menyatakan 48/48 lulus.
+
+### Tugas berikutnya
+1. Jalankan 48 tes pada clone lengkap branch: `python -m unittest discover -s tests -v`.
+2. Jalankan `python -m compileall -q engine_v9 tests`.
+3. Audit diff dan pastikan perubahan terbatas pada V9.
+4. Lanjutkan review multi-item/folder dan job cancellation setelah regresi penuh lulus.
+
+Tetap: jangan mengubah V8, jangan mengaktifkan operasi GitHub nyata, dan jangan merge ke `main` tanpa persetujuan pengguna.
