@@ -1045,3 +1045,52 @@ Kalimat pemanggil percakapan berikutnya:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 36. Rancang kontrak tampilan Recovery Center read-only untuk Checkpoint 37.”**
 
 Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+## Titik lanjut terbaru — Checkpoint 37 (1 Desember 2026)
+
+Branch aktif: `v9-engine-foundation`. Jangan ubah `main`, jangan merge, dan jangan sentuh implementasi V8 tanpa persetujuan eksplisit.
+
+Checkpoint 37 CI final:
+- Run: [46523554686](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46523554686)
+- Commit diuji: `090be0c21d8c078828910004f8f289c00b7c5291`
+- Ubuntu: **221 tests, 220 passed, 1 skipped**.
+- Windows: **221 tests, 221 passed**.
+- Compileall SUCCESS pada kedua platform.
+
+### Hasil Checkpoint 37
+- Kontrak presentasi Recovery Center tersedia pada `engine_v9/recovery_center_presentation.py`.
+- Entry point: `build_recovery_center_view(diagnostics_report)`.
+- View-model immutable: RecoveryCenterView, Banner, Operation, dan Resource.
+- Semua label status penting dipetakan ke bahasa Indonesia.
+- SAFE_MODE dan journal corrupt/unavailable menampilkan banner kritis.
+- Remote outcome unknown menampilkan peringatan eksplisit **JANGAN ulangi operasi secara otomatis**.
+- Kode yang tidak dikenal difallback ke label generik tanpa membocorkan string asing.
+- Kontrak menetapkan `read_only=True` dan `available_actions=()`.
+- Dokumen desain lengkap ada di `DESAIN_RECOVERY_CENTER_V9.md`.
+
+### File baru
+- `engine_v9/recovery_center_presentation.py`
+- `tests/test_recovery_center_presentation.py`
+- `DESAIN_RECOVERY_CENTER_V9.md`
+
+### Batas yang diketahui
+- Belum diintegrasikan ke Tkinter desktop UI.
+- Belum dilakukan uji visual/manual karena belum ada halaman GUI aktif.
+- Tidak ada retry, reconciliation, release quarantine, restore, force shutdown, atau aksi GitHub.
+- Tidak ada perubahan V8 dan tidak ada merge ke `main`.
+
+### Tugas berikutnya — Checkpoint 38
+Audit kesiapan integrasi Recovery Center sebagai halaman informatif di shell Tkinter V9:
+1. Baca desain Recovery Center, view-model, UI prototype, dan sistem skin/navigasi.
+2. Petakan bagaimana halaman baru dapat ditampilkan konsisten di Modern Dark, Winamp Classic, dan Cyber Neon.
+3. Rancang adapter penyedia snapshot yang read-only dan tidak mengekspos host/coordinator/journal kepada UI.
+4. Rancang lifecycle refresh agar snapshot tidak melakukan I/O berat pada thread UI.
+5. Jangan menambahkan kontrol recovery, jangan menghubungkan GitHub transport/API, dan jangan mengubah V8.
+6. Jangan integrasikan ke UI sebelum desain adapter dan batas thread disetujui lewat pengujian.
+
+Kalimat pemanggil percakapan berikutnya:
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 37. Audit kesiapan integrasi halaman Recovery Center read-only pada Checkpoint 38.”**
+
+Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
