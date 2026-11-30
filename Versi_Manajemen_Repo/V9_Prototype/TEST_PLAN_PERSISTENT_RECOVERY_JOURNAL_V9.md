@@ -298,3 +298,30 @@ Hasil:
 Batas interpretasi:
 - Test restore memeriksa eksklusivitas guard; restore tidak dicoba ketika host aktif.
 - Job submitter harus melakukan enqueue/handoff cepat. Pengujian ini tidak membuktikan implementasi worker pool atau GUI karena keduanya belum dibuat.
+
+
+ 
+## Hasil Checkpoint 30 — Worker queue, shutdown race, dan Windows
+
+CI run `46406018737`, commit `724177dbb2893b73d9cf7130f0e5a6f01015730e`:
+- Compileall sukses di Ubuntu dan Windows.
+- Ubuntu: **178 tests, 177 passed, 1 skipped**.
+- Windows: **178 tests, 178 passed**.
+- Native Windows named mutex test berjalan dan lulus di Windows.
+
+Skenario baru:
+- Submission melalui host hanya mengantrekan task; task tidak berjalan sampai worker mengambil item.
+- Queue menolak kapasitas penuh dan queue yang sudah ditutup.
+- Pending job dibatalkan ketika shutdown.
+- Claimed-but-not-started job dibatalkan dan tidak dapat memulai task setelah shutdown.
+- Active mutating job menerima cooperative cancellation, berubah ke CANCELLING, dan dapat selesai PARTIAL tanpa status CANCELLED palsu.
+- Task exception pre-mutation menjadi FAILED; exception pasca-mutation menjadi UNCERTAIN.
+- Integrasi host + queue + coordinated mock workflow melakukan restart recovery.
+- Beberapa operasi unresolved dengan empat resource berbeda dipulihkan seluruhnya.
+- Overlap klaim unresolved memicu SAFE_MODE tanpa quarantine parsial.
+- CI Windows mengungkap dan membantu memperbaiki koneksi SQLite yang tidak ditutup dan penanganan file corrupt.
+
+Batas:
+- Queue belum membuat thread atau scheduler.
+- Belum ada shutdown deadline/grace period yang dikendalikan host.
+- Worker nyata dan kebijakan jika thread tidak berhenti tepat waktu menjadi fokus Checkpoint 31.
