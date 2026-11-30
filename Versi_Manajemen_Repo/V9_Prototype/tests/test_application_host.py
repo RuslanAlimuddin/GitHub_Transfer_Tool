@@ -1,0 +1,193 @@
+"""Fail-closed application host startup and shutdown lifecycle tests."""
+import tempfile
+import unittest
+from pathlib import Path
+from uuid import uuid4
+
+from engine_v9.application_host import (
+    ApplicationHost, ApplicationStartupError, HostState,
+)
+from engine_v9.concurrency import (
+    BranchResource, ConcurrencyCoordinator, CoordinatorSafeMode,
+)
+from engine_v9.instance_guard import InstanceAlreadyRunning, SingleInstanceGuard
+from engine_v9.recovery_bootstrap import RecoveryBootstrap
+from engine_v9.recovery_journal import SQLiteRecoveryJournal
+
+
+_ACTIVE = set()
+
+
+class FakeMutexBackend:
+    def __init__(self, name):
+        if name in _ACTIVE:
+            raise InstanceAlreadyRunning(name)
+        _ACTIVE.add(name)
+        self.name = name
+
+    def close(self):
+        _ACTIVE.discard(self.name)
+
+
+class RecordingGuard:
+    def __init__(self, events, name="host-test"):
+        self.events = events
+        self.guard = SingleInstanceGuard(name, backend_factory=FakeMutexBackend)
+
+    @property
+    def is_held(self):
+        return self.guard.is_held
+
+    def acquire(self):
+        self.guard.acquire()
+        self.events.append("guard_acquire")
+        return self
+
+    def close(self):
+        self.guard.close()
+        self.events.append("guard_release")
+
+
+class ApplicationHostTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "v9.sqlite3"
+
+    def make_unresolved(self):
+        journal = SQLiteRecoveryJournal(self.path)
+        operation_id = uuid4()
+        journal.create_operation(
+            operation_id, operation_kind="copy", plan_fingerprint="host-test",
+            app_instance_id="prior-process",
+            resources=[{"repository_key": "repo:recover", "branch_name": "main"}],
+        )
+        journal.append_event(
+            operation_id, idempotency_key="lease", event_type="lease_acquired",
+            stage="lease", new_state="LEASED", remote_outcome="not_started",
+            resource_state="locked",
+        )
+        return operation_id
+
+    def test_startup_sequence_recovers_before_ui_and_worker_activation(self):
+        operation_id = self.make_unresolved()
+        events = []
+        coordinator = ConcurrencyCoordinator()
+
+        def bootstrap_factory(path, target_coordinator):
+            events.append("recovery")
+            return RecoveryBootstrap.from_path(path, target_coordinator)
+
+        def ui_start():
+            events.append("ui_start")
+            self.assertEqual(len(coordinator.snapshot()["quarantined_resources"]), 1)
+
+        def worker_start():
+            events.append("worker_start")
+            self.assertEqual(len(coordinator.snapshot()["quarantined_resources"]), 1)
+
+        host = ApplicationHost(
+            self.path, coordinator=coordinator,
+            guard_factory=lambda: RecordingGuard(events),
+            bootstrap_factory=bootstrap_factory,
+            ui_start=ui_start, worker_start=worker_start,
+            ui_stop=lambda: events.append("ui_stop"),
+            worker_stop=lambda: events.append("worker_stop"),
+        ).start()
+
+        self.assertEqual(events, ["guard_acquire", "recovery", "ui_start", "worker_start"])
+        self.assertEqual(host.restored_operations, (operation_id,))
+        self.assertTrue(host.is_ready)
+        self.assertEqual(host.state, HostState.READY)
+        host.shutdown()
+        self.assertEqual(events[-3:], ["worker_stop", "ui_stop", "guard_release"])
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertFalse(host.ui_active)
+        self.assertFalse(host.worker_active)
+
+    def test_corrupt_journal_prevents_ui_and_worker_and_releases_guard(self):
+        self.path.write_bytes(b"corrupt journal")
+        events = []
+        coordinator = ConcurrencyCoordinator()
+        host = ApplicationHost(
+            self.path, coordinator=coordinator,
+            guard_factory=lambda: RecordingGuard(events),
+            ui_start=lambda: events.append("ui_start"),
+            worker_start=lambda: events.append("worker_start"),
+        )
+        with self.assertRaises(ApplicationStartupError):
+            host.start()
+        self.assertEqual(events, ["guard_acquire", "guard_release"])
+        self.assertEqual(host.state, HostState.FAILED)
+        self.assertFalse(host.ui_active)
+        self.assertFalse(host.worker_active)
+        self.assertTrue(coordinator.snapshot()["safe_mode"])
+        with self.assertRaises(CoordinatorSafeMode):
+            coordinator.acquire(uuid4(), [BranchResource("repo:any", "main")])
+
+    def test_guard_contention_stops_before_database_or_ui(self):
+        events = []
+        first = RecordingGuard(events, "contended-host").acquire()
+        self.addCleanup(first.close)
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "contended-host"),
+            ui_start=lambda: events.append("ui_start"),
+            worker_start=lambda: events.append("worker_start"),
+        )
+        with self.assertRaises(ApplicationStartupError):
+            host.start()
+        self.assertEqual(events, ["guard_acquire"])
+        self.assertFalse(self.path.exists())
+        self.assertEqual(host.state, HostState.FAILED)
+
+    def test_worker_start_failure_stops_ui_and_releases_guard(self):
+        events = []
+        coordinator = ConcurrencyCoordinator()
+
+        def fail_worker():
+            events.append("worker_start")
+            raise RuntimeError("worker failed")
+
+        host = ApplicationHost(
+            self.path, coordinator=coordinator,
+            guard_factory=lambda: RecordingGuard(events),
+            ui_start=lambda: events.append("ui_start"),
+            worker_start=fail_worker,
+            ui_stop=lambda: events.append("ui_stop"),
+        )
+        with self.assertRaises(ApplicationStartupError):
+            host.start()
+        self.assertEqual(
+            events,
+            ["guard_acquire", "ui_start", "worker_start", "ui_stop", "guard_release"],
+        )
+        self.assertFalse(host.ui_active)
+        self.assertFalse(host.worker_active)
+        self.assertTrue(coordinator.snapshot()["safe_mode"])
+
+    def test_shutdown_quarantines_active_coordinator_lease(self):
+        events = []
+        coordinator = ConcurrencyCoordinator()
+        host = ApplicationHost(
+            self.path, coordinator=coordinator,
+            guard_factory=lambda: RecordingGuard(events),
+        ).start()
+        resource = BranchResource("repo:active", "main")
+        coordinator.acquire(uuid4(), [resource])
+        host.shutdown()
+        snapshot = coordinator.snapshot()
+        self.assertEqual(snapshot["active_leases"], 0)
+        self.assertIn(resource, snapshot["quarantined_resources"])
+        self.assertEqual(events[-1], "guard_release")
+
+    def test_shutdown_before_start_is_safe_and_idempotent(self):
+        host = ApplicationHost(self.path)
+        host.shutdown()
+        host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertFalse(self.path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
