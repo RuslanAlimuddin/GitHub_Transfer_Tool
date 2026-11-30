@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from engine_v9.recovery_journal import (
@@ -230,6 +231,48 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
             self.assertIsNone(conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_operations_retention'"
             ).fetchone())
+
+
+    def test_retention_deletes_only_old_terminal_operations(self):
+        now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        cutoff = now - timedelta(days=90)
+        cases = [
+            (uuid4(), "SUCCEEDED", datetime(2025, 1, 1, tzinfo=timezone.utc)),
+            (uuid4(), "SUCCEEDED", now - timedelta(days=10)),
+            (uuid4(), "FAILED", cutoff),
+            (uuid4(), "UNCERTAIN", datetime(2025, 1, 1, tzinfo=timezone.utc)),
+        ]
+        for op_id, state, created in cases:
+            self.journal.create_operation(
+                op_id, operation_kind="copy", plan_fingerprint="retention",
+                app_instance_id="retention-test",
+                resources=[{"repository_key": "repo:" + str(op_id), "branch_name": "main"}],
+            )
+            with sqlite3.connect(self.path) as conn:
+                conn.execute(
+                    "UPDATE operations SET state=?, created_at_utc=? WHERE operation_id=?",
+                    (state, created.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+                     str(op_id)),
+                )
+                conn.commit()
+
+        deleted = self.journal.prune_terminal_history(now=now, batch_size=1)
+        self.assertEqual(deleted, 1)
+        with sqlite3.connect(self.path) as conn:
+            remaining = {row[0] for row in conn.execute("SELECT operation_id FROM operations")}
+            self.assertEqual(remaining, {str(cases[1][0]), str(cases[2][0]), str(cases[3][0])})
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM operation_events").fetchone()[0], 3)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM operation_resources").fetchone()[0], 3)
+
+    def test_retention_is_idempotent_and_validates_arguments(self):
+        with self.assertRaises(ValueError):
+            self.journal.prune_terminal_history(older_than_days=0)
+        with self.assertRaises(ValueError):
+            self.journal.prune_terminal_history(batch_size=0)
+        with self.assertRaises(ValueError):
+            self.journal.prune_terminal_history(now=datetime(2026, 1, 1))
+        self.assertEqual(self.journal.prune_terminal_history(), 0)
+        self.assertEqual(self.journal.prune_terminal_history(), 0)
 
 
 if __name__ == "__main__":
