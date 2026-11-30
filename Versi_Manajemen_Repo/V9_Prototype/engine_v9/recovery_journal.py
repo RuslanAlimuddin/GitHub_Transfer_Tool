@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import struct
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -136,6 +137,26 @@ class SQLiteRecoveryJournal:
                 raise JournalIntegrityError(
                     "Header database bukan SQLite; file lama tidak boleh ditimpa."
                 )
+        wal_path = Path(str(self.path) + "-wal")
+        if wal_path.exists():
+            try:
+                with wal_path.open("rb") as wal_file:
+                    wal_header = wal_file.read(32)
+            except OSError as exc:
+                raise JournalIntegrityError(
+                    "File WAL tidak dapat dibaca; SAFE_MODE global wajib diaktifkan."
+                ) from exc
+            if wal_header:
+                page_size = struct.unpack(">I", wal_header[8:12])[0] if len(wal_header) >= 12 else 0
+                if (
+                    len(wal_header) < 32
+                    or struct.unpack(">I", wal_header[:4])[0] not in {0x377F0682, 0x377F0683}
+                    or struct.unpack(">I", wal_header[4:8])[0] != 3007000
+                    or not (512 <= page_size <= 65536 and (page_size & (page_size - 1)) == 0)
+                ):
+                    raise JournalIntegrityError(
+                        "Header WAL tidak valid; database tidak boleh dibuka atau dianggap kosong."
+                    )
         try:
             conn = self._connect()
             try:
