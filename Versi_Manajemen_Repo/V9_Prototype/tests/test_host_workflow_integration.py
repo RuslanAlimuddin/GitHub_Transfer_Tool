@@ -13,6 +13,7 @@ from engine_v9.instance_guard import InstanceAlreadyRunning, SingleInstanceGuard
 from engine_v9.storage_maintenance import backup_database, restore_database
 from engine_v9.transfer import TransferItem, TransferPlan
 from engine_v9.workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
+from engine_v9.worker_queue import HostWorkerQueue
 
 
 _ACTIVE_GUARDS = set()
@@ -65,7 +66,10 @@ class HostWorkflowIntegrationTests(unittest.TestCase):
 
     def test_uncertain_operation_is_recovered_before_second_host_accepts_jobs(self):
         first_coordinator = ConcurrencyCoordinator()
-        first_host = self.make_host(first_coordinator, "host-restart-test").start()
+        first_queue = HostWorkerQueue()
+        first_host = self.make_host(
+            first_coordinator, "host-restart-test", job_queue=first_queue
+        ).start()
         first_resolver = CanonicalRepositoryIdentityResolver()
         first_workflow = CoordinatedMockTransferWorkflow(
             first_coordinator, first_resolver, journal=first_host.journal,
@@ -74,15 +78,19 @@ class HostWorkflowIntegrationTests(unittest.TestCase):
         first_backend = self.make_backend(raise_at="copy_after")
         first_plan = self.make_plan()
 
-        result = first_host.submit_job(
-            first_workflow.execute, MockTransferWorkflowAdapter(first_backend), first_plan
+        first_queue.submit(
+            first_host, first_workflow.execute, MockTransferWorkflowAdapter(first_backend),
+            first_plan, operation_id=first_plan.operation_id,
         )
+        first_item = first_queue.take_next()
+        result = first_item.run()
         self.assertEqual(result.status, OperationStatus.UNCERTAIN)
         self.assertEqual(first_backend.calls, [("copy",)])
         self.assertEqual(first_host.journal.get_operation(first_plan.operation_id)["state"], "QUARANTINED")
         first_host.shutdown()
 
         second_coordinator = ConcurrencyCoordinator()
+        second_queue = HostWorkerQueue()
         activation_observations = []
 
         def ui_start():
@@ -96,7 +104,7 @@ class HostWorkflowIntegrationTests(unittest.TestCase):
             )
 
         second_host = self.make_host(
-            second_coordinator, "host-restart-test",
+            second_coordinator, "host-restart-test", job_queue=second_queue,
             ui_start=ui_start, worker_start=worker_start,
         ).start()
         self.assertEqual(activation_observations, [("ui", 2), ("worker", 2)])
@@ -108,10 +116,13 @@ class HostWorkflowIntegrationTests(unittest.TestCase):
         )
         retry_plan = self.make_plan()
         retry_backend = self.make_backend()
+        second_queue.submit(
+            second_host, second_workflow.execute, MockTransferWorkflowAdapter(retry_backend),
+            retry_plan, operation_id=retry_plan.operation_id,
+        )
+        retry_item = second_queue.take_next()
         with self.assertRaises(CoordinatorBusy):
-            second_host.submit_job(
-                second_workflow.execute, MockTransferWorkflowAdapter(retry_backend), retry_plan
-            )
+            retry_item.run()
         self.assertEqual(retry_backend.calls, [])
         self.assertEqual(
             len(second_coordinator.snapshot()["quarantined_resources"]), 2
@@ -129,8 +140,9 @@ class HostWorkflowIntegrationTests(unittest.TestCase):
             except HostJobRejected:
                 rejected.append(True)
 
+        queue = HostWorkerQueue()
         host = self.make_host(
-            coordinator, "host-start-gate-test", worker_start=worker_start
+            coordinator, "host-start-gate-test", job_queue=queue, worker_start=worker_start
         )
         host_ref["host"] = host
         host.start()
