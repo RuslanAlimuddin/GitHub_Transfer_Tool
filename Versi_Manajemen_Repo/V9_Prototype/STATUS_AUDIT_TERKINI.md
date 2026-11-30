@@ -446,3 +446,41 @@ Saat membaca ulang branch, ditemukan kesalahan sintaks pada `validation.py` dan 
 
 ### Langkah berikutnya
 Buat mock workflow adapter untuk simulasi urutan copy → verifikasi tujuan → refresh sumber → delete dengan expected latest HEAD, termasuk memastikan tidak ada pemanggilan delete pada semua jalur conflict/partial/uncertain. Tetap tanpa jaringan dan tanpa perubahan V8.
+
+## 18. Checkpoint 12 — Mock Workflow Adapter (30 November 2026)
+
+### Branch dan batas perubahan
+- Branch kerja: `v9-engine-foundation`.
+- Penambahan hanya di folder `V9_Prototype/engine_v9/`, `V9_Prototype/tests/`, serta dokumentasi V9.
+- V8 tidak diubah.
+- Tidak ada operasi GitHub nyata, token, HTTP client, atau koneksi jaringan.
+- Tidak ada merge ke `main`.
+
+### Implementasi baru
+- `engine_v9/workflow_adapter.py`
+  - `MockTransferBackend`: backend in-memory deterministik.
+  - `MockTransferWorkflowAdapter`: orkestrasi preflight → copy → verify destination → refresh source → verify source SHA → delete(expected latest HEAD).
+  - Adapter menolak backend selain `MockTransferBackend`.
+  - Satu instance hanya boleh menjalankan satu workflow.
+  - Backend mock memeriksa expected HEAD dan source SHA sebelum simulasi delete.
+- `tests/test_workflow_adapter.py`
+  - 10 tes: urutan sukses, latest HEAD, conflict, copy gagal, destination mismatch, source berubah, delete failure, delete uncertain, copy-only, dan pencegahan eksekusi ulang.
+- `engine_v9/__init__.py` mengekspor kedua kelas mock.
+
+### Hasil uji dan batas verifikasi
+- Tes khusus adapter: 10/10 lulus pada harness lokal terisolasi.
+- `compileall` untuk file adapter dan tes: berhasil.
+- Harness terisolasi menggunakan stand-in kontrak untuk menguji perilaku orkestrator; ini **bukan** pengujian regresi terhadap seluruh implementasi branch.
+- Seluruh suite 38 tes lama + 10 tes baru belum dijalankan bersama pada clone lengkap branch. Jangan mengklaim 48/48 lulus.
+- Belum ada uji GUI atau integrasi.
+- Mock tidak membuktikan perilaku GitHub remote; tidak ada mutasi live.
+
+### Kesimpulan keselamatan
+Urutan delete hanya dapat dicapai setelah copy memiliki commit, seluruh tujuan cocok SHA, sumber di-refresh, dan source SHA cocok lagi. Delete menerima HEAD hasil refresh. Jika verifikasi gagal, delete tidak dipanggil. Delete failure/uncertain tidak diulang dan tujuan tidak di-rollback.
+
+### Langkah berikutnya
+1. Ambil branch terbaru dan jalankan seluruh suite pada salinan kerja lengkap: `python -m unittest discover -s tests -v`.
+2. Jalankan `python -m compileall -q engine_v9 tests`.
+3. Periksa diff branch untuk memastikan hanya artefak V9 yang berubah.
+4. Jika regresi penuh lulus, lanjutkan review kontrak untuk folder/multi-item dan interaksi job cancellation.
+5. Tetap jangan mengaktifkan GitHub API nyata, mengubah V8, atau merge ke `main` tanpa persetujuan.
