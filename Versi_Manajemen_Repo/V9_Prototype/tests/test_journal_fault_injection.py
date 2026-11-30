@@ -123,11 +123,15 @@ journal.append_event(
     resource_state="locked",
 )
 class CrashJournal(SQLiteRecoveryJournal):
+    def __init__(self, path):
+        self.transaction_count = 0
+        super().__init__(path)
     def _before_transaction_commit(self):
-        if point == "before":
+        self.transaction_count += 1
+        if self.transaction_count == 2 and point == "before":
             os._exit(77)
     def _after_transaction_commit(self):
-        if point == "after":
+        if self.transaction_count == 2 and point == "after":
             os._exit(77)
 crash_journal = CrashJournal(path)
 crash_journal.append_event(
