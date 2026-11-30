@@ -584,35 +584,36 @@ Tugas berikutnya:
 Batas keras: jangan mengubah V8, jangan aktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan eksplisit.
 
 
-## Titik lanjut terbaru — Checkpoint 24 (30 November 2026)
+## Titik lanjut terbaru — Checkpoint 25 (30 November 2026)
 
 Branch: `v9-engine-foundation`.
 
 Baca:
-- `STATUS_AUDIT_TERKINI.md` bagian Checkpoint 24
+- `STATUS_AUDIT_TERKINI.md` bagian Checkpoint 25
 - `DESAIN_PERSISTENT_RECOVERY_JOURNAL_V9.md`
 - `TEST_PLAN_PERSISTENT_RECOVERY_JOURNAL_V9.md`
-- `DESAIN_CONCURRENCY_COORDINATOR_V9.md`
 - `engine_v9/recovery_journal.py`
+- `engine_v9/coordinated_workflow.py`
+- `engine_v9/workflow_adapter.py`
 - `tests/test_recovery_journal.py`
+- `tests/test_coordinated_workflow.py`
 
-Pengguna menyetujui seluruh rekomendasi desain Checkpoint 23 tanpa perubahan:
-- Windows DB path `%LOCALAPPDATA%\\GitHubTransferTool\\V9\\recovery.sqlite3`;
-- satu instance per user/session;
-- retensi terminal 90 hari; unresolved/quarantine tidak dihapus otomatis;
-- SQLite Backup API;
-- SAFE_MODE global;
-- recovery UI dengan keputusan per resource tanpa retry mutasi langsung.
+Checkpoint 25 mengintegrasikan SQLite journal ke mock coordinator:
+- operation/resources dan LEASED durable sebelum adapter/preflight;
+- mutation barrier copy commit sebelum backend copy;
+- mutation barrier delete terpisah commit sebelum backend delete pada move;
+- terminal journal commit sebelum in-memory lock release;
+- journal error pasca pencatatan operation memicu quarantine;
+- pre-mutation failure dicatat FAILED sebelum release;
+- transisi state divalidasi.
 
-Checkpoint 24 menambahkan fondasi SQLite schema v1, WAL, synchronous FULL, foreign keys, busy timeout, koneksi per operasi, transaksi BEGIN IMMEDIATE, operasi/resource/event atomic, event sequence, idempotency key, pembacaan recovery list, dan fail-closed integrity/schema validation.
+CI:
+- run `46365699378`
+- commit `b44be14e56f180c4e4cd4da521c8b18b2f485caa`
+- **135/135 tests passed**.
 
-CI terakhir:
-- run `46364605186`
-- commit `583a2bd98d8cf533e89ce55adea96b29ea6762db`
-- **130/130 tests passed**.
+Belum tersedia: startup recovery, child-process crash tests, migration runner, SQLite Backup API, retention, single-instance OS guard, dan global SAFE_MODE wiring.
 
-Penting: ini baru persistence repository primitive. Belum ada durable mutation barrier, startup recovery, integrasi coordinator, migration runner, backup API, retention, single-instance guard, atau recovery UI. Jangan menganggap journal sudah melindungi mutasi sebelum tahap integrasi selesai.
-
-Tugas berikutnya: implementasikan validasi transisi journal dan durable mutation barrier untuk mock workflow. Buktikan melalui tes bahwa barrier commit gagal berarti backend mutasi tidak dipanggil, dan status terminal wajib durable sebelum in-memory lock dilepas. Lanjutkan dengan child-process crash tests. Transport GitHub nyata tetap dilarang.
+Tugas berikutnya: Tahap 3 startup recovery + child-process crash harness. Validasi journal pada startup, temukan semua unresolved operations, dan bangun quarantine resource sebelum mutasi lain diizinkan. Uji hard process termination di titik commit barrier dan mock mutation. Jangan auto-retry.
 
 Batas keras: jangan mengubah V8, jangan aktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan eksplisit.
