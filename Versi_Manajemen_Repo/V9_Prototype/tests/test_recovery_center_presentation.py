@@ -1,0 +1,128 @@
+"""Tests for the read-only Indonesian Recovery Center presentation contract."""
+import unittest
+
+from engine_v9.recovery_diagnostics import (
+    DiagnosticOperation,
+    DiagnosticResource,
+    RecoveryDiagnosticReport,
+)
+from engine_v9.recovery_center_presentation import build_recovery_center_view
+
+
+def make_report(**changes):
+    values = {
+        "contract_version": 1,
+        "host_state": "ready",
+        "safe_mode": False,
+        "safe_reason_code": "NONE",
+        "journal_available": True,
+        "journal_error_code": "NONE",
+        "unresolved_operations": (),
+        "quarantined_resources": (),
+        "next_action": "NO_RECOVERY_ACTION_REQUIRED",
+    }
+    values.update(changes)
+    return RecoveryDiagnosticReport(**values)
+
+
+class RecoveryCenterPresentationTests(unittest.TestCase):
+    def test_safe_mode_and_unavailable_journal_show_critical_guidance(self):
+        report = make_report(
+            safe_mode=True,
+            safe_reason_code="SAFE_MODE_ACTIVE",
+            journal_available=False,
+            journal_error_code="JOURNAL_READ_OR_INTEGRITY_FAILURE",
+            next_action="STOP_MUTATIONS_AND_INSPECT_RECOVERY",
+        )
+        view = build_recovery_center_view(report)
+        self.assertTrue(view.read_only)
+        self.assertEqual(view.host_state_label, "Siap")
+        self.assertEqual(
+            [banner.code for banner in view.banners],
+            ["SAFE_MODE_ACTIVE", "JOURNAL_READ_OR_INTEGRITY_FAILURE"],
+        )
+        self.assertEqual(view.journal_status_label, "Tidak tersedia atau gagal dibaca")
+        self.assertIn("memblokir pekerjaan baru", view.banners[0].message)
+        self.assertIn("Jangan aktifkan perubahan", view.banners[1].message)
+        self.assertIn("tetap dihentikan", view.footer_guidance)
+        self.assertEqual(view.available_actions, ())
+
+    def test_unknown_remote_outcome_has_explicit_no_automatic_retry_warning(self):
+        resource = DiagnosticResource("github-repo-id:42", "main", "quarantined")
+        operation = DiagnosticOperation(
+            "op-123", "UNCERTAIN", "delete", "unknown", (resource,),
+            "MANUAL_RECONCILIATION_REQUIRED",
+        )
+        view = build_recovery_center_view(make_report(
+            unresolved_operations=(operation,),
+            quarantined_resources=(resource,),
+            next_action="MANUAL_RECONCILIATION_REQUIRED",
+        ))
+        item = view.operations[0]
+        self.assertEqual(item.state_label, "Hasil belum pasti")
+        self.assertEqual(item.stage_label, "Penghapusan sumber")
+        self.assertEqual(item.outcome_label, "Hasil di GitHub belum diketahui")
+        self.assertIn("JANGAN ulangi", item.outcome_warning)
+        self.assertEqual(item.resources[0].repository_key, "github-repo-id:42")
+        self.assertEqual(item.resources[0].branch_name, "main")
+        self.assertEqual(item.resources[0].state_label, "Dikarantina")
+        self.assertEqual(view.quarantined_resources[0].state_label, "Dikarantina")
+        self.assertEqual(item.action_label, "Perlu pemeriksaan manual")
+        self.assertEqual(view.available_actions, ())
+        self.assertTrue(view.read_only)
+
+    def test_leased_mutation_and_quarantined_states_have_indonesian_labels(self):
+        operations = (
+            DiagnosticOperation("1", "LEASED", "lease", "not_started", (), "REVIEW_BEFORE_RESUMING"),
+            DiagnosticOperation("2", "MUTATION_STARTED", "copy", "unknown", (), "MANUAL_RECONCILIATION_REQUIRED"),
+            DiagnosticOperation("3", "QUARANTINED", "destination_verification", "known", (), "MANUAL_RECONCILIATION_REQUIRED"),
+        )
+        view = build_recovery_center_view(make_report(unresolved_operations=operations))
+        self.assertEqual(
+            [item.state_label for item in view.operations],
+            ["Resource sedang dikunci", "Perubahan mungkin sudah dimulai", "Dikarantina"],
+        )
+        self.assertEqual(
+            [item.stage_label for item in view.operations],
+            ["Penguncian resource", "Penyalinan", "Verifikasi tujuan"],
+        )
+        self.assertIn("JANGAN ulangi", view.operations[1].outcome_warning)
+
+    def test_empty_recovery_state_and_non_ready_host_are_explained(self):
+        view = build_recovery_center_view(make_report(
+            host_state="stopping",
+            next_action="APPLICATION_NOT_READY",
+        ))
+        self.assertEqual(view.host_state_label, "Sedang berhenti")
+        self.assertEqual(view.summary, "Tidak ada operasi recovery yang tercatat belum selesai.")
+        self.assertTrue(view.empty_state_message)
+        self.assertIn("Tunggu", view.footer_guidance)
+        self.assertEqual(view.available_actions, ())
+
+    def test_unknown_codes_fail_closed_to_generic_manual_guidance(self):
+        operation = DiagnosticOperation(
+            "op-unknown", "INJECTED_SECRET_STATE", "INJECTED_SECRET_STAGE",
+            "INJECTED_SECRET_OUTCOME", (), "INJECTED_SECRET_ACTION",
+        )
+        view = build_recovery_center_view(make_report(
+            host_state="INJECTED_SECRET_HOST",
+            unresolved_operations=(operation,),
+            next_action="INJECTED_SECRET_ACTION",
+        ))
+        self.assertEqual(view.host_state_label, "Status aplikasi tidak dikenali")
+        item = view.operations[0]
+        self.assertEqual(item.state_label, "Status tidak dikenali")
+        self.assertEqual(item.stage_label, "Tahap tidak diketahui")
+        self.assertEqual(item.outcome_label, "Hasil remote tidak dikenali")
+        self.assertIn("Jangan ulangi", item.outcome_warning)
+        self.assertEqual(item.action_label, "Tindakan belum dipetakan")
+        self.assertNotIn("INJECTED_SECRET", repr(view))
+        self.assertEqual(view.available_actions, ())
+
+    def test_rejects_non_diagnostics_input(self):
+        with self.assertRaises(TypeError):
+            build_recovery_center_view({"safe_mode": True})
+
+
+if __name__ == "__main__":
+    unittest.main()
