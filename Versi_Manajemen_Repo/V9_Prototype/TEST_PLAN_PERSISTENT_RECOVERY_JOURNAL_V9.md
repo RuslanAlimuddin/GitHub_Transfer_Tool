@@ -449,3 +449,57 @@ Audit integrasi SAFE_MODE dan kegagalan journal:
 - kegagalan shutdown/checkpoint/close;
 - host harus menolak job baru dan mempertahankan guard ketika status journal tidak dapat dipercaya;
 - diagnostik recovery aman tanpa credential atau payload sensitif.
+
+
+
+## Hasil aktual Checkpoint 35 — SAFE_MODE propagation dan host shutdown
+
+Status: **DIUJI LULUS pada CI Ubuntu dan Windows**.
+
+CI final:
+- Run: [46521935728](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46521935728)
+- Commit: `cfb9fb51712009e562f5b2f36480a31898ae40e1`
+- Ubuntu: **212 tests, 211 passed, 1 skipped** (native Windows mutex).
+- Windows: **212 tests, 212 passed**.
+- Compileall SUCCESS pada kedua platform.
+
+### Matrix uji Checkpoint 35
+
+| Area | Injeksi/kondisi | Hasil aktual |
+|---|---|---|
+| Startup | Database corrupt / bootstrap gagal | UI dan worker tidak diaktifkan; SAFE_MODE aktif; startup gagal tertutup |
+| Startup cleanup | Callback stop worker gagal setelah start parsial | Flag worker tetap aktif; guard tetap dipegang; shutdown retry berhasil menghentikan worker dan melepas guard |
+| Mutation barrier | Journal append gagal sebelum commit | Backend mock tidak dipanggil; resource dikarantina; SAFE_MODE global aktif |
+| Mutation barrier | Journal append gagal dan resource lain diminta | Coordinator menolak lease baru dengan CoordinatorSafeMode |
+| Terminal event | Commit terminal event gagal setelah copy/verify/refresh/delete mock | Operasi dikarantina; SAFE_MODE aktif; resource lain juga ditolak |
+| Host admission | Coordinator masuk SAFE_MODE ketika host sebelumnya READY | `is_ready` menjadi false; `submit_job` menolak job sebelum antrean |
+| Shutdown | WAL checkpoint gagal | Host tetap STOPPING; guard tidak dilepas; SAFE_MODE aktif |
+| Shutdown retry | Checkpoint berikutnya berhasil | Host menjadi STOPPED dan guard dilepas |
+| Component cleanup | Callback stop UI gagal | Flag UI tetap aktif, guard tetap dipegang, callback dicoba ulang pada shutdown berikutnya |
+| Guard ownership | `close()` sukses | Handle baru dibuang setelah close berhasil |
+
+### Aturan keselamatan yang sekarang berlaku
+
+1. SAFE_MODE global memblokir seluruh akuisisi resource, bukan hanya resource operasi yang bermasalah.
+2. Host tidak READY jika coordinator berada di SAFE_MODE atau sedang closing.
+3. Kegagalan durable journal tidak boleh membuat workflow melanjutkan seolah hasil akhir sudah tersimpan.
+4. Shutdown tidak boleh melepas instance guard selama worker/komponen mungkin masih aktif atau cleanup/checkpoint belum berhasil.
+5. Flag lifecycle hanya diubah setelah callback stop benar-benar berhasil; ini memungkinkan retry cleanup.
+6. Diagnostik coordinator hanya menyimpan alasan ringkas dan jenis exception/tahap, bukan raw exception text, token, credential, atau isi file.
+
+### Batas pengujian
+
+- Startup corruption memakai file SQLite corrupt lokal.
+- Disk/write/terminal failure memakai deterministic injected exception, bukan kerusakan media fisik.
+- Shutdown checkpoint failure diinjeksi melalui method checkpoint, bukan kegagalan hardware.
+- Pengujian tidak menjalankan GitHub API atau remote repository operation.
+- Snapshot diagnostic belum menjadi API RecoveryDiagnostics terpisah dan belum ditampilkan ke UI.
+
+### Target Checkpoint 36
+
+Implementasikan API read-only `RecoveryDiagnostics` dengan allowlist field dan uji redaksi informasi:
+- host lifecycle + SAFE_MODE;
+- unresolved operation ID/state/last stage;
+- resource repository/branch yang dikarantina;
+- instruksi tindakan manual;
+- tidak ada token, credential, payload file, plan fingerprint, atau raw exception text.
