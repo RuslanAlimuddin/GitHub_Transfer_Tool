@@ -58,8 +58,9 @@ class RecoveryCenterShutdownOrchestrator:
         # and cannot admit new jobs while shutdown is pending.
         self._host.coordinator.begin_shutdown()
         self._diagnostics.shutdown(deadline)
-        remaining = deadline.remaining()
-        if remaining <= 0:
+        if deadline.expired:
             # Never enter ApplicationHost shutdown with an exhausted budget.
             raise TimeoutError("Shutdown deadline habis setelah diagnostics berhenti.")
-        self._host.shutdown(timeout_seconds=remaining)
+        # Pass the same absolute deadline object. ApplicationHost must not
+        # manufacture a fresh relative deadline from the remaining duration.
+        self._host.shutdown(deadline=deadline)
