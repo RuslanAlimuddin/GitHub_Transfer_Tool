@@ -1202,7 +1202,7 @@ File tes:
    - Pekerjaan hanya diterima jika `host.is_ready` benar: state READY dan UI/worker aktif.
    - Callback worker yang mencoba submit saat `worker_start` masih berlangsung ditolak dengan `HostJobRejected`.
    - Saat shutdown, host menutup admission gate dan menetapkan STOPPING di bawah lifecycle lock sebelum coordinator ditutup.
-   - Pemeriksaan dan pemanggilan submitter diserialisasi terhadap transisi STOPPING. Submitter harus berupa fungsi enqueue/handoff yang cepat kembali, bukan fungsi untuk menjalankan pekerjaan panjang secara langsung.
+   - Pemeriksaan dan pemanggilan submitter diserialisasi terhadap transisi STOPPING. Tes threaded membuktikan shutdown menunggu handoff yang sedang berlangsung selesai, lalu menutup gate. Submitter harus berupa fungsi enqueue/handoff yang cepat kembali, bukan fungsi untuk menjalankan pekerjaan panjang secara langsung.
    - `HostJobRejected` diekspor dari package `engine_v9`.
 
 2. **Integrasi host + coordinated mock workflow**
@@ -1218,10 +1218,10 @@ File tes:
 
 ### Verifikasi CI
 
-- GitHub Actions run: [46400818860](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46400818860)
-- Commit yang diuji: `36c840aadc7293291d57ca0c89d6d7d1a1051036`.
+- GitHub Actions run: [46401094076](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46401094076)
+- Commit yang diuji: `c94900e540b1f93667a5fdf90f8b0614fda46e32`.
 - Compileall: SUCCESS.
-- Unittest: **170 tests, 169 passed, 1 skipped**.
+- Unittest: **171 tests, 170 passed, 1 skipped**.
 - Satu tes yang dilewati adalah tes native Windows mutex karena runner yang digunakan adalah Ubuntu; backend fake dan guard contention diuji di CI.
 
 ### Batas dan catatan teknis
