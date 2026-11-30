@@ -4,7 +4,7 @@ import re
 from .contracts import ContractError
 
 _WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
-_CONTROL = re.compile(r"[\\x00-\\x1f\\x7f]")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 def validate_branch_name(name: str) -> str:
     """Validasi aturan git-check-ref-format untuk nama branch pendek."""
