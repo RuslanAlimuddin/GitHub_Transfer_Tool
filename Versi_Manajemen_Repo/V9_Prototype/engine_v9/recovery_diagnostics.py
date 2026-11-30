@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from typing import Any
-from uuid import UUID
 
 from .application_host import ApplicationHost, HostState
 
@@ -104,13 +103,14 @@ class RecoveryDiagnostics:
 
         if journal is not None:
             try:
-                journal.validate()
-                summaries = journal.list_recovery_operations()
-                for summary in summaries:
-                    operation_id = summary.get("operation_id")
+                # Normal refresh uses one bounded, consistent read transaction.
+                # Full integrity validation belongs to startup/recovery bootstrap,
+                # not every diagnostics refresh.
+                snapshots = journal.list_unresolved_operations_snapshot()
+                for operation in snapshots:
+                    operation_id = operation.get("operation_id")
                     if not isinstance(operation_id, str):
                         continue
-                    operation = journal.get_operation(UUID(operation_id))
                     resources = []
                     for item in operation.get("resources", ()):
                         resource = self._safe_resource(
@@ -119,9 +119,9 @@ class RecoveryDiagnostics:
                         )
                         if resource is not None:
                             resources.append(resource)
-                    state = self._safe_state(summary.get("state"))
-                    stage = self._safe_stage(summary.get("last_stage"))
-                    outcome = self._safe_outcome(summary.get("remote_outcome"))
+                    state = self._safe_state(operation.get("state"))
+                    stage = self._safe_stage(operation.get("last_stage"))
+                    outcome = self._safe_outcome(operation.get("remote_outcome"))
                     action = (
                         "MANUAL_RECONCILIATION_REQUIRED"
                         if state in {"MUTATION_STARTED", "PARTIAL", "UNCERTAIN", "QUARANTINED"}
