@@ -55,6 +55,41 @@ class WorkerExecutorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ShutdownDeadline.after(nan)
 
+    def test_one_absolute_deadline_is_shared_by_multiple_workers(self):
+        queue = HostWorkerQueue()
+        executor = WorkerExecutor(queue, max_workers=2, idle_poll_seconds=0.002)
+        host = self.make_host("executor-shared-deadline", queue, executor).start()
+        entered = [threading.Event(), threading.Event()]
+        release = threading.Event()
+        operation_ids = [uuid4(), uuid4()]
+
+        def blocked(*, job):
+            index = operation_ids.index(job.job_id)
+            job.start()
+            job.mark_mutation_started()
+            entered[index].set()
+            release.wait(3)
+            job.finish(JobState.UNCERTAIN)
+
+        for operation_id in operation_ids:
+            queue.submit(host, blocked, operation_id=operation_id)
+        self.assertTrue(entered[0].wait(2))
+        self.assertTrue(entered[1].wait(2))
+        started = time.monotonic()
+        with self.assertRaises(ShutdownDeadlineExceeded) as caught:
+            host.shutdown(timeout_seconds=0.12)
+        elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 0.35)
+        self.assertEqual(len(caught.exception.alive_workers), 2)
+        self.assertEqual(set(caught.exception.active_jobs), {str(x) for x in operation_ids})
+        self.assertEqual(host.state, HostState.STOPPING)
+        release.set()
+        limit = time.monotonic() + 2
+        while executor.alive_workers and time.monotonic() < limit:
+            time.sleep(0.005)
+        host.shutdown(timeout_seconds=2)
+        self.assertEqual(host.state, HostState.STOPPED)
+
     def test_executor_consumes_queue_and_finishes_job(self):
         queue = HostWorkerQueue()
         executor = WorkerExecutor(queue, max_workers=2)
