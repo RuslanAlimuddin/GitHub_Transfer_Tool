@@ -1114,3 +1114,70 @@ Branch: `v9-engine-foundation`.
 ### Langkah berikutnya
 
 Checkpoint 28: audit integrasi storage lifecycle dan recovery bootstrap pada application host mock-only. Rancang startup order: acquire single-instance guard → open/migrate journal → validate/restore recovery quarantine → enable UI/worker. Tambahkan uji kegagalan guard, migrasi, backup/restore, serta SAFE_MODE. Jangan membangun atau mengaktifkan transport GitHub nyata.
+
+ 
+## Checkpoint 28 — Application Host dan Startup Lifecycle (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+### Implementasi
+
+File baru: `engine_v9/application_host.py`.
+
+`ApplicationHost` sekarang mengendalikan urutan startup dan shutdown lokal/mock-only:
+
+1. Acquire `SingleInstanceGuard` sebelum membuka database. Ini mencegah dua proses V9 melakukan migrasi, recovery, atau retensi bersamaan.
+2. Membuka journal melalui `RecoveryBootstrap.from_path()`; pembukaan journal menjalankan validasi dan migrasi schema yang diperlukan.
+3. Menjalankan `RecoveryBootstrap.initialize()` untuk memvalidasi seluruh unresolved records dan memulihkan quarantine sebelum komponen aplikasi aktif.
+4. Menjalankan retensi terminal history setelah validasi/recovery sukses.
+5. Mengaktifkan UI.
+6. Mengaktifkan worker setelah UI berhasil dimulai.
+
+### Fail-closed dan cleanup
+
+- UI/worker tidak boleh aktif jika guard, journal, migrasi, validasi, atau recovery gagal.
+- Kegagalan startup mengaktifkan global SAFE_MODE pada coordinator.
+- Jika komponen gagal saat proses startup, callback cleanup tetap dicoba, termasuk bila komponen sempat aktif sebagian.
+- Jika worker startup gagal setelah UI berhasil aktif, UI dihentikan kembali dan guard dilepas.
+- Guard dilepas pada kegagalan startup dan shutdown.
+- Shutdown memanggil `begin_shutdown()`, menghentikan worker sebelum UI, dan mengarantina lease yang belum selesai.
+- Lease aktif tetap tercatat bersama quarantine saat shutdown sebagai fail-safe; coordinator dalam keadaan closing sehingga tidak menerima pekerjaan baru.
+- Host menyediakan state NEW, STARTING, READY, STOPPING, STOPPED, FAILED dan properti `is_ready`.
+- `ApplicationHost`, `ApplicationStartupError`, dan `HostState` diekspor dari package `engine_v9`.
+
+### Pengujian
+
+File baru: `tests/test_application_host.py`.
+
+Kasus yang diuji:
+- urutan guard → recovery → UI → worker;
+- quarantine sudah dipulihkan sebelum callback UI/worker dijalankan;
+- journal corrupt menghentikan startup, mencegah UI/worker, mengaktifkan SAFE_MODE, dan melepas guard;
+- guard contention menghentikan startup sebelum database/UI dibuat;
+- worker startup failure membersihkan UI dan melepas guard;
+- shutdown mengarantina active lease dan coordinator menolak pekerjaan baru;
+- shutdown sebelum start aman dan idempotent.
+
+GitHub Actions:
+- Run: [46395901790](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46395901790)
+- Commit kode yang diuji: `8304b9afabb5425b541d97f151fb8bf1df72142a`.
+- Compileall: SUCCESS.
+- Unittest: **165 tests, 164 passed, 1 skipped**. Tes native Windows mutex dilewati pada runner Ubuntu.
+
+### Batas yang masih berlaku
+
+- Ini adalah application lifecycle host berupa komponen engine, belum entrypoint GUI desktop yang benar-benar dijalankan pengguna.
+- UI/worker diwakili callback; belum ada layar V9 atau worker transfer GitHub nyata.
+- Tes native Windows mutex tetap perlu dijalankan pada runner Windows.
+- Tidak ada transport/API GitHub, credentials, atau operasi remote yang diaktifkan.
+- V8 tidak diubah dan tidak ada merge ke `main`.
+
+### Langkah berikutnya
+
+Checkpoint 29: audit integrasi lifecycle lebih dalam:
+- buat application-host integration harness yang memakai coordinated mock workflow;
+- pastikan worker tidak dapat menerima job sebelum HostState.READY;
+- pastikan shutdown tidak menerima job baru dan unresolved journal dapat dipulihkan pada proses host berikutnya;
+- uji startup ketika migrasi gagal, ketika guard contention, dan ketika backup/restore berlangsung;
+- pertimbangkan Windows CI untuk native mutex.
+Jangan membuat UI desktop penuh atau transport GitHub nyata sebelum lifecycle harness terbukti.
