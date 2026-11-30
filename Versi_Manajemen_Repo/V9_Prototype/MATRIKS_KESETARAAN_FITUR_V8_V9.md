@@ -212,3 +212,22 @@ Dokumen lengkap: `KONTRAK_ENGINE_V9.md`.
 - Tidak ada operasi mutasi live sampai mock test precondition, retry, partial/uncertain outcome, protection, dan shutdown lulus.
 - Status semua F01–F60 tetap belum operasional sampai fitur masing-masing benar-benar diimplementasikan dan diuji.
 - Dokumen kontrak merupakan rancangan; belum ada kode engine baru.
+
+
+## 11. Status implementasi kontrak tahap A — Checkpoint 09
+
+| Artefak | Status | Bukti |
+|---|---|---|
+| RepositoryIdentity | Prototipe awal | `engine_v9/contracts.py` |
+| SnapshotState | Prototipe awal | `engine_v9/contracts.py` |
+| PathPrecondition / MutationPlan | Prototipe awal | `engine_v9/contracts.py` |
+| AppError / OperationResult | Model awal | `engine_v9/contracts.py` |
+| Precondition validator | Unit-tested | HEAD, path SHA, collision, tree completeness |
+| Retry policy | Unit-tested | GET retry terbatas; mutasi rekonsiliasi |
+| ProtectionService | Unit-tested | Identitas repo dan pemisahan admin action |
+| Mock transport | Belum dibuat | Tahap A berikutnya |
+| Job lifecycle/cancellation | Belum dibuat | Tahap A/B |
+| ConfigStore / DownloadManager / GitHubClient | Belum dibuat | Tahap B/D |
+| Operasi GitHub nyata | Nonaktif | Tidak ada koneksi jaringan dalam prototipe |
+
+13 unit test awal lulus pada salinan kerja lokal. Status tersebut tidak boleh ditafsirkan sebagai fitur F01–F60 sudah selesai; kesetaraan fitur tetap belum dibuktikan sampai implementasi dan regresi lengkap.
