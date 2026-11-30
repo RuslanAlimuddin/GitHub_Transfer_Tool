@@ -1,0 +1,236 @@
+"""Thread-safe in-memory branch locks for the mock-only V9 engine."""
+from __future__ import annotations
+from collections import deque
+from dataclasses import dataclass
+from enum import Enum
+from threading import Condition
+from time import monotonic
+from typing import Iterable
+from uuid import UUID, uuid4
+from .contracts import ContractError, OperationStatus, RepositoryIdentity
+from .validation import validate_branch_name
+
+class CoordinatorError(RuntimeError): pass
+class CoordinatorBusy(CoordinatorError): pass
+class CoordinatorTimeout(CoordinatorError): pass
+class CoordinatorClosing(CoordinatorError): pass
+class LeaseOwnershipError(CoordinatorError): pass
+class ReconciliationError(CoordinatorError): pass
+
+@dataclass(frozen=True, order=True)
+class BranchResource:
+    repository_key: str
+    branch_name: str
+
+    @classmethod
+    def from_identity(cls, repository: RepositoryIdentity, branch_name: str):
+        validate_branch_name(branch_name)
+        key = repository.protection_key
+        if not key:
+            raise ContractError("Identitas repository tidak valid.")
+        return cls(key, branch_name)
+
+@dataclass(frozen=True)
+class ResourceLease:
+    operation_id: UUID
+    owner_token: str
+    resources: tuple[BranchResource, ...]
+    acquired_at: float
+    lease_id: UUID
+
+class LeaseState(str, Enum):
+    ACTIVE = "active"
+    QUARANTINED = "quarantined"
+    RELEASED = "released"
+
+@dataclass(frozen=True)
+class QuarantineRecord:
+    operation_id: UUID
+    resources: tuple[BranchResource, ...]
+    reason: str
+    last_stage: str
+    created_at: float
+
+@dataclass
+class _Waiter:
+    operation_id: UUID
+    resources: tuple[BranchResource, ...]
+
+class ConcurrencyCoordinator:
+    """FIFO atomic lock manager. No TTL expiry, network, or worker creation."""
+    def __init__(self, max_active: int = 3):
+        if isinstance(max_active, bool) or not isinstance(max_active, int) or max_active < 1:
+            raise ValueError("max_active harus bilangan bulat positif.")
+        self.max_active = max_active
+        self._cv = Condition()
+        self._owners: dict[BranchResource, ResourceLease] = {}
+        self._leases: dict[UUID, ResourceLease] = {}
+        self._quarantine: dict[BranchResource, QuarantineRecord] = {}
+        self._waiters: deque[_Waiter] = deque()
+        self._closing = False
+        self._diagnostics: list[str] = []
+        self._recovery: list[dict] = []
+
+    @staticmethod
+    def _normalize(resources: Iterable[BranchResource]) -> tuple[BranchResource, ...]:
+        items = tuple(resources)
+        if not items or any(not isinstance(x, BranchResource) for x in items):
+            raise ContractError("Minimal satu BranchResource wajib diberikan.")
+        return tuple(sorted(set(items)))
+
+    def _can_grant(self, resources):
+        return (len(self._leases) < self.max_active
+                and all(r not in self._owners and r not in self._quarantine for r in resources))
+
+    def _grant(self, operation_id, resources):
+        lease = ResourceLease(operation_id, uuid4().hex, resources, monotonic(), uuid4())
+        self._leases[lease.lease_id] = lease
+        for resource in resources:
+            self._owners[resource] = lease
+        return lease
+
+    def acquire(self, operation_id: UUID, resources: Iterable[BranchResource],
+                wait_timeout: float | None = 0) -> ResourceLease:
+        if not isinstance(operation_id, UUID):
+            raise ContractError("operation_id harus UUID.")
+        if wait_timeout is not None and wait_timeout < 0:
+            raise ValueError("wait_timeout tidak boleh negatif.")
+        requested = self._normalize(resources)
+        deadline = None if wait_timeout is None else monotonic() + wait_timeout
+        with self._cv:
+            if self._closing:
+                raise CoordinatorClosing("Coordinator sedang shutdown.")
+            if any(x.operation_id == operation_id for x in self._leases.values()):
+                raise CoordinatorError("operation_id sudah memiliki lease.")
+            if any(r in self._quarantine for r in requested):
+                raise CoordinatorBusy("Resource dikarantina; rekonsiliasi diperlukan.")
+            if not self._waiters and self._can_grant(requested):
+                return self._grant(operation_id, requested)
+            if wait_timeout == 0:
+                raise CoordinatorBusy("Resource sedang dipakai atau batas paralel tercapai.")
+            waiter = _Waiter(operation_id, requested)
+            self._waiters.append(waiter)
+            try:
+                while True:
+                    if self._closing:
+                        raise CoordinatorClosing("Antrean dibatalkan saat shutdown.")
+                    if self._waiters and self._waiters[0] is waiter and self._can_grant(requested):
+                        self._waiters.popleft()
+                        lease = self._grant(operation_id, requested)
+                        self._cv.notify_all()
+                        return lease
+                    remaining = None if deadline is None else deadline - monotonic()
+                    if remaining is not None and remaining <= 0:
+                        raise CoordinatorTimeout("Batas waktu antrean habis.")
+                    self._cv.wait(remaining)
+            finally:
+                if waiter in self._waiters:
+                    self._waiters.remove(waiter)
+                    self._cv.notify_all()
+
+    def _owned(self, lease):
+        if not isinstance(lease, ResourceLease):
+            raise LeaseOwnershipError("Lease tidak valid.")
+        current = self._leases.get(lease.lease_id)
+        if (current is None or current.operation_id != lease.operation_id
+                or current.owner_token != lease.owner_token
+                or current.resources != lease.resources):
+            raise LeaseOwnershipError("operation_id/owner_token tidak cocok.")
+        return current
+
+    def _drop(self, lease):
+        self._leases.pop(lease.lease_id, None)
+        for r in lease.resources:
+            if self._owners.get(r) == lease:
+                del self._owners[r]
+
+    def _quarantine_lease(self, lease, reason, last_stage):
+        record = QuarantineRecord(lease.operation_id, lease.resources, reason, last_stage, monotonic())
+        for r in lease.resources:
+            self._quarantine[r] = record
+        self._diagnostics.append("operation=%s quarantined at %s: %s" %
+                                 (lease.operation_id, last_stage or "unknown", reason))
+        return record
+
+    def release(self, lease: ResourceLease, terminal_result: OperationStatus,
+                *, remote_state_known: bool = True, last_stage: str = ""):
+        with self._cv:
+            current = self._owned(lease)
+            if terminal_result == OperationStatus.UNCERTAIN or (
+                terminal_result == OperationStatus.PARTIAL and not remote_state_known):
+                return self._quarantine_lease(current, "Hasil remote belum pasti.", last_stage)
+            if terminal_result not in {OperationStatus.SUCCESS, OperationStatus.FAILED,
+                OperationStatus.CANCELLED, OperationStatus.PARTIAL, OperationStatus.CONFLICT}:
+                raise ContractError("Terminal result tidak dikenal.")
+            self._drop(current)
+            self._cv.notify_all()
+            return None
+
+    def quarantine(self, lease: ResourceLease, reason: str, last_stage: str = ""):
+        if not reason.strip():
+            raise ContractError("Alasan karantina wajib diisi.")
+        with self._cv:
+            return self._quarantine_lease(self._owned(lease), reason, last_stage)
+
+    def reconcile(self, resource: BranchResource, evidence: str, recovery_decision: str):
+        if not evidence.strip():
+            raise ReconciliationError("Bukti rekonsiliasi wajib diisi.")
+        if recovery_decision not in {"safe", "keep_quarantined"}:
+            raise ReconciliationError("Keputusan harus safe atau keep_quarantined.")
+        with self._cv:
+            record = self._quarantine.get(resource)
+            if record is None:
+                raise ReconciliationError("Resource tidak dikarantina.")
+            self._recovery.append({"operation_id": str(record.operation_id),
+                "resource": (resource.repository_key, resource.branch_name),
+                "evidence": evidence, "decision": recovery_decision, "timestamp": monotonic()})
+            if recovery_decision == "keep_quarantined":
+                return
+            del self._quarantine[resource]
+            lease = next((x for x in self._leases.values()
+                          if x.operation_id == record.operation_id), None)
+            if lease and all(r not in self._quarantine for r in lease.resources):
+                self._drop(lease)
+            self._cv.notify_all()
+
+    def request_cancel(self, lease: ResourceLease, job):
+        with self._cv:
+            self._owned(lease)
+            safe = bool(job.request_cancel())
+            if safe:
+                self._drop(lease)
+                self._cv.notify_all()
+            return safe
+
+    def begin_shutdown(self):
+        with self._cv:
+            self._closing = True
+            queued = tuple(w.operation_id for w in self._waiters)
+            self._waiters.clear()
+            for lease in self._leases.values():
+                self._diagnostics.append(
+                    "shutdown active operation=%s; explicit resolution required" % lease.operation_id)
+            self._cv.notify_all()
+            return queued
+
+    def quarantine_unresolved_on_shutdown(self, last_stage: str = "shutdown"):
+        with self._cv:
+            records = []
+            for lease in tuple(self._leases.values()):
+                record = self._quarantine_lease(
+                    lease, "Shutdown deadline; remote outcome requires recovery.", last_stage)
+                records.append(record)
+                self._recovery.append({"operation_id": str(lease.operation_id),
+                    "resources": tuple((r.repository_key, r.branch_name) for r in lease.resources),
+                    "last_stage": last_stage, "state": "quarantined",
+                    "instruction": "Reconcile remote state before another mutation."})
+            return tuple(records)
+
+    def snapshot(self):
+        with self._cv:
+            return {"closing": self._closing, "active_leases": len(self._leases),
+                "locked_resources": tuple(sorted(self._owners)),
+                "quarantined_resources": tuple(sorted(self._quarantine)),
+                "queued_operations": tuple(w.operation_id for w in self._waiters),
+                "diagnostics": tuple(self._diagnostics),
+                "recovery_records": tuple(dict(x) for x in self._recovery)}
