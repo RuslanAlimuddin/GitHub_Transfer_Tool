@@ -1,0 +1,219 @@
+"""Read-only Indonesian presentation contract for the future Recovery Center.
+
+Pure view-model construction only: no Tkinter, callbacks, buttons, or engine actions.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Tuple
+
+from .recovery_diagnostics import (
+    DiagnosticOperation,
+    DiagnosticResource,
+    RecoveryDiagnosticReport,
+)
+
+
+@dataclass(frozen=True)
+class RecoveryCenterBanner:
+    severity: str
+    title: str
+    message: str
+    code: str
+
+
+@dataclass(frozen=True)
+class RecoveryCenterResource:
+    repository_key: str
+    branch_name: str
+    state_label: str
+
+
+@dataclass(frozen=True)
+class RecoveryCenterOperation:
+    operation_id: str
+    state_label: str
+    stage_label: str
+    outcome_label: str
+    outcome_warning: str
+    resources: Tuple[RecoveryCenterResource, ...]
+    action_label: str
+    action_guidance: str
+
+
+@dataclass(frozen=True)
+class RecoveryCenterView:
+    contract_version: int
+    read_only: bool
+    host_state_label: str
+    banners: Tuple[RecoveryCenterBanner, ...]
+    journal_status_label: str
+    summary: str
+    operations: Tuple[RecoveryCenterOperation, ...]
+    quarantined_resources: Tuple[RecoveryCenterResource, ...]
+    empty_state_message: str
+    footer_guidance: str
+    available_actions: Tuple[str, ...]
+
+
+_HOST_LABELS = {
+    "new": "Belum dijalankan",
+    "starting": "Sedang memulai",
+    "ready": "Siap",
+    "stopping": "Sedang berhenti",
+    "stopped": "Sudah berhenti",
+    "failed": "Gagal memulai atau menjalankan",
+}
+_STATE_LABELS = {
+    "PENDING": "Menunggu",
+    "LEASED": "Resource sedang dikunci",
+    "MUTATION_STARTED": "Perubahan mungkin sudah dimulai",
+    "PARTIAL": "Selesai sebagian",
+    "UNCERTAIN": "Hasil belum pasti",
+    "QUARANTINED": "Dikarantina",
+    "SUCCEEDED": "Berhasil",
+    "FAILED": "Gagal",
+    "CANCELLED": "Dibatalkan",
+    "RECONCILED": "Sudah direkonsiliasi",
+    "UNKNOWN": "Status tidak dikenali",
+}
+_STAGE_LABELS = {
+    "lease": "Penguncian resource",
+    "preflight": "Pemeriksaan awal",
+    "copy": "Penyalinan",
+    "destination_verification": "Verifikasi tujuan",
+    "source_refresh": "Pemeriksaan ulang sumber",
+    "delete": "Penghapusan sumber",
+    "shutdown": "Penutupan aplikasi",
+    "unknown": "Tahap tidak diketahui",
+}
+_RESOURCE_LABELS = {
+    "locked": "Terkunci",
+    "quarantined": "Dikarantina",
+    "reconciled": "Sudah direkonsiliasi",
+}
+_ACTION_TEXT = {
+    "STOP_MUTATIONS_AND_INSPECT_RECOVERY": (
+        "Hentikan perubahan",
+        "Jangan mulai transfer atau perubahan baru. Periksa setiap operasi recovery secara manual."
+    ),
+    "KEEP_MUTATIONS_DISABLED_AND_REPAIR_JOURNAL": (
+        "Journal perlu diperiksa",
+        "Jangan aktifkan perubahan. Minta pemeriksaan journal dan pemulihan database melalui prosedur terpisah."
+    ),
+    "MANUAL_RECONCILIATION_REQUIRED": (
+        "Perlu pemeriksaan manual",
+        "Bandingkan keadaan sumber dan tujuan secara manual sebelum memutuskan langkah berikutnya."
+    ),
+    "REVIEW_BEFORE_RESUMING": (
+        "Tinjau sebelum melanjutkan",
+        "Pastikan status operasi dan resource sudah dipahami sebelum pekerjaan baru dipertimbangkan."
+    ),
+    "APPLICATION_NOT_READY": (
+        "Aplikasi belum siap",
+        "Tunggu sampai proses startup atau shutdown selesai dan status aplikasi diperiksa kembali."
+    ),
+    "NO_RECOVERY_ACTION_REQUIRED": (
+        "Tidak ada tindakan recovery",
+        "Tidak ditemukan operasi recovery yang memerlukan penanganan."
+    ),
+}
+_OUTCOME_TEXT = {
+    "not_started": ("Belum dimulai", ""),
+    "known": ("Hasil tercatat", "Periksa status operasi sebelum mengambil keputusan lanjutan."),
+    "unknown": (
+        "Hasil di GitHub belum diketahui",
+        "JANGAN ulangi operasi secara otomatis. Periksa sumber dan tujuan secara manual terlebih dahulu."
+    ),
+}
+
+
+def _resource_view(resource: DiagnosticResource) -> RecoveryCenterResource:
+    return RecoveryCenterResource(
+        repository_key=resource.repository_key,
+        branch_name=resource.branch_name,
+        state_label=_RESOURCE_LABELS.get(resource.state, "Status resource tidak dikenali"),
+    )
+
+
+def _operation_view(operation: DiagnosticOperation) -> RecoveryCenterOperation:
+    outcome_label, outcome_warning = _OUTCOME_TEXT.get(
+        operation.remote_outcome,
+        ("Hasil remote tidak dikenali", "Jangan ulangi operasi secara otomatis; lakukan pemeriksaan manual."),
+    )
+    action_label, action_guidance = _ACTION_TEXT.get(
+        operation.next_action,
+        ("Tindakan belum dipetakan", "Jangan melakukan perubahan otomatis. Minta pemeriksaan manual."),
+    )
+    return RecoveryCenterOperation(
+        operation_id=operation.operation_id,
+        state_label=_STATE_LABELS.get(operation.state, "Status tidak dikenali"),
+        stage_label=_STAGE_LABELS.get(operation.last_stage, "Tahap tidak diketahui"),
+        outcome_label=outcome_label,
+        outcome_warning=outcome_warning,
+        resources=tuple(_resource_view(item) for item in operation.resources),
+        action_label=action_label,
+        action_guidance=action_guidance,
+    )
+
+
+def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCenterView:
+    """Map a diagnostics report into safe, Indonesian, display-ready text."""
+    if not isinstance(report, RecoveryDiagnosticReport):
+        raise TypeError("report harus RecoveryDiagnosticReport.")
+
+    banners = []
+    if report.safe_mode:
+        banners.append(RecoveryCenterBanner(
+            "critical", "SAFE_MODE aktif",
+            "Aplikasi sedang memblokir pekerjaan baru demi keselamatan data. Jangan mencoba melewati pengamanan ini.",
+            "SAFE_MODE_ACTIVE",
+        ))
+    if not report.journal_available:
+        banners.append(RecoveryCenterBanner(
+            "critical", "Catatan recovery tidak dapat dibaca",
+            "Status operasi belum dapat dipastikan karena journal tidak tersedia atau rusak. Jangan aktifkan perubahan.",
+            report.journal_error_code,
+        ))
+
+    if report.journal_available:
+        journal_label = "Tersedia dan dapat dibaca"
+    elif report.journal_error_code == "JOURNAL_NOT_ATTACHED":
+        journal_label = "Belum terhubung"
+    else:
+        journal_label = "Tidak tersedia atau gagal dibaca"
+
+    action_label, action_guidance = _ACTION_TEXT.get(
+        report.next_action,
+        ("Perlu pemeriksaan", "Jangan melakukan perubahan otomatis. Minta pemeriksaan manual."),
+    )
+    operations = tuple(_operation_view(item) for item in report.unresolved_operations)
+    quarantined = tuple(_resource_view(item) for item in report.quarantined_resources)
+
+    if report.safe_mode:
+        footer = "Pengamanan aktif: pekerjaan baru harus tetap dihentikan sampai penyebab dan status recovery diperiksa."
+    elif not report.journal_available:
+        footer = "Jangan melanjutkan operasi ketika catatan recovery tidak dapat dipercaya."
+    else:
+        footer = action_guidance
+
+    if operations:
+        empty = ""
+        summary = f"{len(operations)} operasi memerlukan peninjauan."
+    else:
+        empty = "Tidak ada operasi recovery yang belum selesai dalam journal yang terbaca."
+        summary = "Tidak ada operasi recovery yang tercatat belum selesai."
+
+    return RecoveryCenterView(
+        contract_version=1,
+        read_only=True,
+        host_state_label=_HOST_LABELS.get(report.host_state, "Status aplikasi tidak dikenali"),
+        banners=tuple(banners),
+        journal_status_label=journal_label,
+        summary=summary,
+        operations=operations,
+        quarantined_resources=quarantined,
+        empty_state_message=empty,
+        footer_guidance=footer,
+        available_actions=(),
+    )
