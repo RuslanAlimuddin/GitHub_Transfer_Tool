@@ -22,12 +22,24 @@ from engine_v9.recovery_journal import JournalIntegrityError
 from engine_v9.worker_executor import ShutdownDeadline
 
 
+class PortableTestGuard:
+    def __init__(self):
+        self.is_held = False
+
+    def acquire(self):
+        self.is_held = True
+        return self
+
+    def close(self):
+        self.is_held = False
+
+
 class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "v9.sqlite3"
-        self.host = ApplicationHost(self.path).start()
+        self.host = ApplicationHost(self.path, guard_factory=PortableTestGuard).start()
         self.addCleanup(self._cleanup_host)
 
     def _cleanup_host(self):
