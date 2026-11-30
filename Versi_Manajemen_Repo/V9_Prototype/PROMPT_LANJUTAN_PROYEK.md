@@ -432,3 +432,17 @@ Commit kode: dddef0c2d932b4fe1dc491ee97c9cf37a111364f.
 GitHub Actions run 46358207132: compileall SUCCESS, unittest **77/77 lulus**, 0 gagal (Ubuntu/Python 3.11). Percobaan CI sebelumnya 46358099504 gagal karena satu assertion tes keliru; telah diperbaiki dan hasil run berikutnya sukses.
 
 Langkah berikutnya tetap: desain concurrency coordinator dan resource lock per repository + branch sebelum implementasi. Tetap mock-only, jangan ubah V8, jangan merge ke main, dan jangan aktifkan operasi GitHub nyata.
+
+## Checkpoint 17 — rancangan concurrency coordinator
+
+Dokumen baru: DESAIN_CONCURRENCY_COORDINATOR_V9.md. Dokumen ini adalah spesifikasi desain, bukan implementasi.
+
+Prinsip yang harus dipertahankan saat implementasi:
+- Lock eksklusif per repository + branch untuk mutasi.
+- Transfer dua repository meminta kedua lock secara atomik dan mengurutkan resource key secara deterministik.
+- Akuisisi lock dilakukan sebelum snapshot final/preflight; validasi diulang setelah lock didapat.
+- Lease harus memiliki operation_id dan owner token. Jangan memakai TTL untuk auto-release.
+- UNCERTAIN menahan/karantina resource sampai rekonsiliasi; shutdown tidak boleh mengarang CANCELLED.
+- In-memory lock tidak melindungi instance aplikasi lain; recovery journal persisten dibutuhkan sebelum transport nyata.
+
+Tugas berikutnya: review rancangan, lalu implementasikan coordinator in-memory saja dengan tes untuk konflik resource, reverse transfer, atomic multi-lock, ownership, exception cleanup, quarantine/reconcile, cancellation, dan shutdown. Tetap di v9-engine-foundation; jangan ubah V8, jangan merge ke main, dan jangan aktifkan GitHub API nyata.

@@ -642,3 +642,19 @@ Progres merepresentasikan tahap kerja yang telah dicapai, bukan persentase keber
 - CI run 46358207132 pada commit dddef0c2d932b4fe1dc491ee97c9cf37a111364f berhasil: compileall SUCCESS dan **77/77 tes lulus**, 0 gagal, Ubuntu/Python 3.11.
 - Uji tambahan memverifikasi bahwa pembatalan setelah copy + timeout verifikasi menjadi PARTIAL; pembatalan setelah refresh mencegah delete; respons delete yang hilang setelah kemungkinan efek tetap UNCERTAIN; pembatalan sebelum copy mencegah pemanggilan copy.
 - Kegagalan percobaan pertama dicatat agar riwayat pengujian transparan; bukan disembunyikan.
+
+## Checkpoint 17 — rancangan concurrency coordinator (30 November 2026)
+
+Dokumen desain baru: DESAIN_CONCURRENCY_COORDINATOR_V9.md.
+
+Keputusan rancangan utama:
+- Resource lock awal berbasis repository + branch; mutasi memakai exclusive lock.
+- Transfer lintas repository meminta lock sumber dan tujuan secara atomik, dengan urutan resource key deterministik untuk mencegah deadlock pada transfer A→B dan B→A.
+- Snapshot final/preflight harus diulang setelah lock didapat agar rencana yang menunggu tidak memakai snapshot basi.
+- Lease menggunakan operation_id + owner token; TTL tidak boleh otomatis melepaskan lock karena timeout bukan bukti mutasi berhenti.
+- Hasil UNCERTAIN mengarantina resource sampai rekonsiliasi; shutdown tidak boleh memaksa mutasi menjadi CANCELLED.
+- Lock in-memory hanya melindungi satu proses. Recovery journal persisten dan fencing token masih menjadi prasyarat sebelum klaim perlindungan lintas proses/transport nyata.
+
+Belum ada coordinator atau lock yang diimplementasikan pada checkpoint ini. Tahap berikutnya: review dokumen desain, kemudian implementasi coordinator in-memory dan tes konkurensi deterministik.
+
+Checkpoint 16: GitHub Actions run 46358207132 lulus compileall dan 77/77 tes.
