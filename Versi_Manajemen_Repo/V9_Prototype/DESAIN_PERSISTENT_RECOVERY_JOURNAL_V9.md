@@ -253,11 +253,11 @@ Batas:
  
 ## 17. Implementasi Tahap 4 — storage reliability
 
-Status: implementasi lokal/mock-only, CI run `46393844284`, **158 tests: 157 passed, 1 skipped**.
+Status: implementasi lokal/mock-only, CI run `46394402881`, **159 tests: 158 passed, 1 skipped**.
 
 ### Schema migration
 
-- Journal schema saat ini versi 2.
+- Journal schema saat ini versi 3.
 - Migrasi v1 → v2 menambahkan index retensi terminal.
 - Migration runner membaca `journal_meta.schema_version`, menolak versi lebih tinggi, dan menjalankan setiap migrasi dalam `BEGIN IMMEDIATE` transaction.
 - Kegagalan migrasi melakukan rollback; tidak ada penggantian database rusak dengan database kosong.
