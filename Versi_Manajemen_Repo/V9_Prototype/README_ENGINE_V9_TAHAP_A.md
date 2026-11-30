@@ -60,3 +60,14 @@ Pengamanan:
 Hasil uji khusus adapter di harness lokal terisolasi: 10/10 lulus dan compileall berhasil. Regresi gabungan terhadap seluruh file branch harus dijalankan kembali pada salinan kerja lengkap sebelum hasil ini dianggap sebagai kelulusan suite V9 keseluruhan.
 
 Belum ada operasi GitHub nyata.
+
+## Portable path and multi-file checks — Checkpoint 13
+
+Path collision guard:
+- Normalize Unicode to NFC, then casefold for conservative cross-filesystem collision detection.
+- Reject case-insensitive/Unicode-equivalent source paths and destination paths.
+- Reject file-vs-folder prefix collisions such as `archive` and `archive/item.txt`.
+
+Multi-file workflow tests cover all-item destination verification, one destination mismatch blocking the entire delete phase, and one changed source SHA blocking the entire delete phase.
+
+A read-only GitHub Actions workflow was added at `.github/workflows/v9-engine-tests.yml`. It compiles the V9 engine and runs unittest discovery on pushes to `v9-engine-foundation` and relevant pull requests. Expected suite size: 56 tests. No passing full-suite result is recorded yet; wait for an actual CI run or run locally.
