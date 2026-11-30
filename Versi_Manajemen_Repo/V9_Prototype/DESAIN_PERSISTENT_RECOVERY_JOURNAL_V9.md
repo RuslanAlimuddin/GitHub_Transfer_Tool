@@ -77,7 +77,7 @@ Append-only untuk jejak transisi:
 - `stage TEXT NOT NULL`.
 - `created_at_utc TEXT NOT NULL`.
 - `details_json TEXT NOT NULL` — data diagnostik terstruktur dan disaring.
-- UNIQUE `(operation_id, sequence_no)`.
+- UNIQUE `(operation_id, sequence_no)`.\n- UNIQUE `(operation_id, idempotency_key)` agar retry pencatatan setelah caller timeout tidak menggandakan event.
 
 Event tidak diedit atau dihapus dalam operasi normal. Koreksi dibuat sebagai event baru yang merujuk event/keputusan sebelumnya.
 
@@ -98,7 +98,7 @@ Urutan yang wajib sebelum transport nyata:
 
 Prinsip utama: tidak boleh ada mutasi remote sebelum record MUTATION_STARTED berhasil durable. Jika proses crash setelah barrier tetapi sebelum request terkirim, recovery akan menganggap hasil tidak diketahui dan melakukan rekonsiliasi konservatif. Ini false positive yang aman, bukan alasan untuk retry buta.
 
-Untuk move, copy destination dan delete source adalah dua mutation boundary berbeda yang harus memiliki event masing-masing, misalnya DESTINATION_COPY_STARTED dan SOURCE_DELETE_STARTED. Delete hanya boleh dicatat setelah destination verification dan source refresh berhasil.
+Untuk move, copy destination dan delete source adalah dua mutation boundary berbeda yang harus memiliki event/attempt masing-masing, misalnya DESTINATION_COPY_STARTED dan SOURCE_DELETE_STARTED. Setiap tahap mutasi harus memiliki stage/attempt ID stabil dan hasilnya tercatat terpisah. Satu flag MUTATION_STARTED global tidak cukup untuk menjelaskan dua efek remote berbeda. Delete hanya boleh dicatat setelah destination verification dan source refresh berhasil.
 
 ## 5. Transaksi, atomicity, dan event ordering
 
@@ -106,7 +106,7 @@ Untuk move, copy destination dan delete source adalah dua mutation boundary berb
 - Nomor sequence bertambah monoton per operation.
 - Validasi transisi dilakukan di service layer dan, jika layak, diperkuat dengan CHECK/trigger.
 - Transisi terminal bersifat final; perubahan setelah terminal hanya boleh melalui event rekonsiliasi terpisah.
-- Idempotency: setiap event transisi memiliki operation_id + sequence_no yang unik. Penulisan ulang event yang sama tidak boleh membuat event duplikat.
+- Idempotency: setiap aksi pencatatan membawa idempotency_key stabil selain operation_id + sequence_no. Jika caller timeout setelah commit lalu mengulang, repository mengembalikan hasil event lama; tidak membuat event duplikat. Sequence unik saja tidak cukup untuk mengenali retry yang sequence-nya belum diketahui caller.
 - Jika proses gagal sebelum transaksi commit, seluruh transaksi rollback. Jika commit sukses, recovery menganggap seluruh perubahan transaksi tersebut tercatat.
 - Jangan membuat asumsi bahwa dua file JSON terpisah dapat diperbarui atomik.
 
@@ -128,7 +128,7 @@ Operasi yang tercatat PENDING/LEASED tetapi tidak memiliki mutation barrier dapa
 ## 7. Crash, torn write, dan korupsi
 
 - SQLite WAL/transaction recovery menjadi mekanisme utama untuk transaksi terpotong.
-- Jika `quick_check` gagal, schema version tidak dikenal, foreign key rusak, atau event sequence berlubang, masuk SAFE_MODE: semua resource yang dapat diidentifikasi diblokir dan tidak ada mutasi baru.
+- Jika `quick_check` gagal, schema version tidak dikenal, foreign key rusak, atau event sequence berlubang, masuk SAFE_MODE global: seluruh mutasi aplikasi diblokir. Jika database tidak dapat dibaca sehingga resource list tidak dapat dipercaya, jangan hanya memblokir resource yang berhasil diparse; blokir semua mutasi sampai recovery/manual repair.
 - Jangan menghapus database rusak otomatis atau membangun ulang state kosong.
 - Simpan salinan file database, WAL, dan SHM secara konsisten menggunakan SQLite backup API; jangan menyalin file aktif secara manual tanpa prosedur yang benar.
 - Sediakan ekspor diagnostik read-only dengan penyaringan data sensitif.
@@ -183,7 +183,7 @@ Sebelum mendukung multi-instance:
 ## 12. Keputusan yang masih perlu disetujui
 
 Sebelum implementasi:
-1. Lokasi database (per-user app data, bukan folder repo yang sedang dipindahkan).
+1. Lokasi database (rekomendasi Windows: `%LOCALAPPDATA%\\GitHubTransferTool\\V9\\recovery.sqlite3`; per-user app data, bukan folder repo yang sedang dipindahkan).
 2. Apakah satu instance aplikasi diwajibkan pada rilis awal (rekomendasi: ya).
 3. Kebijakan retensi event terminal dan backup.
 4. Apakah operasi terminal yang sukses dapat diarsipkan setelah masa tertentu.
