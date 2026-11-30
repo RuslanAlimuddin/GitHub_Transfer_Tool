@@ -5,6 +5,7 @@ This module deliberately has no HTTP client, GitHub SDK, credentials, or network
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Callable
 
 from .contracts import ContractError, OperationResult, OperationStatus, SnapshotState
 from .jobs import JobLifecycle, JobState
@@ -31,6 +32,12 @@ class MockTransferBackend:
     calls: list[tuple] = field(default_factory=list)
     cancel_at: str | None = None
     raise_at: str | None = None
+    stage_hook: Callable[[str], object] | None = None
+
+    def reach_stage(self, stage: str) -> None:
+        """Optional deterministic test hook; production mock behavior is unchanged."""
+        if self.stage_hook is not None:
+            self.stage_hook(stage)
 
     def copy_to_destination(self, plan: TransferPlan) -> str | None:
         self.calls.append(("copy",))
@@ -154,6 +161,7 @@ class MockTransferWorkflowAdapter:
         job.start()
 
         # Preflight: reject stale snapshots, source SHA drift, and destination collisions.
+        self.backend.reach_stage("preflight_started")
         try:
             validate_transfer_plan(
                 plan,
@@ -166,6 +174,7 @@ class MockTransferWorkflowAdapter:
             job.finish(JobState.FAILED)
             raise
         job.update_progress(10, "Preflight selesai")
+        self.backend.reach_stage("preflight_completed")
 
         self._request_cancel_at(self.backend, job, "before_copy")
         if job.cancel_requested and not job.mutation_started:
@@ -176,6 +185,7 @@ class MockTransferWorkflowAdapter:
                 remaining_steps=("Jalankan ulang setelah pengguna meninjau rencana.",),
             )
 
+        self.backend.reach_stage("before_copy")
         # Copy is the first mutation; coordinator callback must mark the lease first.
         # Mark the job first: cancellation must observe the mutation boundary
         # before the coordinator callback can expose a releasable-lease race.
@@ -194,16 +204,19 @@ class MockTransferWorkflowAdapter:
                 recovery_guidance="Jangan ulangi copy secara buta dan jangan hapus sumber.",
             )
             return self._finalize_job(job, result)
+        self.backend.reach_stage("after_copy")
         self._request_cancel_at(self.backend, job, "after_copy")
         if not destination_commit:
             return self._finalize_job(job, finish_transfer(plan, None, {}))
 
         job.update_progress(45, "Verifikasi tujuan")
+        self.backend.reach_stage("before_destination_verification")
         try:
             verified_destination = self.backend.verify_destination(plan, destination_commit)
         except Exception:
             result = finish_transfer(plan, destination_commit, {})
             return self._finalize_job(job, result)
+        self.backend.reach_stage("after_destination_verification")
         if any(
             verified_destination.get(item.destination_path) != item.source_sha
             for item in plan.items
@@ -225,11 +238,13 @@ class MockTransferWorkflowAdapter:
             )
 
         job.update_progress(65, "Refresh sumber")
+        self.backend.reach_stage("before_source_refresh")
         try:
             latest_source_snapshot, latest_source_shas = self.backend.refresh_source(plan)
         except Exception:
             result = finish_transfer(plan, destination_commit, verified_destination)
             return self._finalize_job(job, result)
+        self.backend.reach_stage("after_source_refresh")
         self._request_cancel_at(self.backend, job, "after_refresh_source")
         if job.cancel_requested:
             return self._finalize_job(
@@ -259,6 +274,7 @@ class MockTransferWorkflowAdapter:
             return self._finalize_job(job, result)
 
         job.update_progress(85, "Delete sumber")
+        self.backend.reach_stage("before_source_delete")
         # Copy and delete are separate remote mutation stages in a move.
         if on_mutation_started is not None:
             on_mutation_started("delete")
@@ -269,6 +285,7 @@ class MockTransferWorkflowAdapter:
             )
         except Exception:
             delete_outcome = SourceDeleteOutcome.UNCERTAIN
+        self.backend.reach_stage("after_source_delete")
         self._request_cancel_at(self.backend, job, "after_delete")
         result = finish_transfer(
             plan,
