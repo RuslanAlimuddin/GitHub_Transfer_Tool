@@ -635,3 +635,26 @@ Batas: transaksi baca membuat summary dan resources konsisten terhadap SQLite jo
 - Shutdown deadline: reader selesai sebelum host checkpoint.
 - Tidak ada Tkinter dependency pada service.
 - Tidak ada integrasi GUI pada checkpoint ini.
+
+
+## 7. Checkpoint 40 — pengujian RecoveryDiagnosticsService
+
+File tes: `tests/test_recovery_diagnostics_service.py`.
+
+Cakupan:
+- Provider harus memiliki method `snapshot()`.
+- Single-worker: jumlah worker aktif maksimum satu.
+- Coalescing: banyak refresh saat satu refresh aktif hanya menghasilkan satu pending request terbaru.
+- Request ID: hasil hanya dipublikasikan jika masih merupakan request terbaru.
+- Bounded result queue: kapasitas satu dan hasil lama dibuang.
+- Error redaction: exception berisi path/token tiruan tidak bocor ke result; worker tetap melayani permintaan selanjutnya.
+- Shutdown: pending request dibuang, refresh baru ditolak, worker dihentikan kooperatif.
+- Shutdown deadline: timeout dilaporkan dan penghentian dapat dicoba ulang dengan deadline baru.
+- Immutability: result dan RecoveryCenterView tidak dapat dimutasi.
+
+Hasil CI final commit `32b3a3799cfddaab0295d11c9f2cde5bb67f51f4`, run [46525921937](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46525921937):
+- Ubuntu: 233 total, 232 passed, 1 skipped.
+- Windows: 233 passed.
+- Compileall sukses pada keduanya.
+
+Batas: belum ada integrasi service dengan Tkinter, belum ada end-to-end service + SQLite concurrency test, dan belum ada shutdown orchestrator. Lanjutkan pada Checkpoint 41 sebelum GUI.
