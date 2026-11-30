@@ -81,8 +81,8 @@ class RecoveryDiagnosticsService:
 
     def start(self) -> None:
         with self._condition:
-            if self._started:
-                raise RecoveryDiagnosticsServiceError("Service hanya dapat dimulai satu kali.")
+            if self._started or self._stopping:
+                raise RecoveryDiagnosticsServiceError("Service sudah dimulai atau sudah dihentikan.")
             self._started = True
             self._thread = Thread(
                 target=self._run,
@@ -129,6 +129,10 @@ class RecoveryDiagnosticsService:
         thread.join(deadline.remaining())
         if thread.is_alive():
             raise RecoveryDiagnosticsShutdownTimeout(thread.name)
+
+    def shutdown(self, deadline: ShutdownDeadline) -> None:
+        """Named lifecycle entry point used by the application shutdown orchestrator."""
+        self.stop(deadline)
 
     def _discard_queued_result_locked(self) -> None:
         try:
