@@ -164,10 +164,15 @@ class ApplicationHost:
                 self._checkpoint_journal()
             except Exception:
                 pass
-            try:
-                self._release_guard()
-            except Exception:
-                pass
+            # Do not release the process guard if a partially activated
+            # component or worker could still be alive after failed startup.
+            components_stopped = not self.worker_active and not self.ui_active
+            workers_stopped = self.worker_executor is None or not self.worker_executor.alive_workers
+            if components_stopped and workers_stopped:
+                try:
+                    self._release_guard()
+                except Exception:
+                    pass
             with self._lifecycle_lock:
                 self.state = HostState.FAILED
             raise ApplicationStartupError(
@@ -182,14 +187,14 @@ class ApplicationHost:
                 self._worker_stop()
             except Exception as exc:
                 errors.append(exc)
-            finally:
+            else:
                 self.worker_active = False
         if self.ui_active:
             try:
                 self._ui_stop()
             except Exception as exc:
                 errors.append(exc)
-            finally:
+            else:
                 self.ui_active = False
         if errors:
             raise RuntimeError("Komponen UI/worker gagal dihentikan seluruhnya.") from errors[0]
