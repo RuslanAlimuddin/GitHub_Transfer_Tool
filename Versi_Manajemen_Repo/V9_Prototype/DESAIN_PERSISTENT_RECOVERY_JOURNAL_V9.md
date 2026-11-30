@@ -1,0 +1,198 @@
+# Desain Persistent Recovery Journal V9
+
+Status: DOKUMEN DESAIN — belum diimplementasikan. Tidak ada database/journal yang dibuat oleh Engine V9 saat ini. Dokumen ini bukan izin mengaktifkan transport GitHub.
+
+## 1. Tujuan dan batas
+
+Recovery journal harus mempertahankan jejak pekerjaan mutasi dan resource yang perlu dikunci ketika aplikasi ditutup normal, crash, listrik terputus, atau respons remote hilang. Setelah restart, aplikasi wajib memulihkan status konservatif sebelum menerima mutasi baru.
+
+Journal bukan bukti bahwa remote sudah berubah atau belum berubah. Journal hanya bukti lokal tentang tahapan yang telah dicatat aplikasi. Keadaan remote tetap harus diperiksa ulang melalui prosedur rekonsiliasi yang kelak dirancang terpisah.
+
+Cakupan desain:
+- Satu aplikasi desktop dan satu proses lokal pada tahap pertama.
+- Operasi mock/local sekarang; rancangan mempersiapkan kebutuhan sebelum transport nyata, tetapi tidak mengaktifkannya.
+- Recovery lintas proses hanya setelah single-instance guard dan mekanisme fencing/ownership disetujui.
+- Tidak menyimpan token, password, credential, atau isi file repository.
+
+## 2. Pilihan penyimpanan
+
+Rekomendasi: SQLite melalui modul standar Python `sqlite3`, bukan file JSON/JSONL sebagai sumber kebenaran.
+
+Alasan:
+- transaksi atomik untuk operasi + daftar resource + event;
+- constraint unik untuk operation ID dan urutan event;
+- pembacaan status terakhir dan recovery query lebih aman daripada mem-parsing append log yang mungkin terpotong;
+- tersedia di Python tanpa dependensi eksternal;
+- mudah dibackup sebagai satu database, dengan prosedur backup SQLite yang benar.
+
+Konfigurasi awal yang disyaratkan:
+- `journal_mode=WAL` agar pembaca tidak menghalangi penulis secara berlebihan;
+- `synchronous=FULL` untuk meminta SQLite melakukan sinkronisasi durable pada commit;
+- `foreign_keys=ON`;
+- `busy_timeout` terbatas dan eksplisit;
+- koneksi dibuat per thread/worker; jangan berbagi satu connection SQLite lintas thread tanpa desain sinkronisasi;
+- semua transaksi perubahan status memakai `BEGIN IMMEDIATE` atau mekanisme setara agar penulis memperoleh hak tulis sebelum memeriksa/mengubah status.
+
+Catatan platform: SQLite dan sistem file tetap bergantung pada perilaku OS, driver, media penyimpanan, dan cache perangkat. `FULL` memperkuat durability tetapi bukan janji absolut terhadap kerusakan perangkat atau filesystem. Jangan mengklaim perlindungan terhadap semua power-loss.
+
+## 3. Model data konseptual
+
+### 3.1 Tabel operations
+
+Kolom minimum:
+- `operation_id TEXT PRIMARY KEY` — UUID kanonis.
+- `schema_version INTEGER NOT NULL` — versi format record.
+- `created_at_utc TEXT NOT NULL` — timestamp UTC ISO-8601.
+- `updated_at_utc TEXT NOT NULL`.
+- `state TEXT NOT NULL` — PENDING, LEASED, MUTATION_STARTED, SUCCEEDED, FAILED, CANCELLED, PARTIAL, UNCERTAIN, QUARANTINED, RECONCILED.
+- `operation_kind TEXT NOT NULL` — misalnya copy/move.
+- `last_stage TEXT NOT NULL` — tahapan terakhir yang dicatat.
+- `source_identity_json TEXT` dan `destination_identity_json TEXT` — identitas minimal, tanpa credential.
+- `plan_fingerprint TEXT NOT NULL` — fingerprint rencana; bukan isi file.
+- `remote_outcome TEXT` — known/unknown/not_started.
+- `recovery_note TEXT` — instruksi ringkas yang tidak mengandung rahasia.
+- `app_instance_id TEXT NOT NULL` — identitas proses yang membuat operasi.
+
+Jangan menyimpan owner token lease mentah sebagai credential. Token ownership in-memory hanya berlaku selama proses berjalan. Setelah restart, lease lama tidak boleh dianggap hidup atau aman dilepas hanya karena token tidak lagi ada.
+
+### 3.2 Tabel operation_resources
+
+Satu baris untuk setiap branch resource:
+- `operation_id TEXT NOT NULL` — foreign key ke operations.
+- `repository_key TEXT NOT NULL` — identitas kanonis lokal.
+- `branch_name TEXT NOT NULL` — case-preserving.
+- `resource_role TEXT NOT NULL` — source/destination/other.
+- `recovery_state TEXT NOT NULL` — locked/quarantined/reconciled.
+- Primary key: `(operation_id, repository_key, branch_name)`.
+
+Indeks pencarian wajib pada `(repository_key, branch_name, recovery_state)`. Saat startup, semua resource dari operasi nonterminal/UNCERTAIN/QUARANTINED diperlakukan sebagai terkunci sampai pemeriksaan recovery memutuskan sebaliknya.
+
+### 3.3 Tabel operation_events
+
+Append-only untuk jejak transisi:
+- `event_id INTEGER PRIMARY KEY AUTOINCREMENT`.
+- `operation_id TEXT NOT NULL`.
+- `sequence_no INTEGER NOT NULL`.
+- `event_type TEXT NOT NULL`.
+- `stage TEXT NOT NULL`.
+- `created_at_utc TEXT NOT NULL`.
+- `details_json TEXT NOT NULL` — data diagnostik terstruktur dan disaring.
+- UNIQUE `(operation_id, sequence_no)`.
+
+Event tidak diedit atau dihapus dalam operasi normal. Koreksi dibuat sebagai event baru yang merujuk event/keputusan sebelumnya.
+
+## 4. Urutan tulis dan mutation barrier
+
+Urutan yang wajib sebelum transport nyata:
+
+1. Buat operasi PENDING dan semua operation_resources dalam satu transaksi.
+2. Commit transaksi.
+3. Akuisisi lock coordinator in-memory.
+4. Catat LEASED dan event lease_acquired secara durable.
+5. Refresh snapshot dan lakukan preflight ulang.
+6. Tepat sebelum pemanggilan mutasi pertama, dalam satu transaksi catat MUTATION_STARTED, remote_outcome=unknown, stage, serta event mutation_boundary; commit dengan durability yang disyaratkan.
+7. Baru setelah commit langkah 6, izinkan transport melakukan mutasi.
+8. Setelah setiap respons remote terkonfirmasi, catat hasil tahap tersebut sebelum melanjutkan ke mutasi berikutnya.
+9. Setelah seluruh hasil final diketahui, tulis status terminal dan event final dalam satu transaksi.
+10. Lepas in-memory lock hanya setelah transaksi terminal berhasil commit. Jika commit journal gagal setelah mutasi mungkin terjadi, jangan melepaskan lock; tandai/quarantine dan minta recovery.
+
+Prinsip utama: tidak boleh ada mutasi remote sebelum record MUTATION_STARTED berhasil durable. Jika proses crash setelah barrier tetapi sebelum request terkirim, recovery akan menganggap hasil tidak diketahui dan melakukan rekonsiliasi konservatif. Ini false positive yang aman, bukan alasan untuk retry buta.
+
+Untuk move, copy destination dan delete source adalah dua mutation boundary berbeda yang harus memiliki event masing-masing, misalnya DESTINATION_COPY_STARTED dan SOURCE_DELETE_STARTED. Delete hanya boleh dicatat setelah destination verification dan source refresh berhasil.
+
+## 5. Transaksi, atomicity, dan event ordering
+
+- Perubahan state operation, resource recovery_state, dan event yang mewakili transisi harus berada dalam transaksi database yang sama.
+- Nomor sequence bertambah monoton per operation.
+- Validasi transisi dilakukan di service layer dan, jika layak, diperkuat dengan CHECK/trigger.
+- Transisi terminal bersifat final; perubahan setelah terminal hanya boleh melalui event rekonsiliasi terpisah.
+- Idempotency: setiap event transisi memiliki operation_id + sequence_no yang unik. Penulisan ulang event yang sama tidak boleh membuat event duplikat.
+- Jika proses gagal sebelum transaksi commit, seluruh transaksi rollback. Jika commit sukses, recovery menganggap seluruh perubahan transaksi tersebut tercatat.
+- Jangan membuat asumsi bahwa dua file JSON terpisah dapat diperbarui atomik.
+
+## 6. Startup recovery
+
+Sebelum UI mengizinkan mutasi:
+
+1. Buka database dan periksa integritas/schema version.
+2. Jalankan pemeriksaan database yang sesuai, misalnya `PRAGMA quick_check`; mode perbaikan tidak otomatis dilakukan.
+3. Migrasikan schema hanya melalui migrasi bernomor dan transaksi; backup database sebelum migrasi.
+4. Cari operasi nonterminal, MUTATION_STARTED, PARTIAL, UNCERTAIN, dan QUARANTINED.
+5. Pulihkan semua operation_resources terkait sebagai quarantined/blocked dalam coordinator baru.
+6. Tampilkan daftar recovery kepada pengguna/operator dengan operation ID, repository/branch, tahap terakhir, dan alasan.
+7. Jangan otomatis melanjutkan copy/delete, jangan retry mutasi, dan jangan membuka resource hanya karena proses lama sudah mati.
+8. Buka resource satu per satu hanya setelah rekonsiliasi menghasilkan bukti dan keputusan eksplisit.
+
+Operasi yang tercatat PENDING/LEASED tetapi tidak memiliki mutation barrier dapat dinilai tidak memulai mutasi, tetapi tetap memerlukan validasi konsistensi journal dan identitas resource sebelum dibersihkan.
+
+## 7. Crash, torn write, dan korupsi
+
+- SQLite WAL/transaction recovery menjadi mekanisme utama untuk transaksi terpotong.
+- Jika `quick_check` gagal, schema version tidak dikenal, foreign key rusak, atau event sequence berlubang, masuk SAFE_MODE: semua resource yang dapat diidentifikasi diblokir dan tidak ada mutasi baru.
+- Jangan menghapus database rusak otomatis atau membangun ulang state kosong.
+- Simpan salinan file database, WAL, dan SHM secara konsisten menggunakan SQLite backup API; jangan menyalin file aktif secara manual tanpa prosedur yang benar.
+- Sediakan ekspor diagnostik read-only dengan penyaringan data sensitif.
+- Pemulihan dari backup harus mencatat provenance dan usia backup; resource dari operasi setelah waktu backup tidak boleh diasumsikan aman.
+
+## 8. Retensi dan privasi
+
+- Simpan event audit minimal yang diperlukan untuk recovery dan investigasi.
+- Jangan simpan token, header Authorization, password, isi file, atau payload repository.
+- Nama repository/branch dan path mungkin sensitif; dokumentasikan lokasi database dan batasi izin file berdasarkan akun OS.
+- Retensi operasi terminal dapat dibatasi melalui kebijakan eksplisit, tetapi jangan hapus record yang masih terkait quarantine/recovery.
+- Penghapusan/arsip hanya boleh dilakukan setelah terminal state dan tidak ada resource yang masih blocked.
+- Backup harus dilindungi seperti database utama.
+
+## 9. Single-instance dan fencing
+
+SQLite journal lokal bukan distributed lock. Dua proses aplikasi masih dapat memiliki pandangan coordinator in-memory yang berbeda.
+
+Sebelum mendukung multi-instance:
+- gunakan single-instance mutex OS atau lock file dengan mekanisme stale-owner yang aman;
+- jangan menghapus lock file hanya berdasarkan umur;
+- tambahkan monotonically increasing fencing epoch per app instance/resource;
+- setiap mutation stage harus membuktikan epoch terbaru; tanpa enforcement di sisi transport/server, fencing lokal saja tidak mencegah proses lama mengirim request;
+- jika fencing tidak dapat ditegakkan, dukung satu instance saja dan fail closed.
+
+## 10. Backup, restore, dan migrasi
+
+- Gunakan SQLite backup API untuk snapshot konsisten.
+- Restore dilakukan ketika aplikasi tertutup dan setelah backup salinan journal saat ini.
+- Migrasi schema memiliki nomor versi, checksum/migration marker, dan tes dari setiap versi yang didukung.
+- Migrasi gagal harus rollback dan mempertahankan backup; aplikasi masuk SAFE_MODE, bukan melanjutkan dengan schema parsial.
+- Uji upgrade, downgrade yang ditolak, database kosong, database korup, disk penuh, permission denied, dan crash di antara commit.
+
+## 11. Matriks pengujian sebelum implementasi
+
+| Skenario | Perilaku wajib |
+|---|---|
+| Crash sebelum mutation barrier | Recovery tidak menganggap remote sudah berubah; tidak ada retry otomatis |
+| Crash setelah barrier sebelum request | Quarantine dan rekonsiliasi konservatif |
+| Crash setelah copy response sebelum event terminal | Quarantine; verifikasi tujuan sebelum tindakan lanjut |
+| Crash setelah copy verified sebelum delete barrier | Jangan delete otomatis; review ulang source dan destination |
+| Crash setelah delete barrier | Quarantine kedua resource; rekonsiliasi keduanya |
+| Database busy/disk full saat barrier | Mutasi tidak boleh dimulai |
+| Database gagal commit setelah remote mungkin berubah | Lock tetap/quarantine; jangan lepaskan |
+| Event duplicate/out-of-order | Ditolak atau dipulihkan ke SAFE_MODE |
+| WAL recovery / torn transaction | Hanya transaksi committed yang dianggap tercatat |
+| Schema version lebih baru/tidak dikenal | SAFE_MODE, tidak ada mutasi |
+| Database corrupt/foreign-key failure | SAFE_MODE, ekspor diagnostik |
+| Restore backup lama | Resource pasca-backup tidak boleh dianggap aman |
+| Dua proses aplikasi | Ditolak oleh single-instance gate pada tahap pertama |
+
+## 12. Keputusan yang masih perlu disetujui
+
+Sebelum implementasi:
+1. Lokasi database (per-user app data, bukan folder repo yang sedang dipindahkan).
+2. Apakah satu instance aplikasi diwajibkan pada rilis awal (rekomendasi: ya).
+3. Kebijakan retensi event terminal dan backup.
+4. Apakah operasi terminal yang sukses dapat diarsipkan setelah masa tertentu.
+5. UX untuk SAFE_MODE, recovery queue, dan keputusan rekonsiliasi.
+6. Batas disk penuh dan perilaku saat journal tidak dapat ditulis.
+
+## 13. Larangan tahap ini
+
+- Dokumen ini tidak menambahkan SQLite atau file persistence.
+- Tidak ada transport, GitHub API, credential, jaringan, worker UI, atau mutasi repository nyata.
+- Jangan menganggap journal lokal sebagai distributed lock atau jaminan remote exactly-once.
+- Implementasi baru hanya setelah desain direview dan persetujuan eksplisit diberikan.
