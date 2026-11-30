@@ -86,8 +86,18 @@ class SQLiteRecoveryJournal:
         finally:
             conn.close()
 
+    @contextmanager
+    def _reader(self):
+        conn = self._connect()
+        try:
+            yield conn
+        finally:
+            conn.close()
+
     def _initialize_or_validate(self) -> None:
-        existed = self.path.exists() and self.path.stat().st_size > 0
+        # Any pre-existing file, including a zero-byte file, must validate;
+        # never silently replace a damaged journal with a fresh empty schema.
+        existed = self.path.exists()
         try:
             conn = self._connect()
             try:
@@ -165,7 +175,7 @@ class SQLiteRecoveryJournal:
 
     def validate(self) -> None:
         try:
-            with self._connect() as conn:
+            with self._reader() as conn:
                 self._validate_connection(conn)
         except JournalIntegrityError:
             raise
@@ -248,12 +258,14 @@ class SQLiteRecoveryJournal:
         op = str(operation_id)
         with self._transaction() as tx:
             existing = tx.execute(
-                "SELECT event_id, sequence_no, event_type FROM operation_events WHERE operation_id=? AND idempotency_key=?",
+                "SELECT event_id, sequence_no, event_type, stage, details_json FROM operation_events WHERE operation_id=? AND idempotency_key=?",
                 (op, idempotency_key),
             ).fetchone()
             if existing:
-                if existing["event_type"] != event_type:
-                    raise JournalConflict("Idempotency key sudah digunakan untuk event berbeda.")
+                expected_details = _json_object(details)
+                if (existing["event_type"] != event_type or existing["stage"] != stage
+                        or existing["details_json"] != expected_details):
+                    raise JournalConflict("Idempotency key sudah digunakan untuk payload event berbeda.")
                 return {"event_id": existing["event_id"], "sequence_no": existing["sequence_no"], "duplicate": True}
             current = tx.execute("SELECT state FROM operations WHERE operation_id=?", (op,)).fetchone()
             if current is None:
