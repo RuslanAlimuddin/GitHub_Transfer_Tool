@@ -37,8 +37,8 @@ class StorageMaintenanceTests(unittest.TestCase):
         self.backup_path = root / "backup.sqlite3"
         self.source = SQLiteRecoveryJournal(self.source_path)
         self.target = SQLiteRecoveryJournal(self.target_path)
-        self.addCleanup(self.target.close)
-        self.addCleanup(self.source.close)
+        self.addCleanup(self.target.checkpoint)
+        self.addCleanup(self.source.checkpoint)
 
     def create_operation(self, journal, operation_id):
         return journal.create_operation(
@@ -75,7 +75,7 @@ class StorageMaintenanceTests(unittest.TestCase):
         self.create_operation(self.target, target_id)
         backup_database(self.source, self.backup_path)
         guard = SingleInstanceGuard("test-restore", backend_factory=FakeMutexBackend).acquire()
-        self.addCleanup(guard.close)
+        self.addCleanup(guard.checkpoint)
 
         restore_database(self.target, self.backup_path, instance_guard=guard)
         self.assertEqual(self.target.get_operation(source_id)["operation_id"], str(source_id))
@@ -88,7 +88,7 @@ class StorageMaintenanceTests(unittest.TestCase):
         self.create_operation(self.target, target_id)
         self.backup_path.write_bytes(b"not a sqlite database")
         guard = SingleInstanceGuard("test-corrupt-restore", backend_factory=FakeMutexBackend).acquire()
-        self.addCleanup(guard.close)
+        self.addCleanup(guard.checkpoint)
 
         with self.assertRaises((JournalIntegrityError, sqlite3.DatabaseError)):
             restore_database(self.target, self.backup_path, instance_guard=guard)
@@ -119,7 +119,7 @@ class StorageMaintenanceTests(unittest.TestCase):
     def test_native_windows_mutex_rejects_second_guard(self):
         name = "Local\\GitHubTransferTool.V9.test.native"
         first = SingleInstanceGuard(name).acquire()
-        self.addCleanup(first.close)
+        self.addCleanup(first.checkpoint)
         with self.assertRaises(InstanceAlreadyRunning):
             SingleInstanceGuard(name).acquire()
 
