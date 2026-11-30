@@ -9,6 +9,7 @@ from typing import Iterable
 from uuid import UUID, uuid4
 from .contracts import ContractError, OperationStatus, RepositoryIdentity
 from .validation import validate_branch_name
+from .identity import CanonicalRepositoryIdentityResolver
 
 class CoordinatorError(RuntimeError): pass
 class CoordinatorBusy(CoordinatorError): pass
@@ -23,12 +24,12 @@ class BranchResource:
     branch_name: str
 
     @classmethod
-    def from_identity(cls, repository: RepositoryIdentity, branch_name: str):
+    def from_identity(cls, repository: RepositoryIdentity, branch_name: str,
+                      resolver: CanonicalRepositoryIdentityResolver):
         validate_branch_name(branch_name)
-        key = repository.protection_key
-        if not key:
-            raise ContractError("Identitas repository tidak valid.")
-        return cls(key, branch_name)
+        if not isinstance(resolver, CanonicalRepositoryIdentityResolver):
+            raise ContractError("Canonical identity resolver wajib diberikan.")
+        return cls(resolver.resolve(repository), branch_name)
 
 @dataclass(frozen=True)
 class ResourceLease:
