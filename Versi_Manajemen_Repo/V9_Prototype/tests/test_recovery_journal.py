@@ -284,5 +284,25 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
         self.assertEqual(self.journal.prune_terminal_history(), 0)
 
 
+    def test_schema_v2_migrates_retention_index_to_terminal_timestamp(self):
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("DROP INDEX idx_operations_retention")
+            conn.execute(
+                "CREATE INDEX idx_operations_retention ON operations(state, created_at_utc)"
+            )
+            conn.execute("UPDATE journal_meta SET value='2' WHERE key='schema_version'")
+            conn.commit()
+        SQLiteRecoveryJournal(self.path)
+        with sqlite3.connect(self.path) as conn:
+            version = conn.execute(
+                "SELECT value FROM journal_meta WHERE key='schema_version'"
+            ).fetchone()[0]
+            index_sql = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_operations_retention'"
+            ).fetchone()[0]
+        self.assertEqual(version, "3")
+        self.assertIn("updated_at_utc", index_sql)
+
+
 if __name__ == "__main__":
     unittest.main()
