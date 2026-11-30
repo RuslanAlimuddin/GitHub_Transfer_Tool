@@ -135,6 +135,19 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         self.assertIsNone(controller.poll_after_id)
         self.assertEqual(scheduler.callbacks, {})
 
+    def test_cancelled_stale_timer_cannot_clear_new_timer_token(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        controller.start_polling()
+        old_token = controller.poll_after_id
+        old_callback = scheduler.callbacks[old_token]
+        controller.cancel_polling()
+        controller.start_polling()
+        new_token = controller.poll_after_id
+        self.assertNotEqual(old_token, new_token)
+        old_callback()
+        self.assertEqual(controller.poll_after_id, new_token)
+        self.assertIn(new_token, scheduler.callbacks)
+
     def test_shutdown_cancels_diagnostics_poll_and_destroys_only_after_success(self):
         gate = threading.Event()
         orchestrator = FakeOrchestrator(gate=gate)
