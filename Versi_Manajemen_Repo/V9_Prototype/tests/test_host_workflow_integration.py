@@ -10,6 +10,7 @@ from engine_v9.contracts import OperationStatus, RepositoryIdentity, SnapshotSta
 from engine_v9.coordinated_workflow import CoordinatedMockTransferWorkflow
 from engine_v9.identity import CanonicalRepositoryIdentityResolver
 from engine_v9.instance_guard import InstanceAlreadyRunning, SingleInstanceGuard
+from engine_v9.storage_maintenance import backup_database, restore_database
 from engine_v9.transfer import TransferItem, TransferPlan
 from engine_v9.workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
 
