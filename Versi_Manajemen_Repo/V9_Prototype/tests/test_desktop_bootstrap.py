@@ -8,6 +8,7 @@ from pathlib import Path
 from engine_v9.application_host import ApplicationHost
 from engine_v9.data_paths import default_v9_data_directory, default_v9_database_path
 from engine_v9.desktop_bootstrap import AsyncDesktopBootstrap, DesktopBootstrapState
+from engine_v9.desktop_application_factory import create_default_v9_application
 from engine_v9.recovery_center_application import RecoveryCenterApplication
 
 
@@ -200,6 +201,19 @@ class V9DataPathTests(unittest.TestCase):
     def test_windows_missing_local_appdata_fails_closed(self):
         with self.assertRaises(RuntimeError):
             default_v9_data_directory(environ={}, home=r"C:\Users\Tester", platform="win32")
+
+    def test_default_application_factory_uses_per_user_database_without_opening_it(self):
+        with tempfile.TemporaryDirectory() as local_data:
+            root = FakeRoot()
+            app = create_default_v9_application(
+                root,
+                environ={"LOCALAPPDATA": local_data},
+                platform="win32",
+                host_options={"guard_factory": PortableGuard},
+            )
+            expected = Path(local_data) / "GitHubTransferTool" / "V9" / "recovery.sqlite3"
+            self.assertEqual(app._host.database_path, expected)
+            self.assertFalse(expected.exists())
 
     def test_linux_respects_xdg_data_home(self):
         path = default_v9_data_directory(environ={"XDG_DATA_HOME": "/tmp/user-data"}, home="/home/tester", platform="linux")
