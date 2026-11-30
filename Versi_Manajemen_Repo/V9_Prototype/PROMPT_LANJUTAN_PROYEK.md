@@ -258,3 +258,24 @@ Tugas lanjutan:
 6. Jalankan ulang seluruh unit test.
 7. Perbarui matriks F01–F60 dan status.
 Jangan mengubah file V8, jangan mengaktifkan API mutasi nyata, dan jangan merge branch ke main tanpa persetujuan.
+
+## Checkpoint 10 — safety harness diperluas (30 November 2026)
+
+Branch kerja: `v9-engine-foundation`.
+
+Sudah ditambahkan:
+- `engine_v9/validation.py`: validasi branch dan path portable.
+- `engine_v9/jobs.py`: lifecycle job, progres monoton, cancel aman sebelum mutasi, uncertain setelah mutasi dimulai.
+- `engine_v9/transport.py`: Protocol transport dan scripted mock tanpa jaringan.
+- `tests/test_safety_extensions.py`: 11 tes tambahan.
+- `contracts.py` menerapkan validasi branch/path saat membentuk kontrak.
+
+Hasil uji lokal pada salinan kerja: 24/24 unit test lulus. Ini bukan integrasi GitHub dan bukan bukti seluruh 15 safety gate telah lulus.
+
+### Tugas berikutnya
+1. Review state machine: tentukan transisi CANCELLING yang benar untuk worker aktif dan penutupan aplikasi.
+2. Tambahkan kontrak transfer dua repository: snapshot sumber dan tujuan, source path SHA, destination precondition, serta larangan delete source sebelum verifikasi copy tujuan dan verifikasi ulang source SHA.
+3. Tambahkan mock tests untuk move success, destination conflict, source berubah, copy sukses tetapi delete gagal (PARTIAL), serta hasil delete tidak pasti (UNCERTAIN).
+4. Audit dan jalankan seluruh test suite kembali.
+5. Perbarui matriks F01–F60 dan status.
+6. Jangan membuat request jaringan atau mutasi live; jangan mengubah V8 dan jangan merge ke main tanpa izin.
