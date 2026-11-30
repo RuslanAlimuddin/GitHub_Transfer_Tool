@@ -74,6 +74,20 @@ def _assert_restore_preserves_active_history(active_path: Path, backup_path: Pat
                 raise JournalIntegrityError(
                     "Restore ditolak: backup akan menurunkan status recovery operasi."
                 )
+            active_resources = active.execute(
+                "SELECT repository_key, branch_name, resource_role, recovery_state "
+                "FROM operation_resources WHERE operation_id=? ORDER BY repository_key, branch_name",
+                (operation_id,),
+            ).fetchall()
+            backup_resources = backup.execute(
+                "SELECT repository_key, branch_name, resource_role, recovery_state "
+                "FROM operation_resources WHERE operation_id=? ORDER BY repository_key, branch_name",
+                (operation_id,),
+            ).fetchall()
+            if active_resources != backup_resources:
+                raise JournalIntegrityError(
+                    "Restore ditolak: metadata resource recovery pada backup berbeda dari journal aktif."
+                )
             active_events = active.execute(
                 "SELECT sequence_no, idempotency_key, event_type, stage, details_json "
                 "FROM operation_events WHERE operation_id=? ORDER BY sequence_no",
