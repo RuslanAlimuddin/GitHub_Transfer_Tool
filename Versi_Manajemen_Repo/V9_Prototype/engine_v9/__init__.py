@@ -12,6 +12,7 @@ from .transfer import (
 from .workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
 from .coordinated_workflow import CoordinatedMockTransferWorkflow
 from .recovery_bootstrap import RecoveryBootstrap, RecoveryStartupError
+from .application_host import ApplicationHost, ApplicationStartupError, HostState
 from .identity import CanonicalRepositoryIdentityResolver, RepositoryIdentityConflict
 from .recovery_journal import (
     JournalConflict, JournalError, JournalIntegrityError, SQLiteRecoveryJournal,
@@ -33,7 +34,7 @@ __all__ = [
     "validate_transfer_plan", "verify_destination_and_source_before_delete",
     "MockTransferBackend", "MockTransferWorkflowAdapter", "CoordinatedMockTransferWorkflow",
     "CanonicalRepositoryIdentityResolver", "RepositoryIdentityConflict",
-    "RecoveryBootstrap", "RecoveryStartupError",
+    "RecoveryBootstrap", "RecoveryStartupError", "ApplicationHost", "ApplicationStartupError", "HostState",
     "JournalConflict", "JournalError", "JournalIntegrityError", "SQLiteRecoveryJournal",
     "BranchResource", "ConcurrencyCoordinator", "CoordinatorBusy", "CoordinatorClosing",
     "CoordinatorError", "CoordinatorSafeMode", "CoordinatorTimeout", "LeaseOwnershipError", "LeaseState",
