@@ -239,6 +239,27 @@ class ConcurrencyCoordinatorTests(unittest.TestCase):
             self.coordinator.acquire(uuid4(), [self.a])
         self.coordinator.reconcile(self.a, "remote tree and commit checked", "safe")
 
+
+    def test_cancel_callback_runs_without_holding_coordinator_mutex(self):
+        lease = self.coordinator.acquire(uuid4(), [self.a])
+        entered = threading.Event()
+        finish = threading.Event()
+        class SlowJob:
+            def request_cancel(self):
+                entered.set()
+                finish.wait(1)
+                return True
+        cancel_thread = threading.Thread(
+            target=lambda: self.coordinator.request_cancel(lease, SlowJob()))
+        cancel_thread.start()
+        self.assertTrue(entered.wait(1))
+        # Acquiring an unrelated branch must not wait for the job callback.
+        unrelated = self.coordinator.acquire(uuid4(), [self.other])
+        self.coordinator.release(unrelated, OperationStatus.SUCCESS)
+        finish.set()
+        cancel_thread.join(1)
+        self.assertFalse(cancel_thread.is_alive())
+
     def test_max_active_bounds_concurrency(self):
         limited = ConcurrencyCoordinator(max_active=1)
         one = limited.acquire(uuid4(), [self.a])
