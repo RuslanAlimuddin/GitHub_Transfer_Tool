@@ -1,44 +1,59 @@
-"""Coordinator-backed orchestration for the mock-only transfer workflow."""
+"""Coordinator-backed orchestration with an optional durable local journal."""
 from __future__ import annotations
 
-from .concurrency import (
-    BranchResource,
-    ConcurrencyCoordinator,
-    CoordinatorError,
-)
+import hashlib
+
+from .concurrency import BranchResource, ConcurrencyCoordinator
 from .contracts import ContractError, OperationResult, OperationStatus
 from .identity import CanonicalRepositoryIdentityResolver
 from .jobs import JobLifecycle
+from .recovery_journal import SQLiteRecoveryJournal
 from .transfer import TransferPlan
 from .workflow_adapter import MockTransferWorkflowAdapter
 
 
 class CoordinatedMockTransferWorkflow:
-    """Acquire both branch locks, refresh mock state, then execute one adapter.
+    """Acquire both locks and persist safety boundaries when a journal is configured.
 
-    This is an in-process orchestration boundary only. It never creates a worker,
-    opens a network connection, or calls a GitHub API.
+    This remains mock-only. It never opens a network connection or calls GitHub.
     """
-    def __init__(
-        self,
-        coordinator: ConcurrencyCoordinator,
-        identity_resolver: CanonicalRepositoryIdentityResolver,
-    ) -> None:
+
+    def __init__(self, coordinator, identity_resolver, *, journal=None,
+                 app_instance_id="v9-mock-instance"):
         if not isinstance(coordinator, ConcurrencyCoordinator):
             raise ContractError("coordinator tidak valid.")
         if not isinstance(identity_resolver, CanonicalRepositoryIdentityResolver):
             raise ContractError("identity_resolver tidak valid.")
+        if journal is not None and not isinstance(journal, SQLiteRecoveryJournal):
+            raise ContractError("journal tidak valid.")
+        if not isinstance(app_instance_id, str) or not app_instance_id.strip():
+            raise ContractError("app_instance_id wajib diisi.")
         self.coordinator = coordinator
         self.identity_resolver = identity_resolver
+        self.journal = journal
+        self.app_instance_id = app_instance_id
 
-    def execute(
-        self,
-        adapter: MockTransferWorkflowAdapter,
-        plan: TransferPlan,
-        *,
-        job: JobLifecycle | None = None,
-        wait_timeout: float | None = 0,
-    ) -> OperationResult:
+    @staticmethod
+    def _identity_payload(identity):
+        return {"owner": identity.owner, "name": identity.name,
+                "repository_id": identity.repository_id}
+
+    @staticmethod
+    def _plan_fingerprint(plan):
+        return "sha256:" + hashlib.sha256(repr(plan).encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _durable_state(status):
+        return {
+            OperationStatus.SUCCESS: "SUCCEEDED",
+            OperationStatus.FAILED: "FAILED",
+            OperationStatus.CANCELLED: "CANCELLED",
+            OperationStatus.PARTIAL: "PARTIAL",
+            OperationStatus.UNCERTAIN: "UNCERTAIN",
+            OperationStatus.CONFLICT: "FAILED",
+        }[status]
+
+    def execute(self, adapter, plan, *, job=None, wait_timeout=0):
         if not isinstance(adapter, MockTransferWorkflowAdapter):
             raise TypeError("Orchestrator hanya menerima MockTransferWorkflowAdapter.")
         if not isinstance(plan, TransferPlan):
@@ -56,49 +71,86 @@ class CoordinatedMockTransferWorkflow:
         lease = self.coordinator.acquire(plan.operation_id, resources, wait_timeout)
         job = job or JobLifecycle(plan.operation_id)
         mutation_marked = False
+        durable_created = False
 
-        def mark_mutation_boundary() -> None:
-            nonlocal mutation_marked
-            self.coordinator.mark_mutation_started(lease)
-            mutation_marked = True
+        def persist(key, event_type, stage, *, state=None, remote_outcome=None,
+                    resource_state=None, details=None):
+            if self.journal is None:
+                return
+            self.journal.append_event(
+                plan.operation_id, idempotency_key=key, event_type=event_type,
+                stage=stage, details=details or {}, new_state=state,
+                remote_outcome=remote_outcome, resource_state=resource_state,
+            )
 
         try:
-            # The final preflight inputs are read only after the complete lock set is held.
+            if self.journal is not None:
+                self.journal.validate()
+                self.journal.create_operation(
+                    plan.operation_id,
+                    operation_kind="move" if plan.move else "copy",
+                    plan_fingerprint=self._plan_fingerprint(plan),
+                    app_instance_id=self.app_instance_id,
+                    source_identity=self._identity_payload(plan.source_snapshot.repository),
+                    destination_identity=self._identity_payload(plan.destination_snapshot.repository),
+                    resources=[
+                        {"repository_key": source_key, "branch_name": plan.source_snapshot.branch_name,
+                         "resource_role": "source"},
+                        {"repository_key": destination_key, "branch_name": plan.destination_snapshot.branch_name,
+                         "resource_role": "destination"},
+                    ],
+                )
+                durable_created = True
+                persist("lease-acquired", "lease_acquired", "lease",
+                        state="LEASED", remote_outcome="not_started",
+                        resource_state="locked", details={"lease_id": str(lease.lease_id)})
+
+            def mark_mutation_boundary(stage="copy"):
+                nonlocal mutation_marked
+                self.coordinator.mark_mutation_started(lease)
+                mutation_marked = True
+                # Commit must succeed before the adapter can invoke the mock backend.
+                persist("mutation-boundary:" + stage, "mutation_boundary", stage,
+                        state="MUTATION_STARTED", remote_outcome="unknown",
+                        resource_state="quarantined",
+                        details={"stage": stage, "lease_id": str(lease.lease_id)})
+
             backend = adapter.backend
             result = adapter.execute(
-                plan,
-                backend.source_snapshot,
-                backend.destination_snapshot,
-                dict(backend.source_path_shas),
-                dict(backend.destination_path_shas),
-                job=job,
-                on_mutation_started=mark_mutation_boundary,
+                plan, backend.source_snapshot, backend.destination_snapshot,
+                dict(backend.source_path_shas), dict(backend.destination_path_shas),
+                job=job, on_mutation_started=mark_mutation_boundary,
             )
-        except BaseException as exc:
-            if mutation_marked or job.mutation_started:
+
+            uncertain = result.status == OperationStatus.UNCERTAIN or (
+                result.status in {OperationStatus.FAILED, OperationStatus.CANCELLED}
+                and (mutation_marked or job.mutation_started)
+            )
+            persist("terminal:" + result.status.value.lower(), "terminal_result",
+                    job.current_step or "complete",
+                    state="QUARANTINED" if uncertain else self._durable_state(result.status),
+                    remote_outcome="unknown" if uncertain else "known",
+                    resource_state="quarantined" if uncertain else "reconciled",
+                    details={"status": result.status.value, "message": result.message})
+
+            if uncertain:
                 self.coordinator.quarantine(
-                    lease,
-                    "Workflow exception after mutation boundary: " + type(exc).__name__,
-                    job.current_step or "unknown",
-                )
+                    lease, "Terminal status cannot prove remote state: " + result.status.value,
+                    job.current_step or "unknown")
+            else:
+                self.coordinator.release(
+                    lease, result.status, remote_state_known=True, last_stage=job.current_step)
+            return result
+
+        except BaseException as exc:
+            # If a durable record exists but cannot be advanced, keep resources blocked.
+            if mutation_marked or job.mutation_started or durable_created:
+                try:
+                    self.coordinator.quarantine(
+                        lease, "Workflow/journal exception: " + type(exc).__name__,
+                        job.current_step or "unknown")
+                except Exception:
+                    pass
             else:
                 self.coordinator.release(lease, OperationStatus.FAILED)
             raise
-
-        if result.status == OperationStatus.UNCERTAIN:
-            self.coordinator.release(
-                lease, OperationStatus.UNCERTAIN, last_stage=job.current_step
-            )
-        elif result.status in {OperationStatus.FAILED, OperationStatus.CANCELLED} and (
-            mutation_marked or job.mutation_started
-        ):
-            self.coordinator.quarantine(
-                lease,
-                "Terminal status cannot prove remote state after mutation: " + result.status.value,
-                job.current_step or "unknown",
-            )
-        else:
-            self.coordinator.release(
-                lease, result.status, remote_state_known=True, last_stage=job.current_step
-            )
-        return result
