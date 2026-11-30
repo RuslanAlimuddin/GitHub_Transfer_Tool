@@ -282,6 +282,23 @@ class ApplicationHostTests(unittest.TestCase):
         self.assertFalse(guard.is_held)
         self.assertEqual(attempts, ["failed", "failed"])
 
+    def test_host_stops_admitting_jobs_when_coordinator_enters_safe_mode(self):
+        events = []
+        coordinator = ConcurrencyCoordinator()
+        host = ApplicationHost(
+            self.path,
+            coordinator=coordinator,
+            guard_factory=lambda: RecordingGuard(events, "host-runtime-safe-mode"),
+        ).start()
+        self.assertTrue(host.is_ready)
+        coordinator.enter_safe_mode("injected durable journal failure")
+        self.assertFalse(host.is_ready)
+        with self.assertRaises(HostJobRejected):
+            host.submit_job(lambda: events.append("must_not_enqueue"))
+        self.assertEqual(events, ["guard_acquire"])
+        host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPED)
+
     def test_shutdown_before_start_is_safe_and_idempotent(self):
         host = ApplicationHost(self.path)
         host.shutdown()
