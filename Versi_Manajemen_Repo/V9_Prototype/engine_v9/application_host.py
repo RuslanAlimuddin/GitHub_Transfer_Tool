@@ -52,6 +52,7 @@ class ApplicationHost:
         worker_start: Callable[[], object] | None = None,
         ui_stop: Callable[[], object] | None = None,
         worker_stop: Callable[[], object] | None = None,
+        job_queue=None,
         retention_days: int = 90,
     ):
         if isinstance(retention_days, bool) or not isinstance(retention_days, int) or retention_days < 1:
@@ -66,6 +67,9 @@ class ApplicationHost:
         self._worker_start = worker_start or (lambda: None)
         self._ui_stop = ui_stop or (lambda: None)
         self._worker_stop = worker_stop or (lambda: None)
+        if job_queue is not None and not callable(getattr(job_queue, "close", None)):
+            raise TypeError("job_queue harus menyediakan close().")
+        self.job_queue = job_queue
         self.retention_days = retention_days
         self.state = HostState.NEW
         self.guard = None
@@ -132,6 +136,10 @@ class ApplicationHost:
             self.failure_reason = type(exc).__name__ + ": " + str(exc)
             self.coordinator.enter_safe_mode("Application startup gagal: " + type(exc).__name__)
             try:
+                self._close_job_queue()
+            except Exception:
+                pass
+            try:
                 self._stop_activated_components()
             except Exception:
                 pass
@@ -165,6 +173,10 @@ class ApplicationHost:
         if errors:
             raise RuntimeError("Komponen UI/worker gagal dihentikan seluruhnya.") from errors[0]
 
+    def _close_job_queue(self) -> None:
+        if self.job_queue is not None:
+            self.job_queue.close()
+
     def _release_guard(self) -> None:
         guard, self.guard = self.guard, None
         if guard is not None:
@@ -180,6 +192,12 @@ class ApplicationHost:
             self._accepting_jobs = False
             self.state = HostState.STOPPING
         errors = []
+        try:
+            # The host admission gate is already closed. Cancel queued work before
+            # coordinator shutdown so pending jobs never start during teardown.
+            self._close_job_queue()
+        except Exception as exc:
+            errors.append(exc)
         try:
             self.coordinator.begin_shutdown()
             try:
