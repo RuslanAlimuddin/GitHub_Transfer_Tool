@@ -1001,3 +1001,52 @@ Tahap 2: rancang dan implementasikan transisi journal yang tervalidasi dan durab
 ### Langkah berikutnya
 
 Tahap 3: startup recovery dan child-process crash harness. Saat startup, journal harus divalidasi penuh; semua operation unresolved harus menutup mutasi pada resource terkait sampai keputusan rekonsiliasi eksplisit. Uji proses anak dihentikan paksa pada titik sebelum/sesudah commit barrier dan sebelum/sesudah mock mutation. Jangan melakukan auto-retry.
+
+
+## Checkpoint 26 — Startup Recovery dan Hard-Crash Harness (30 November 2026)
+
+### Implementasi
+
+File baru:
+- `engine_v9/recovery_bootstrap.py`
+- `tests/test_recovery_bootstrap.py`
+
+Perubahan coordinator:
+- `CoordinatorSafeMode` dan global acquire gate;
+- `enter_safe_mode(reason)`;
+- `restore_quarantine(operation_id, resources, reason, last_stage)`;
+- snapshot menampilkan status/alasan SAFE_MODE.
+
+Recovery bootstrap:
+1. `RecoveryBootstrap.from_path` membuat SQLite journal. Jika database tidak bisa dibuka, coordinator langsung SAFE_MODE.
+2. `initialize()` memvalidasi journal dan membaca semua unresolved operation/resource sebelum memulihkan quarantine.
+3. Semua resource dari operation unresolved diblokir.
+4. Overlap klaim resource antar-operation unresolved, metadata invalid, atau journal rusak menyebabkan SAFE_MODE global.
+5. Operation terminal yang sudah selesai tidak dipulihkan menjadi quarantine.
+6. Tidak ada automatic retry.
+
+### Hard-crash tests
+
+Child process sengaja dihentikan dengan `os._exit(77)` pada:
+- sesudah lease durable;
+- sesudah mutation barrier durable;
+- sesudah mock side effect lokal.
+
+Setelah proses induk membuka database lagi, unresolved resource harus tetap dikarantina. Tes tambahan memverifikasi corrupt database saat open, metadata branch tidak valid, dan klaim resource unresolved yang tumpang tindih.
+
+### CI
+
+- Run: `46366282125`
+- Commit: `b7814c5ae5bf2eaf83f8f2967a9b1946445d465c`
+- `engine-tests`: **144/144 tests passed**.
+
+### Batas tersisa
+
+- Belum dihubungkan ke application entrypoint/UI (host aplikasi belum dibuat).
+- Belum ada SQLite Backup API, retensi 90 hari, migration runner, single-instance OS guard, dan recovery UI.
+- Belum ada transport nyata; hard-crash side effect hanya marker mock lokal.
+- V8 tidak diubah, tidak ada GitHub API/credential/transport, tidak merge ke main.
+
+### Langkah berikutnya
+
+Tahap 4: migration/schema compatibility, SQLite Backup API + restore verification, single-instance guard untuk Windows, serta kebijakan retensi terminal 90 hari. Tetap lakukan semua di lapisan lokal/mock; jangan membuka transport nyata.
