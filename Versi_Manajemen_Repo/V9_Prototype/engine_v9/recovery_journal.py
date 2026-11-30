@@ -1,0 +1,318 @@
+"""SQLite-backed local recovery journal foundation for the mock-only V9 engine.
+
+This module records local intent and recovery evidence only. It does not perform
+network access, GitHub operations, retries, or remote-state assertions.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+from uuid import UUID
+
+
+SCHEMA_VERSION = 1
+DEFAULT_BUSY_TIMEOUT_MS = 2500
+_OPERATION_STATES = {
+    "PENDING", "LEASED", "MUTATION_STARTED", "SUCCEEDED", "FAILED",
+    "CANCELLED", "PARTIAL", "UNCERTAIN", "QUARANTINED", "RECONCILED",
+}
+_RESOURCE_STATES = {"locked", "quarantined", "reconciled"}
+_REMOTE_OUTCOMES = {"not_started", "unknown", "known"}
+
+
+class JournalError(RuntimeError):
+    """Base class for journal failures."""
+
+
+class JournalIntegrityError(JournalError):
+    """The journal cannot be trusted; callers must enter global SAFE_MODE."""
+
+
+class JournalConflict(JournalError):
+    """A requested operation/event conflicts with an existing durable record."""
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def _json_object(value: dict | None) -> str:
+    if value is None:
+        value = {}
+    if not isinstance(value, dict):
+        raise ValueError("details harus berupa objek/dict.")
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+class SQLiteRecoveryJournal:
+    """Small transactional repository; each public call owns its SQLite connection.
+
+    The caller must keep the journal available and must treat every JournalError
+    at a mutation boundary as a hard stop. The class deliberately has no
+    automatic recovery, retry, retention, or transport integration.
+    """
+
+    def __init__(self, database_path: str | Path, *, busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS):
+        if isinstance(busy_timeout_ms, bool) or not isinstance(busy_timeout_ms, int) or busy_timeout_ms < 0:
+            raise ValueError("busy_timeout_ms harus bilangan bulat >= 0.")
+        self.path = Path(database_path).expanduser().resolve()
+        self.busy_timeout_ms = busy_timeout_ms
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize_or_validate()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(str(self.path), timeout=self.busy_timeout_ms / 1000, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute(f"PRAGMA busy_timeout={self.busy_timeout_ms}")
+        conn.execute("PRAGMA synchronous=FULL")
+        return conn
+
+    @contextmanager
+    def _transaction(self):
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            conn.commit()
+        except Exception:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _initialize_or_validate(self) -> None:
+        existed = self.path.exists() and self.path.stat().st_size > 0
+        try:
+            conn = self._connect()
+            try:
+                # WAL is selected before schema work; SQLite may report another
+                # mode on filesystems that do not support WAL.
+                mode = conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+                if str(mode).lower() != "wal":
+                    raise JournalIntegrityError("SQLite WAL tidak tersedia; journal tidak dibuka.")
+                if not existed:
+                    with self._transaction() as tx:
+                        tx.executescript("""
+                            CREATE TABLE journal_meta (
+                                key TEXT PRIMARY KEY,
+                                value TEXT NOT NULL
+                            );
+                            CREATE TABLE operations (
+                                operation_id TEXT PRIMARY KEY,
+                                schema_version INTEGER NOT NULL,
+                                created_at_utc TEXT NOT NULL,
+                                updated_at_utc TEXT NOT NULL,
+                                state TEXT NOT NULL,
+                                operation_kind TEXT NOT NULL,
+                                last_stage TEXT NOT NULL,
+                                source_identity_json TEXT,
+                                destination_identity_json TEXT,
+                                plan_fingerprint TEXT NOT NULL,
+                                remote_outcome TEXT NOT NULL,
+                                recovery_note TEXT NOT NULL,
+                                app_instance_id TEXT NOT NULL
+                            );
+                            CREATE TABLE operation_resources (
+                                operation_id TEXT NOT NULL REFERENCES operations(operation_id),
+                                repository_key TEXT NOT NULL,
+                                branch_name TEXT NOT NULL,
+                                resource_role TEXT NOT NULL,
+                                recovery_state TEXT NOT NULL,
+                                PRIMARY KEY(operation_id, repository_key, branch_name)
+                            );
+                            CREATE INDEX idx_resources_recovery
+                                ON operation_resources(repository_key, branch_name, recovery_state);
+                            CREATE TABLE operation_events (
+                                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                operation_id TEXT NOT NULL REFERENCES operations(operation_id),
+                                sequence_no INTEGER NOT NULL,
+                                idempotency_key TEXT NOT NULL,
+                                event_type TEXT NOT NULL,
+                                stage TEXT NOT NULL,
+                                created_at_utc TEXT NOT NULL,
+                                details_json TEXT NOT NULL,
+                                UNIQUE(operation_id, sequence_no),
+                                UNIQUE(operation_id, idempotency_key)
+                            );
+                            INSERT INTO journal_meta(key, value) VALUES ('schema_version', '1');
+                        """)
+                self._validate_connection(conn)
+            finally:
+                conn.close()
+        except JournalIntegrityError:
+            raise
+        except (sqlite3.DatabaseError, OSError) as exc:
+            raise JournalIntegrityError("Journal tidak dapat dibuka/divalidasi; SAFE_MODE global wajib diaktifkan.") from exc
+
+    @staticmethod
+    def _validate_connection(conn: sqlite3.Connection) -> None:
+        try:
+            check = conn.execute("PRAGMA quick_check").fetchone()
+            if not check or check[0] != "ok":
+                raise JournalIntegrityError("SQLite quick_check gagal; SAFE_MODE global wajib diaktifkan.")
+            version_row = conn.execute(
+                "SELECT value FROM journal_meta WHERE key='schema_version'"
+            ).fetchone()
+            if version_row is None or int(version_row[0]) != SCHEMA_VERSION:
+                raise JournalIntegrityError("Schema journal tidak dikenal; SAFE_MODE global wajib diaktifkan.")
+            fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
+            if fk_errors:
+                raise JournalIntegrityError("Foreign key journal rusak; SAFE_MODE global wajib diaktifkan.")
+            # Validate required tables and columns by executing harmless reads.
+            conn.execute("SELECT operation_id FROM operations LIMIT 0")
+            conn.execute("SELECT operation_id FROM operation_resources LIMIT 0")
+            conn.execute("SELECT event_id FROM operation_events LIMIT 0")
+        except (sqlite3.DatabaseError, ValueError, TypeError) as exc:
+            if isinstance(exc, JournalIntegrityError):
+                raise
+            raise JournalIntegrityError("Struktur journal tidak valid; SAFE_MODE global wajib diaktifkan.") from exc
+
+    def validate(self) -> None:
+        try:
+            with self._connect() as conn:
+                self._validate_connection(conn)
+        except JournalIntegrityError:
+            raise
+        except sqlite3.DatabaseError as exc:
+            raise JournalIntegrityError("Journal tidak dapat divalidasi; SAFE_MODE global wajib diaktifkan.") from exc
+
+    def create_operation(
+        self, operation_id: UUID, *, operation_kind: str, plan_fingerprint: str,
+        app_instance_id: str, resources: Iterable[dict],
+        source_identity: dict | None = None, destination_identity: dict | None = None,
+        recovery_note: str = "",
+    ) -> dict:
+        if not isinstance(operation_id, UUID):
+            raise ValueError("operation_id harus UUID.")
+        if not operation_kind.strip() or not plan_fingerprint.strip() or not app_instance_id.strip():
+            raise ValueError("operation_kind, plan_fingerprint, dan app_instance_id wajib diisi.")
+        resource_rows = list(resources)
+        if not resource_rows:
+            raise ValueError("Minimal satu resource wajib dicatat.")
+        normalized = []
+        seen = set()
+        for item in resource_rows:
+            if not isinstance(item, dict):
+                raise ValueError("Setiap resource harus berupa dict.")
+            key = (item.get("repository_key"), item.get("branch_name"))
+            role = item.get("resource_role", "other")
+            if not all(isinstance(x, str) and x.strip() for x in key):
+                raise ValueError("repository_key dan branch_name wajib berupa teks.")
+            if role not in {"source", "destination", "other"} or key in seen:
+                raise ValueError("Role resource tidak valid atau resource duplikat.")
+            seen.add(key)
+            normalized.append((key[0], key[1], role, "locked"))
+        now = _utc_now()
+        op = str(operation_id)
+        with self._transaction() as tx:
+            try:
+                tx.execute(
+                    """INSERT INTO operations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (op, SCHEMA_VERSION, now, now, "PENDING", operation_kind, "",
+                     _json_object(source_identity) if source_identity is not None else None,
+                     _json_object(destination_identity) if destination_identity is not None else None,
+                     plan_fingerprint, "not_started", recovery_note, app_instance_id),
+                )
+                tx.executemany(
+                    """INSERT INTO operation_resources
+                    (operation_id, repository_key, branch_name, resource_role, recovery_state)
+                    VALUES (?, ?, ?, ?, ?)""",
+                    [(op, *row) for row in normalized],
+                )
+                self._insert_event(tx, op, 1, "operation-created", "operation_created", "",
+                                   {"state": "PENDING"})
+            except sqlite3.IntegrityError as exc:
+                raise JournalConflict("operation_id atau resource bertentangan dengan record journal.") from exc
+        return self.get_operation(operation_id)
+
+    @staticmethod
+    def _insert_event(tx, operation_id: str, sequence_no: int, idempotency_key: str,
+                      event_type: str, stage: str, details: dict) -> int:
+        tx.execute(
+            """INSERT INTO operation_events
+            (operation_id, sequence_no, idempotency_key, event_type, stage, created_at_utc, details_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (operation_id, sequence_no, idempotency_key, event_type, stage, _utc_now(), _json_object(details)),
+        )
+        return int(tx.execute("SELECT last_insert_rowid()").fetchone()[0])
+
+    def append_event(self, operation_id: UUID, *, idempotency_key: str, event_type: str,
+                     stage: str, details: dict | None = None, new_state: str | None = None,
+                     remote_outcome: str | None = None, resource_state: str | None = None) -> dict:
+        if not isinstance(operation_id, UUID):
+            raise ValueError("operation_id harus UUID.")
+        if not all(isinstance(x, str) and x.strip() for x in (idempotency_key, event_type)):
+            raise ValueError("idempotency_key dan event_type wajib diisi.")
+        if new_state is not None and new_state not in _OPERATION_STATES:
+            raise ValueError("new_state tidak dikenal.")
+        if remote_outcome is not None and remote_outcome not in _REMOTE_OUTCOMES:
+            raise ValueError("remote_outcome tidak dikenal.")
+        if resource_state is not None and resource_state not in _RESOURCE_STATES:
+            raise ValueError("resource_state tidak dikenal.")
+        op = str(operation_id)
+        with self._transaction() as tx:
+            existing = tx.execute(
+                "SELECT event_id, sequence_no, event_type FROM operation_events WHERE operation_id=? AND idempotency_key=?",
+                (op, idempotency_key),
+            ).fetchone()
+            if existing:
+                if existing["event_type"] != event_type:
+                    raise JournalConflict("Idempotency key sudah digunakan untuk event berbeda.")
+                return {"event_id": existing["event_id"], "sequence_no": existing["sequence_no"], "duplicate": True}
+            current = tx.execute("SELECT state FROM operations WHERE operation_id=?", (op,)).fetchone()
+            if current is None:
+                raise JournalConflict("Operation tidak ditemukan.")
+            if current["state"] in {"SUCCEEDED", "FAILED", "CANCELLED", "RECONCILED"}:
+                raise JournalConflict("Operation terminal; transisi baru ditolak.")
+            seq = int(tx.execute(
+                "SELECT COALESCE(MAX(sequence_no), 0) + 1 FROM operation_events WHERE operation_id=?", (op,)
+            ).fetchone()[0])
+            event_id = self._insert_event(tx, op, seq, idempotency_key, event_type, stage, details or {})
+            sets = ["updated_at_utc=?", "last_stage=?"]
+            values: list = [_utc_now(), stage]
+            if new_state is not None:
+                sets.append("state=?"); values.append(new_state)
+            if remote_outcome is not None:
+                sets.append("remote_outcome=?"); values.append(remote_outcome)
+            values.append(op)
+            tx.execute(f"UPDATE operations SET {', '.join(sets)} WHERE operation_id=?", values)
+            if resource_state is not None:
+                tx.execute("UPDATE operation_resources SET recovery_state=? WHERE operation_id=?",
+                           (resource_state, op))
+            return {"event_id": event_id, "sequence_no": seq, "duplicate": False}
+
+    def get_operation(self, operation_id: UUID) -> dict:
+        op = str(operation_id)
+        try:
+            with self._connect() as conn:
+                row = conn.execute("SELECT * FROM operations WHERE operation_id=?", (op,)).fetchone()
+                if row is None:
+                    raise JournalConflict("Operation tidak ditemukan.")
+                resources = conn.execute(
+                    """SELECT repository_key, branch_name, resource_role, recovery_state
+                    FROM operation_resources WHERE operation_id=?
+                    ORDER BY repository_key, branch_name""", (op,)
+                ).fetchall()
+                return {**dict(row), "resources": [dict(x) for x in resources]}
+        except sqlite3.DatabaseError as exc:
+            raise JournalIntegrityError("Gagal membaca journal; SAFE_MODE global wajib diaktifkan.") from exc
+
+    def list_recovery_operations(self) -> list[dict]:
+        try:
+            with self._connect() as conn:
+                rows = conn.execute(
+                    """SELECT operation_id, state, operation_kind, last_stage, remote_outcome,
+                    recovery_note, created_at_utc, updated_at_utc
+                    FROM operations
+                    WHERE state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED', 'RECONCILED')
+                    ORDER BY created_at_utc"""
+                ).fetchall()
+                return [dict(row) for row in rows]
+        except sqlite3.DatabaseError as exc:
+            raise JournalIntegrityError("Recovery list tidak dapat dibaca; SAFE_MODE global wajib diaktifkan.") from exc
