@@ -1,0 +1,133 @@
+"""Read-only and redaction tests for the RecoveryDiagnostics contract."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from uuid import uuid4
+
+from engine_v9.application_host import ApplicationHost
+from engine_v9.concurrency import ConcurrencyCoordinator
+from engine_v9.recovery_diagnostics import RecoveryDiagnostics
+
+
+class FakeGuard:
+    def acquire(self):
+        return None
+
+    def close(self):
+        return None
+
+
+class RecoveryDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "recovery.sqlite3"
+        self.coordinator = ConcurrencyCoordinator()
+        self.host = ApplicationHost(
+            self.path, coordinator=self.coordinator, guard_factory=FakeGuard,
+        ).start()
+        self.addCleanup(self._shutdown)
+
+    def _shutdown(self):
+        if self.host.state.value not in {"stopped", "new"}:
+            self.host.shutdown()
+
+    def _add_operation(self, state, repository, branch, *, outcome="not_started"):
+        operation_id = uuid4()
+        self.host.journal.create_operation(
+            operation_id, operation_kind="move",
+            plan_fingerprint="PRIVATE_PLAN_FINGERPRINT_SECRET",
+            app_instance_id="diagnostics-test",
+            resources=[{
+                "repository_key": repository, "branch_name": branch,
+                "resource_role": "source",
+            }],
+        )
+        self.host.journal.append_event(
+            operation_id, idempotency_key="lease", event_type="lease_acquired",
+            stage="lease", new_state="LEASED", remote_outcome="not_started",
+            resource_state="locked",
+            details={"token": "TOP_SECRET_TOKEN", "file_contents": "PRIVATE_FILE_BYTES"},
+        )
+        if state in {"MUTATION_STARTED", "QUARANTINED"}:
+            self.host.journal.append_event(
+                operation_id, idempotency_key="mutation", event_type="mutation_boundary",
+                stage="copy", new_state="MUTATION_STARTED", remote_outcome="unknown",
+                resource_state="quarantined",
+                details={"authorization": "Bearer TOP_SECRET_TOKEN"},
+            )
+        if state == "QUARANTINED":
+            self.host.journal.append_event(
+                operation_id, idempotency_key="quarantine", event_type="quarantined",
+                stage="copy", new_state="QUARANTINED", remote_outcome="unknown",
+                resource_state="quarantined",
+                details={"raw_exception": "PRIVATE_EXCEPTION_TEXT"},
+            )
+        return operation_id
+
+    def test_report_is_read_only_and_contains_allowlisted_fields_only(self):
+        self._add_operation("LEASED", "github-repo-id:101", "main")
+        self._add_operation("MUTATION_STARTED", "github-repo-id:202", "release")
+        self._add_operation("QUARANTINED", "github-repo-id:303", "develop")
+        before = (
+            self.host.journal.list_recovery_operations(),
+            self.coordinator.snapshot(),
+        )
+        report = RecoveryDiagnostics(self.host).snapshot()
+        after = (
+            self.host.journal.list_recovery_operations(),
+            self.coordinator.snapshot(),
+        )
+        self.assertEqual(before, after)
+        payload = report.to_dict()
+        self.assertEqual(payload["contract_version"], 1)
+        self.assertTrue(payload["journal_available"])
+        self.assertEqual(
+            {item["state"] for item in payload["unresolved_operations"]},
+            {"LEASED", "MUTATION_STARTED", "QUARANTINED"},
+        )
+        serialized = json.dumps(payload, sort_keys=True)
+        for secret in (
+            "TOP_SECRET_TOKEN", "PRIVATE_FILE_BYTES", "PRIVATE_PLAN_FINGERPRINT_SECRET",
+            "PRIVATE_EXCEPTION_TEXT", "authorization", "details_json",
+        ):
+            self.assertNotIn(secret, serialized)
+        self.assertEqual(
+            set(payload),
+            {
+                "contract_version", "host_state", "safe_mode", "safe_reason_code",
+                "journal_available", "journal_error_code", "unresolved_operations",
+                "quarantined_resources", "next_action",
+            },
+        )
+        self.assertEqual(
+            set(payload["unresolved_operations"][0]),
+            {"operation_id", "state", "last_stage", "remote_outcome", "resources", "next_action"},
+        )
+
+    def test_overlapping_claims_and_global_safe_mode_are_reported_without_mutation(self):
+        self._add_operation("LEASED", "github-repo-id:overlap", "main")
+        self._add_operation("MUTATION_STARTED", "github-repo-id:overlap", "main")
+        self.coordinator.enter_safe_mode("internal reason with PRIVATE_EXCEPTION_TEXT")
+        before = self.coordinator.snapshot()
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(before, self.coordinator.snapshot())
+        self.assertTrue(report.safe_mode)
+        self.assertEqual(report.safe_reason_code, "SAFE_MODE_ACTIVE")
+        self.assertEqual(report.next_action, "STOP_MUTATIONS_AND_INSPECT_RECOVERY")
+        self.assertNotIn("PRIVATE_EXCEPTION_TEXT", json.dumps(report.to_dict()))
+
+    def test_corrupt_journal_is_reported_without_recreating_or_overwriting_it(self):
+        original = b"damaged sqlite database; PRIVATE_EXCEPTION_TEXT"
+        self.path.write_bytes(original)
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertFalse(report.journal_available)
+        self.assertEqual(report.journal_error_code, "JOURNAL_READ_OR_INTEGRITY_FAILURE")
+        self.assertEqual(report.next_action, "KEEP_MUTATIONS_DISABLED_AND_REPAIR_JOURNAL")
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertNotIn("PRIVATE_EXCEPTION_TEXT", json.dumps(report.to_dict()))
+
+
+if __name__ == "__main__":
+    unittest.main()
