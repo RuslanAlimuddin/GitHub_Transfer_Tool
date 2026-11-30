@@ -32,7 +32,7 @@ class WorkerQueueState(str, Enum):
     CLOSED = "closed"
 
 
-@dataclass
+@dataclass(eq=False)
 class QueuedJob:
     """One deferred task; execution occurs only when a worker consumes it."""
 
@@ -42,18 +42,38 @@ class QueuedJob:
     kwargs: dict
     _run_lock: Lock = field(default_factory=Lock, repr=False, compare=False)
     _has_run: bool = field(default=False, init=False, repr=False, compare=False)
+    _cancelled_before_run: bool = field(default=False, init=False, repr=False, compare=False)
+    _begin_callback: Callable | None = field(default=None, repr=False, compare=False)
+    _finish_callback: Callable | None = field(default=None, repr=False, compare=False)
+
+    def cancel_before_run(self) -> bool:
+        with self._run_lock:
+            if self._has_run or self._cancelled_before_run:
+                return False
+            self._cancelled_before_run = True
+            return self.job.request_cancel()
 
     def run(self):
         """Execute once and ensure an escaping exception cannot leave a live job."""
         with self._run_lock:
             if self._has_run:
                 raise WorkerQueueError("QueuedJob hanya dapat dijalankan satu kali.")
+            if self._cancelled_before_run:
+                raise WorkerQueueClosed("Pekerjaan dibatalkan sebelum worker mulai menjalankannya.")
+            if self._begin_callback is not None and not self._begin_callback(self):
+                self._cancelled_before_run = True
+                if self.job.state is JobState.PENDING:
+                    self.job.request_cancel()
+                raise WorkerQueueClosed("Antrean ditutup sebelum pekerjaan mulai dijalankan.")
             self._has_run = True
         try:
             result = self.task(*self.args, job=self.job, **self.kwargs)
         except BaseException:
             self._finish_after_error()
             raise
+        finally:
+            if self._finish_callback is not None:
+                self._finish_callback(self)
         if self.job.state not in {
             JobState.CANCELLED, JobState.SUCCEEDED, JobState.FAILED,
             JobState.PARTIAL, JobState.UNCERTAIN,
@@ -83,10 +103,10 @@ class QueuedJob:
 class HostWorkerQueue:
     """Bounded queue whose only public admission path passes through ApplicationHost.
 
-    The host's lifecycle lock serializes enqueue against shutdown. Closing the
-    queue cancels every item that has not yet been taken by a worker. An item
-    already taken is considered active and must be stopped/joined by worker_stop;
-    any unresolved coordinator lease is quarantined by ApplicationHost.
+    The host lifecycle lock serializes enqueue against shutdown. Closing the
+    queue cancels pending and worker-claimed items that have not begun execution.
+    Items already running are left to worker_stop to stop/join; unresolved
+    coordinator leases are quarantined by ApplicationHost.
     """
 
     def __init__(self, max_pending: int = 100):
@@ -95,6 +115,8 @@ class HostWorkerQueue:
         self.max_pending = max_pending
         self._lock = RLock()
         self._items: deque[QueuedJob] = deque()
+        self._claimed: set[QueuedJob] = set()
+        self._running: set[QueuedJob] = set()
         self._state = WorkerQueueState.OPEN
 
     @property
@@ -106,6 +128,16 @@ class HostWorkerQueue:
     def pending_count(self) -> int:
         with self._lock:
             return len(self._items)
+
+    @property
+    def claimed_count(self) -> int:
+        with self._lock:
+            return len(self._claimed)
+
+    @property
+    def active_count(self) -> int:
+        with self._lock:
+            return len(self._running)
 
     def submit(self, host, task: Callable, *args, operation_id: UUID,
                job: JobLifecycle | None = None, **kwargs) -> UUID:
@@ -124,6 +156,8 @@ class HostWorkerQueue:
         if lifecycle.state is not JobState.PENDING:
             raise ValueError("Job yang dimasukkan ke antrean harus berstatus PENDING.")
         item = QueuedJob(lifecycle, task, tuple(args), dict(kwargs))
+        item._begin_callback = self._begin_item
+        item._finish_callback = self._finish_item
         return host.submit_job(self._enqueue, item)
 
     def _enqueue(self, item: QueuedJob) -> UUID:
@@ -140,19 +174,35 @@ class HostWorkerQueue:
         with self._lock:
             if self._state is WorkerQueueState.CLOSED or not self._items:
                 return None
-            return self._items.popleft()
+            item = self._items.popleft()
+            self._claimed.add(item)
+            return item
+
+    def _begin_item(self, item: QueuedJob) -> bool:
+        with self._lock:
+            if self._state is WorkerQueueState.CLOSED or item not in self._claimed:
+                self._claimed.discard(item)
+                return False
+            self._claimed.remove(item)
+            self._running.add(item)
+            return True
+
+    def _finish_item(self, item: QueuedJob) -> None:
+        with self._lock:
+            self._running.discard(item)
 
     def close(self) -> tuple[UUID, ...]:
-        """Close admission and cancel all work not yet taken by a worker."""
+        """Close admission and cancel pending or claimed-but-not-running work."""
         with self._lock:
             if self._state is WorkerQueueState.CLOSED:
                 return ()
             self._state = WorkerQueueState.CLOSED
-            pending = tuple(self._items)
+            pending = tuple(self._items) + tuple(self._claimed)
             self._items.clear()
+            self._claimed.clear()
         cancelled = []
         for item in pending:
-            if item.job.request_cancel():
+            if item.cancel_before_run():
                 cancelled.append(item.job.job_id)
             elif item.job.state not in {
                 JobState.CANCELLED, JobState.SUCCEEDED, JobState.FAILED,
