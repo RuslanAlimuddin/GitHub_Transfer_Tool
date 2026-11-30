@@ -106,7 +106,7 @@ class StorageMaintenanceTests(unittest.TestCase):
         guard = SingleInstanceGuard("test-stale-event-restore", backend_factory=FakeMutexBackend).acquire()
         self.addCleanup(guard.close)
 
-        with self.assertRaisesRegex(JournalIntegrityError, "tidak memuat seluruh event"):
+        with self.assertRaisesRegex(JournalIntegrityError, "Restore ditolak"):
             restore_database(self.target, self.backup_path, instance_guard=guard)
         self.assertEqual(self.target.get_operation(operation_id)["state"], "LEASED")
         self.target.validate()
