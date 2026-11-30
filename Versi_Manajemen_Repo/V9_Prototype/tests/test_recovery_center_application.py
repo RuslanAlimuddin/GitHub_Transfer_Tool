@@ -79,7 +79,7 @@ class RecoveryCenterApplicationLifecycleTests(unittest.TestCase):
         )
         self.services = []
 
-    def make_app(self, diagnostics_factory=None, service_factory=None, on_blocked=None):
+    def make_app(self, diagnostics_factory=None, service_factory=None, on_blocked=None, on_result=None):
         def create_service(diagnostics):
             service = RecoveryDiagnosticsService(diagnostics)
             original_start = service.start
@@ -103,6 +103,7 @@ class RecoveryCenterApplicationLifecycleTests(unittest.TestCase):
             self.host,
             diagnostics_factory=diagnostics_factory or RecoveryDiagnostics,
             service_factory=service_factory or create_service,
+            on_result=on_result or (lambda result: self.events.append("result")),
             on_shutdown_blocked=on_blocked or (lambda message: self.events.append(("blocked", message))),
             shutdown_timeout_seconds=0.5,
         )
@@ -152,7 +153,7 @@ class RecoveryCenterApplicationLifecycleTests(unittest.TestCase):
         self.host.journal.checkpoint = checkpoint
         app.diagnostics_port.request_refresh()
         app.controller.start_polling()
-        self.pump_until(lambda: any(event == "result" for event in self.events), timeout=0.15) if False else None
+        self.pump_until(lambda: "result" in self.events)
         app.begin_shutdown()
         self.pump_until(lambda: self.root.destroyed)
         self.assertIn(("after_cancel", "root-after-1"), self.events)
@@ -243,7 +244,8 @@ class RecoveryCenterApplicationLifecycleTests(unittest.TestCase):
         self.assertEqual(app.state, RecoveryCenterApplicationState.CLOSED)
         self.assertTrue(self.root.destroyed)
         self.assertLess(self.events.index("diagnostics_stop"), self.events.index("worker_stop"))
-        self.assertLess(self.events.index("journal_checkpoint") if "journal_checkpoint" in self.events else self.events.index("guard_release"), self.events.index("guard_release"))
+        self.assertLess(self.events.index("worker_stop"), self.events.index("guard_release"))
+        self.assertLess(self.events.index("guard_release"), self.events.index("root_destroy"))
 
     def test_partial_startup_cleanup_timeout_retains_root_and_guard_for_retry(self):
         attempts = []
