@@ -82,6 +82,21 @@ class TransferContractTests(unittest.TestCase):
         self.assertIn("jangan hapus", result.remaining_steps[0])
 
 
+    def test_transfer_plan_rejects_case_insensitive_destination_collision(self):
+        items = (
+            TransferItem("src/a.txt", "Docs/Readme.txt", "blob-A"),
+            TransferItem("src/b.txt", "docs/README.TXT", "blob-B"),
+        )
+        with self.assertRaisesRegex(ContractError, "bertabrakan"):
+            TransferPlan(uuid4(), self.src_snap, self.dst_snap, items)
+
+    def test_transfer_plan_rejects_file_folder_prefix_collision(self):
+        items = (
+            TransferItem("src/a.txt", "archive", "blob-A"),
+            TransferItem("src/b.txt", "archive/item.txt", "blob-B"),
+        )
+        with self.assertRaisesRegex(ContractError, "file dan folder"):
+            TransferPlan(uuid4(), self.src_snap, self.dst_snap, items)
     def test_same_repository_transfer_is_rejected(self):
         with self.assertRaisesRegex(ContractError, "berbeda"):
             TransferPlan(uuid4(), self.src_snap, self.src_snap, self.items)
