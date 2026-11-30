@@ -342,3 +342,33 @@ Batas tes saat ini:
 - Deadline langsung diuji dengan task mock yang ditahan setelah mutation boundary.
 - Blocking hooks per tahap preflight, copy, destination verification, source refresh, dan delete belum seluruhnya ditambahkan; menjadi target Checkpoint 32.
 - Thread tidak pernah dipaksa mati. Guard dipertahankan selama thread masih hidup.
+
+
+## Hasil Checkpoint 32 — shutdown stage hooks dan host/worker integration
+
+GitHub Actions run [46408172352](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46408172352), commit `bc2d4ed6574ecfe272fcdd95adf2960d2868ee39`:
+- Compileall SUCCESS pada Ubuntu dan Windows.
+- Ubuntu: **188 tests, 187 passed, 1 skipped** (native Windows mutex).
+- Windows: **188 tests, 188 passed**.
+- Kedua job SUCCESS.
+
+Skenario yang ditambahkan:
+- Mock workflow menyediakan stage hooks dari preflight sampai sesudah source delete.
+- Cancellation di semua blocking stage memeriksa urutan backend dan memastikan source tidak dihapus sebelum destination verification dan source refresh.
+- Cancellation sebelum copy tidak menjalankan mutasi.
+- Cancellation setelah copy tetap melakukan destination verification, tetapi tidak melanjutkan ke source refresh/delete bila shutdown meminta berhenti.
+- Cancellation sebelum source delete melewati delete dan menghasilkan PARTIAL.
+- Satu absolute deadline dipakai bersama oleh beberapa worker.
+- Host shutdown timeout pada pre-copy mempertahankan STOPPING dan instance guard sampai worker berhenti; tidak ada backend mutation.
+- Host shutdown timeout setelah copy menyelesaikan destination verification, tidak melakukan source refresh/delete, dan mencatat PARTIAL secara durable.
+
+Interpretasi/batas:
+- Ini membuktikan perilaku cooperative shutdown pada titik-titik workflow yang ditahan secara deterministik, bukan penghentian paksa thread.
+- Hard process termination saat WorkerExecutor tertahan pada setiap stage workflow dan verifikasi proses baru terhadap journal belum dicakup oleh Checkpoint 32.
+- Tidak ada transport GitHub nyata atau credential.
+
+Target Checkpoint 33:
+- Child-process hard-crash harness yang menggabungkan host, worker executor, journal, dan mock workflow.
+- Kill sebelum barrier, setelah barrier, setelah mock effect, sebelum/selepas verification, serta sebelum/selepas source-delete effect.
+- Restart dengan journal yang sama dan verifikasi quarantine/SAFE_MODE.
+- Pastikan tidak ada auto-retry terhadap mutasi yang hasilnya tidak pasti.
