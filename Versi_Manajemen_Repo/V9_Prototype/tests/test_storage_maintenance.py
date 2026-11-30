@@ -79,6 +79,32 @@ class StorageMaintenanceTests(unittest.TestCase):
         self.assertEqual(self.target.get_operation(source_id)["operation_id"], str(source_id))
         self.target.validate()
 
+    def test_backup_restore_preserves_unresolved_operation_and_quarantine_metadata(self):
+        operation_id = uuid4()
+        self.create_operation(self.source, operation_id)
+        self.source.append_event(
+            operation_id, idempotency_key="lease", event_type="lease_acquired",
+            stage="lease", new_state="LEASED", remote_outcome="not_started",
+            resource_state="locked",
+        )
+        self.source.append_event(
+            operation_id, idempotency_key="barrier:copy", event_type="mutation_boundary",
+            stage="copy", new_state="MUTATION_STARTED", remote_outcome="unknown",
+            resource_state="quarantined",
+        )
+        backup_database(self.source, self.backup_path)
+        guard = SingleInstanceGuard("test-unresolved-restore", backend_factory=FakeMutexBackend).acquire()
+        self.addCleanup(guard.close)
+
+        restore_database(self.target, self.backup_path, instance_guard=guard)
+        restored = self.target.get_operation(operation_id)
+        self.assertEqual(restored["state"], "MUTATION_STARTED")
+        self.assertEqual(restored["last_stage"], "copy")
+        self.assertEqual(restored["resources"][0]["recovery_state"], "quarantined")
+        self.assertEqual([x["operation_id"] for x in self.target.list_recovery_operations()],
+                         [str(operation_id)])
+        self.target.validate()
+
     def test_stale_backup_cannot_erase_operations_created_after_backup(self):
         older_id = uuid4()
         newer_id = uuid4()
