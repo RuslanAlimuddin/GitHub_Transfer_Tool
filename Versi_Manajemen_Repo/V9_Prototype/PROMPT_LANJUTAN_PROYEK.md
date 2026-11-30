@@ -1363,3 +1363,41 @@ Audit composition root/dependency injection final dan bangun fake-root lifecycle
 
 Kalimat pemanggil:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 43. Audit composition root dan bangun fake-root lifecycle integration harness yang membuktikan urutan startup, polling, shutdown, timeout, retry, dan partial-startup cleanup pada Checkpoint 44. Jangan integrasikan halaman Recovery Center ke shell dulu.”**
+
+
+## Checkpoint 44 — composition root dan fake-root lifecycle integration harness (1 Desember 2026)
+
+Dokumen: `DESAIN_COMPOSITION_ROOT_RECOVERY_CENTER_V9.md`  
+Commit kode diuji: `91286faf377d58b2bad0d71a5f26d1df9308a0fc`  
+CI: https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46530496014
+
+Hasil:
+- ApplicationHost startup cleanup kini mempertahankan guard jika queue close, worker stop, component stop, checkpoint, atau guard release gagal. Cleanup bisa dicoba ulang.
+- RecoveryCenterApplication composition root memiliki host, diagnostics, service, client, orchestrator, controller, root.
+- Startup memulai host/recovery dahulu, baru diagnostics service.
+- UI hanya menerima diagnostics port/client dan controller, bukan Host/Coordinator/Journal/Service/Orchestrator.
+- Tidak ada Tkinter import ke engine; root disuntikkan melalui scheduler/destroy port.
+- Partial startup cleanup menghentikan diagnostics dahulu; host shutdown hanya setelah reader berhenti.
+- Fake-root integration harness menguji startup, refresh/polling, close admission, timer cancel, diagnostics stop, host checkpoint, guard release, root destroy, timeout/retry, checkpoint failure, partial startup, dan cleanup timeout.
+
+CI final run 46530496014:
+- Ubuntu 257 tests, 256 passed, 1 skipped.
+- Windows 257/257 passed.
+- Compileall sukses di kedua OS.
+- Kedua job SUCCESS.
+
+Batas:
+- Belum ada integrasi ke UI prototype / halaman Recovery Center.
+- Tidak ada GUI manual test.
+- V8, main, dan GitHub transport nyata tidak disentuh.
+
+### Tugas berikutnya — Checkpoint 45
+Audit desktop shell lifecycle integration:
+1. Petakan entrypoint/root ownership/mainloop.
+2. Buat adapter Tkinter tipis untuk after/after_cancel, WM_DELETE_WINDOW, close-blocked retry.
+3. Wire hanya lifecycle shell, jangan buat Recovery Center page.
+4. Uji close window, timeout retry, stale callback, skin/page rebuild, dan close saat startup.
+5. Jangan buat event loop kedua, jangan sentuh tampilan/skin atau recovery actions.
+
+Kalimat pemanggil:
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 44. Audit desktop shell dan rancang adapter Tkinter untuk composition root, WM_DELETE_WINDOW, serta close-blocked retry pada Checkpoint 45. Jangan integrasikan halaman Recovery Center dulu.”**
