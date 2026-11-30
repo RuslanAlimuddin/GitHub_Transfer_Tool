@@ -10,6 +10,11 @@ from .transfer import (
     validate_transfer_plan, verify_destination_and_source_before_delete,
 )
 from .workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
+from .concurrency import (
+    BranchResource, ConcurrencyCoordinator, CoordinatorBusy, CoordinatorClosing,
+    CoordinatorError, CoordinatorTimeout, LeaseOwnershipError, LeaseState,
+    QuarantineRecord, ReconciliationError, ResourceLease,
+)
 
 __all__ = [
     "AppError", "ContractError", "MutationPlan", "OperationResult", "PathPrecondition",
@@ -19,4 +24,7 @@ __all__ = [
     "SourceDeleteOutcome", "TransferItem", "TransferPlan", "finish_transfer",
     "validate_transfer_plan", "verify_destination_and_source_before_delete",
     "MockTransferBackend", "MockTransferWorkflowAdapter",
+    "BranchResource", "ConcurrencyCoordinator", "CoordinatorBusy", "CoordinatorClosing",
+    "CoordinatorError", "CoordinatorTimeout", "LeaseOwnershipError", "LeaseState",
+    "QuarantineRecord", "ReconciliationError", "ResourceLease",
 ]
