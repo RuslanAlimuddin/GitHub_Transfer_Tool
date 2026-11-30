@@ -163,6 +163,10 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
             new_state="MUTATION_STARTED", remote_outcome="unknown", resource_state="quarantined",
         )
         self.journal.append_event(
+            self.operation_id, idempotency_key="barrier", event_type="mutation_boundary", stage="copy",
+            new_state="MUTATION_STARTED", remote_outcome="unknown", resource_state="quarantined",
+        )
+        self.journal.append_event(
             self.operation_id, idempotency_key="finish", event_type="finished", stage="done",
             new_state="SUCCEEDED", remote_outcome="known",
         )
