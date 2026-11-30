@@ -181,7 +181,7 @@ class MockTransferWorkflowAdapter:
         # before the coordinator callback can expose a releasable-lease race.
         job.mark_mutation_started()
         if on_mutation_started is not None:
-            on_mutation_started()
+            on_mutation_started("copy")
         job.update_progress(20, "Copy tujuan")
         try:
             destination_commit = self.backend.copy_to_destination(plan)
@@ -259,6 +259,9 @@ class MockTransferWorkflowAdapter:
             return self._finalize_job(job, result)
 
         job.update_progress(85, "Delete sumber")
+        # Copy and delete are separate remote mutation stages in a move.
+        if on_mutation_started is not None:
+            on_mutation_started("delete")
         # The only delete call site: the refreshed HEAD is mandatory.
         try:
             delete_outcome = self.backend.delete_source(
