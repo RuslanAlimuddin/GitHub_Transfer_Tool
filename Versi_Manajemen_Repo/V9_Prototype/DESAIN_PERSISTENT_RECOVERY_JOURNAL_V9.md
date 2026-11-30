@@ -197,3 +197,24 @@ Sebelum implementasi:
 - Jangan menganggap journal lokal sebagai distributed lock atau jaminan remote exactly-once.
 - Implementasi baru hanya setelah desain direview dan persetujuan eksplisit diberikan.
 \n\n## 14. Status implementasi Tahap 1\n\n`SQLiteRecoveryJournal` menyediakan create/read operation, atomic resource registration, append event, unique idempotency, stable event sequence, recovery list, integrity/schema/foreign-key validation, dan SAFE_MODE signal melalui `JournalIntegrityError`. Pengujian mencakup WAL/FULL/FK configuration, atomic rollback, duplicate operation, duplicate event idempotency, payload mismatch, terminal-state guard, corrupt/empty/unknown-schema database, dan recovery query.\n\nTahap 1 tidak menyatakan startup recovery atau mutation barrier sudah aman; dua hal tersebut belum tersedia.
+
+## 15. Implementasi Tahap 2 — durable barriers pada mock workflow
+
+Status: IMPLEMENTASI MOCK-ONLY; CI terakhir 135/135 tests lulus (run `46365699378`, commit `b44be14e56f180c4e4cd4da521c8b18b2f485caa`).
+
+`CoordinatedMockTransferWorkflow` kini menerima `SQLiteRecoveryJournal` opsional. Bila journal diberikan:
+1. Validasi integritas journal dilakukan setelah in-memory lease diperoleh dan sebelum workflow adapter berjalan.
+2. Operation, dua resource, dan event awal dibuat secara atomik; event lease `LEASED` harus commit sebelum preflight adapter.
+3. Sebelum mock backend menjalankan copy, adapter menandai JobLifecycle mutation-started, lalu coordinator mengunci lease dari pembatalan aman, kemudian event `MUTATION_STARTED/copy` harus commit. Callback tidak kembali ke adapter jika commit gagal, sehingga backend copy tidak terpanggil.
+4. Pada move, delete adalah mutation attempt terpisah dan wajib memiliki event barrier `MUTATION_STARTED/delete` tersendiri sebelum backend delete.
+5. Terminal event harus commit sebelum coordinator melepas in-memory lease.
+6. Kegagalan journal sesudah operation tercatat mempertahankan karantina in-memory. Kegagalan pre-mutation dicatat sebagai FAILED terlebih dahulu; bila pencatatan gagal, resource dikarantina.
+7. Hasil UNCERTAIN atau exception setelah mutation dicatat QUARANTINED; tidak ada retry otomatis.
+
+State transitions dibatasi secara eksplisit: PENDING → LEASED → MUTATION_STARTED → state hasil yang diizinkan. PARTIAL/UNCERTAIN/QUARANTINED memerlukan transisi rekonsiliasi; state terminal tidak menerima event lanjutan.
+
+Batas:
+- Implementasi ini masih mock-only dan tidak mengaktifkan transport.
+- Belum ada startup recovery yang memuat unresolved journal ke coordinator saat aplikasi dibuka ulang.
+- Belum ada single-instance OS guard, backup API, retention/archiving, migration runner, atau child-process crash tests.
+- SAFE_MODE masih berupa exception/sinyal fail-closed di repository, belum menjadi pengunci global seluruh aplikasi.
