@@ -229,7 +229,7 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
         self.assertEqual(backend.calls, [])
         self.assertEqual(self.coordinator.snapshot()["active_leases"], 1)
         self.assertEqual(set(self.coordinator.snapshot()["quarantined_resources"]), set(self.resources()))
-        self.assertEqual(journal.get_operation(self.plan.operation_id)["state"], "LEASED")
+        self.assertEqual(journal.get_operation(self.plan.operation_id)["state"], "QUARANTINED")
 
     def test_terminal_commit_failure_prevents_in_memory_lease_release(self):
         journal, orchestrator = self.durable_setup()
@@ -247,7 +247,7 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
         self.assertEqual(backend.calls[0][0], "copy")
         self.assertEqual(self.coordinator.snapshot()["active_leases"], 1)
         self.assertEqual(set(self.coordinator.snapshot()["quarantined_resources"]), set(self.resources()))
-        self.assertEqual(journal.get_operation(self.plan.operation_id)["state"], "MUTATION_STARTED")
+        self.assertEqual(journal.get_operation(self.plan.operation_id)["state"], "QUARANTINED")
 
 
     def test_durable_preflight_failure_is_recorded_before_lease_release(self):
