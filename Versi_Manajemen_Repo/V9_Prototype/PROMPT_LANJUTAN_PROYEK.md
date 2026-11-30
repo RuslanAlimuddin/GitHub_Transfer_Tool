@@ -339,3 +339,24 @@ Tes khusus adapter: 10/10 lulus pada harness lokal terisolasi dan compileall ber
 4. Lanjutkan review multi-item/folder dan job cancellation setelah regresi penuh lulus.
 
 Tetap: jangan mengubah V8, jangan mengaktifkan operasi GitHub nyata, dan jangan merge ke `main` tanpa persetujuan pengguna.
+
+## Checkpoint 13 — portable path dan multi-file safety (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+Perubahan:
+- Tambah collision key Unicode NFC + casefold dan validasi path-set.
+- TransferPlan menolak collision nama sumber/tujuan lintas kapitalisasi/Unicode serta konflik file-vs-folder.
+- Tambah 8 tes: 3 validasi path, 2 TransferPlan, 3 workflow multi-file.
+- Total test methods yang diharapkan: 56.
+- Tambah workflow CI read-only di `.github/workflows/v9-engine-tests.yml` untuk compileall dan seluruh unittest suite.
+
+Status verifikasi: pada saat checkpoint, belum ada GitHub Actions run/check yang terlihat untuk commit terbaru dan eksekusi lokal lengkap belum dilakukan. Jangan mengklaim 56/56 lulus sampai output run atau hasil lokal tersedia.
+
+Tugas berikutnya:
+1. Periksa workflow run CI dan log; jika tidak muncul, jalankan 56 tes pada clone lokal.
+2. Setelah regresi lulus, integrasikan JobLifecycle dan cancellation ke MockTransferWorkflowAdapter.
+3. Uji pembatalan sebelum copy, sesudah copy, sesudah verifikasi tujuan, saat refresh sumber, dan setelah delete dimulai.
+4. Audit ulang diff dan seluruh safety gate.
+
+Batas tetap: jangan ubah V8, jangan aktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan.
