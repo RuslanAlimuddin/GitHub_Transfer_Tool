@@ -23,10 +23,9 @@ class JobLifecycleSafetyTests(unittest.TestCase):
         job = self.make_job()
         job.start()
         self.assertTrue(job.request_cancel())
-        with self.assertRaises(ContractError):
-            job.finish(JobState.FAILED)
-        job.finish(JobState.CANCELLED)
         self.assertEqual(job.state, JobState.CANCELLED)
+        with self.assertRaises(ContractError):
+            job.finish(JobState.CANCELLED)
 
     def test_progress_must_be_monotonic_and_reject_boolean(self):
         job = self.make_job()
