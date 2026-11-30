@@ -101,25 +101,38 @@ class ApplicationHost:
         except Exception as exc:
             self.failure_reason = type(exc).__name__ + ": " + str(exc)
             self.coordinator.enter_safe_mode("Application startup gagal: " + type(exc).__name__)
-            self._stop_activated_components()
-            self._release_guard()
+            try:
+                self._stop_activated_components()
+            except Exception:
+                pass
+            try:
+                self._release_guard()
+            except Exception:
+                pass
             self.state = HostState.FAILED
             raise ApplicationStartupError(
                 "Startup V9 gagal; UI/worker mutasi tidak diizinkan."
             ) from exc
 
     def _stop_activated_components(self) -> None:
-        # Worker is stopped before UI so no background task outlives the host UI.
+        # Attempt both cleanup callbacks even if one of them fails.
+        errors = []
         if self.worker_active:
             try:
                 self._worker_stop()
+            except Exception as exc:
+                errors.append(exc)
             finally:
                 self.worker_active = False
         if self.ui_active:
             try:
                 self._ui_stop()
+            except Exception as exc:
+                errors.append(exc)
             finally:
                 self.ui_active = False
+        if errors:
+            raise RuntimeError("Komponen UI/worker gagal dihentikan seluruhnya.") from errors[0]
 
     def _release_guard(self) -> None:
         guard, self.guard = self.guard, None
