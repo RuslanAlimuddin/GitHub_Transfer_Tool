@@ -79,6 +79,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
             self.coordinator.snapshot(),
         )
         report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report, RecoveryDiagnostics(self.host).snapshot())
         after = (
             self.host.journal.list_recovery_operations(),
             self.coordinator.snapshot(),
