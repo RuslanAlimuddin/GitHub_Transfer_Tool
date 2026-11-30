@@ -1397,3 +1397,70 @@ File diperbarui:
 5. Pertahankan mock-only dan jangan aktifkan transport GitHub nyata.
 
 Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+## Checkpoint 32 — Shutdown di setiap tahap workflow dan integrasi host (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+### Perubahan implementasi dan pengujian
+
+File diperbarui:
+- `engine_v9/workflow_adapter.py`
+- `tests/test_workflow_adapter.py`
+- `tests/test_worker_executor.py`
+- `tests/test_host_workflow_integration.py`
+
+1. Backend mock memperoleh `stage_hook` untuk menahan eksekusi secara deterministik pada batas:
+   - `preflight_started`, `preflight_completed`;
+   - `before_copy`, `after_copy`;
+   - `before_destination_verification`, `after_destination_verification`;
+   - `before_source_refresh`, `after_source_refresh`;
+   - `before_source_delete`, `after_source_delete`.
+   Hook hanya untuk backend mock/test; tidak mengaktifkan transport jaringan.
+
+2. Cancellation guard diperketat:
+   - Pembatalan sebelum copy mencegah mutasi copy.
+   - Pembatalan setelah copy tetap mengharuskan destination verification, tetapi menghentikan tahapan berikutnya dengan hasil PARTIAL bila tepat.
+   - Pembatalan sebelum source refresh atau source delete mencegah tahap tersebut.
+   - Jika delete sudah terjadi, hasil aktual tidak boleh ditimpa menjadi CANCELLED.
+   - Pemeriksaan setelah preflight mencegah worker mencoba memperbarui progress job yang sudah CANCELLED.
+
+3. Tes deterministik memeriksa hasil pembatalan di setiap blocking stage, urutan operasi backend, dan bahwa source tidak dihapus sebelum destination terverifikasi serta source direfresh.
+
+4. Tes multi-worker membuktikan satu absolute ShutdownDeadline dipakai bersama oleh beberapa thread; timeout tidak dikalikan jumlah worker.
+
+5. Tes integrasi ApplicationHost + WorkerExecutor + HostWorkerQueue:
+   - Shutdown timeout saat tertahan di `before_copy`: host tetap STOPPING, worker tetap hidup, guard tetap dipegang; setelah dilepas, job CANCELLED tanpa backend mutation dan shutdown kedua dapat menyelesaikan cleanup.
+   - Shutdown timeout setelah copy pada workflow move: setelah worker dilepas, destination diverifikasi, source tidak direfresh/dihapus, hasil PARTIAL tercatat durable; shutdown kedua menyelesaikan cleanup.
+
+### Verifikasi CI
+
+- GitHub Actions run: [46408172352](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46408172352)
+- Commit diuji: `bc2d4ed6574ecfe272fcdd95adf2960d2868ee39`.
+- Compileall: SUCCESS pada Ubuntu dan Windows.
+- Ubuntu: **188 tests, 187 passed, 1 skipped** (native Windows mutex).
+- Windows: **188 tests, 188 passed**, termasuk native Windows named mutex.
+- Kedua job: SUCCESS.
+
+### Batas yang masih berlaku
+
+- Semua workflow dan backend tetap mock-only; tidak ada HTTP/API GitHub, credential, atau mutasi repository remote.
+- ApplicationHost masih menerima UI melalui callback; GUI desktop belum diintegrasikan.
+- Tes checkpoint ini menguji blocking hooks dan shutdown/cancellation secara deterministik. Hard process termination khusus ketika WorkerExecutor sedang tertahan pada masing-masing stage workflow masih perlu diperluas; tes crash sebelumnya menguji mutation barrier/journal, bukan seluruh kombinasi worker-stage.
+- Thread tidak pernah dihentikan paksa. Jika deadline terlewati, host mempertahankan STOPPING dan single-instance guard sampai worker benar-benar berhenti.
+- V8 tidak diubah; tidak ada merge ke `main`.
+
+### Kesimpulan
+
+Checkpoint 32 **LULUS** pada CI Ubuntu dan Windows. Perlindungan shutdown sekarang diuji dari preflight sampai source-delete boundary, termasuk integrasi host, worker, queue, dan journal untuk kondisi timeout sebelum copy maupun setelah copy.
+
+### Langkah berikutnya — Checkpoint 33
+
+1. Tambahkan child-process hard-termination tests yang menjalankan host + worker + mock workflow, lalu matikan proses saat worker tertahan pada tahapan kritis.
+2. Pada proses baru, verifikasi startup recovery memulihkan unresolved resources ke quarantine/SAFE_MODE sesuai bukti journal, tanpa auto-retry copy/delete.
+3. Prioritaskan crash setelah copy mutation barrier, setelah copy mock effect tetapi sebelum verification, setelah destination verification, dan di sekitar source-delete barrier/effect.
+4. Uji juga crash sebelum mutation barrier untuk memastikan tidak ada klaim mutasi palsu.
+5. Pertahankan seluruh pengujian lokal/mock-only; jangan menghubungkan GitHub API, credential, atau remote mutation.
+
+Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
