@@ -185,6 +185,37 @@ class ApplicationHostTests(unittest.TestCase):
         self.assertIn(resource, snapshot["quarantined_resources"])
         self.assertEqual(events[-1], "guard_release")
 
+    def test_checkpoint_failure_retains_guard_and_retry_completes_shutdown(self):
+        events = []
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-checkpoint-failure"),
+        ).start()
+        guard = host.guard
+        original_checkpoint = host.journal.checkpoint
+        attempts = []
+
+        def fail_once():
+            attempts.append("failed")
+            if len(attempts) == 1:
+                raise RuntimeError("injected WAL checkpoint failure")
+            return original_checkpoint()
+
+        host.journal.checkpoint = fail_once
+        with self.assertRaisesRegex(RuntimeError, "belum aman"):
+            host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPING)
+        self.assertIs(host.guard, guard)
+        self.assertTrue(guard.is_held)
+        self.assertTrue(host.coordinator.snapshot()["safe_mode"])
+        self.assertEqual(events, ["guard_acquire"])
+
+        host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertIsNone(host.guard)
+        self.assertFalse(guard.is_held)
+        self.assertEqual(attempts, ["failed", "failed"])
+
     def test_shutdown_before_start_is_safe_and_idempotent(self):
         host = ApplicationHost(self.path)
         host.shutdown()
