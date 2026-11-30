@@ -842,3 +842,62 @@ Compare branch terhadap main:
 3. Jangan implementasikan SQLite atau transport nyata sebelum desain disetujui.
 
 Batas tetap: V8 tidak boleh diubah, transport GitHub nyata tetap nonaktif, dan tidak ada merge ke main tanpa persetujuan eksplisit.
+
+
+## Checkpoint 23 — review desain journal dan test plan pemulihan (30 November 2026)
+
+### Dokumen baru
+- `TEST_PLAN_PERSISTENT_RECOVERY_JOURNAL_V9.md`: spesifikasi pengujian sebelum implementasi SQLite.
+- `DESAIN_PERSISTENT_RECOVERY_JOURNAL_V9.md`: diperketat berdasarkan hasil review.
+
+### Temuan review dan penajaman desain
+
+1. **Idempotency key eksplisit.** UNIQUE(operation_id, sequence_no) saja belum cukup. Jika commit sukses tetapi caller timeout dan tidak tahu sequence yang sudah dipakai, retry harus memakai `idempotency_key` stabil dan menerima hasil event lama tanpa membuat duplikat.
+2. **Mutation stage per efek remote.** Move memiliki minimal dua efek terpisah (copy destination dan delete source). Masing-masing harus mempunyai stage/attempt ID dan hasil sendiri. Flag MUTATION_STARTED global tidak cukup untuk merekonstruksi tahapan.
+3. **SAFE_MODE global saat DB tidak dapat dipercaya.** Jika database corrupt/tidak terbaca dan daftar resource tidak dapat dipercaya, jangan hanya memblokir resource yang berhasil diparse. Semua mutasi aplikasi harus diblokir.
+4. **Crash test sungguhan.** Test plan mewajibkan child process dihentikan paksa pada titik mutation barrier; exception dalam proses yang sama saja tidak cukup membuktikan recovery setelah process death.
+5. **Restore backup lama.** Restore tidak otomatis aman karena backup dapat tidak mencakup operasi setelah waktu backup. Recovery mode harus memblokir mutasi sampai operasi pasca-backup diperiksa.
+6. **Disk full setelah remote response.** Jika hasil remote belum berhasil ditulis durable, lock tidak boleh dilepas dan recovery harus menganggap hasil tahap tidak pasti.
+
+### Cakupan test plan
+
+Test plan memuat 10 kelompok:
+- schema dan migrasi;
+- transaksi, atomicity, dan idempotency;
+- mutation barrier;
+- workflow copy/move multi-stage;
+- disk/permission/SQLite busy;
+- crash, WAL, dan korupsi;
+- startup recovery dan rekonsiliasi;
+- backup/restore/retensi;
+- single-instance dan konkurensi;
+- privasi dan diagnostik.
+
+Terdapat kriteria penerimaan eksplisit untuk mempertimbangkan implementasi di masa depan, termasuk tes process-kill, Windows, CI Linux, tidak ada mutasi saat barrier commit gagal, dan tidak ada auto-retry setelah crash.
+
+### Usulan keputusan (belum disetujui)
+
+| Topik | Rekomendasi |
+|---|---|
+| Lokasi Windows | `%LOCALAPPDATA%\\GitHubTransferTool\\V9\\recovery.sqlite3` |
+| Instance | Satu instance per user/session |
+| Retensi terminal | Usulan 90 hari lalu arsip; unresolved/quarantine tidak dihapus otomatis |
+| Backup | SQLite backup API sebelum migrasi dan backup berkala |
+| SAFE_MODE | Blokir seluruh mutasi jika integritas DB tidak dapat dipercaya |
+| UX recovery | Daftar unresolved dan keputusan per resource; tanpa retry mutasi langsung |
+
+Semua baris di atas adalah rekomendasi desain, bukan konfigurasi yang sudah diterapkan atau keputusan pengguna.
+
+### Status keselamatan
+
+- Tidak ada file Python engine/test runtime yang diubah pada checkpoint ini.
+- Tidak ada SQLite/database/persistence yang dibuat.
+- Tidak ada GitHub API/transport nyata/credential.
+- V8 tidak diubah; tidak ada merge ke main.
+
+### Langkah berikutnya
+
+1. Minta persetujuan/penyesuaian atas keputusan lokasi DB, single-instance, retensi, backup, dan UX.
+2. Jika desain disetujui, implementasi berikutnya harus dimulai dari SQLite journal repository + schema/migration tests saja, tetap tanpa transport nyata.
+3. Setelah repository dan fault-injection suite lulus, baru integrasikan journal dengan coordinator mock.
+4. Jangan mengaktifkan transport GitHub nyata sebelum review keamanan dan persetujuan eksplisit.
