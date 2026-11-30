@@ -270,7 +270,7 @@ Sudah ditambahkan:
 - `tests/test_safety_extensions.py`: 11 tes tambahan.
 - `contracts.py` menerapkan validasi branch/path saat membentuk kontrak.
 
-Hasil uji lokal pada salinan kerja: 24/24 unit test lulus. Ini bukan integrasi GitHub dan bukan bukti seluruh 15 safety gate telah lulus.
+Hasil uji lokal pada salinan kerja: 25/25 unit test lulus, termasuk tes karakter kontrol pada validasi branch/path. Ini bukan integrasi GitHub dan bukan bukti seluruh 15 safety gate telah lulus.
 
 ### Tugas berikutnya
 1. Review state machine: tentukan transisi CANCELLING yang benar untuk worker aktif dan penutupan aplikasi.
