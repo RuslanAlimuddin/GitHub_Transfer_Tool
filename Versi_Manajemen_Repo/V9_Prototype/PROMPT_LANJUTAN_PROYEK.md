@@ -523,3 +523,30 @@ Tugas berikutnya:
 3. Audit exception/cleanup dan pastikan tidak ada lease bocor.
 4. Rancang persistent recovery journal sebagai desain saja.
 5. Jangan ubah V8, jangan aktifkan GitHub API nyata, jangan merge ke main.
+
+
+## Titik lanjut terbaru — Checkpoint 21 (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+Baca:
+- `DESAIN_CONCURRENCY_COORDINATOR_V9.md`
+- `engine_v9/concurrency.py`
+- `engine_v9/coordinated_workflow.py`
+- `tests/test_concurrency_stress.py`
+- bagian Checkpoint 21 di `STATUS_AUDIT_TERKINI.md`
+
+Checkpoint 21 menambahkan 4 tes threaded:
+1. resource independen berjalan bersamaan;
+2. contender transfer A→B dan B→A tidak deadlock/partial lock;
+3. tiga waiter memperoleh resource dalam urutan FIFO;
+4. shutdown saat ada lease aktif dan waiter: waiter dibatalkan, lease aktif tetap dijaga, deadline mengarantina resource, rekonsiliasi membuka resource.
+
+**Penting:** jangan mengklaim tes lulus sebelum memeriksa GitHub Actions run terbaru dan log-nya. Target jumlah suite adalah 116 tes (112 sebelumnya + 4 baru), tetapi angka aktual harus dibuktikan dari log.
+
+Setelah CI hijau:
+- audit diff branch terhadap main untuk memastikan hanya V9 yang berubah;
+- lanjutkan desain persistent recovery journal sebagai dokumen saja: schema/version, atomic write, fsync, replay, corrupt/torn record, idempotency, recovery decision, dan perlindungan data;
+- jangan implementasikan persistent journal atau transport GitHub nyata pada tahap ini.
+
+Batas keras: jangan mengubah V8, jangan mengaktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan eksplisit.
