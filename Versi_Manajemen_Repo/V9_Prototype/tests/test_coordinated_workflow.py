@@ -151,11 +151,11 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
         original_execute = adapter.execute
         def pause_at_boundary(*args, **kwargs):
             callback = kwargs["on_mutation_started"]
-            def delayed_callback():
+            def delayed_callback(stage):
                 boundary_reached.set()
                 if not continue_mutation.wait(2):
                     raise TimeoutError("test boundary release timed out")
-                callback()
+                callback(stage)
             kwargs["on_mutation_started"] = delayed_callback
             return original_execute(*args, **kwargs)
         adapter.execute = pause_at_boundary
@@ -266,7 +266,7 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
         # Force an unexpected adapter exception after the coordinator callback.
         original = adapter.execute
         def explode(*args, **kwargs):
-            kwargs["on_mutation_started"]()
+            kwargs["on_mutation_started"]("copy")
             raise RuntimeError("injected post-boundary exception")
         adapter.execute = explode
         with self.assertRaisesRegex(RuntimeError, "post-boundary"):
