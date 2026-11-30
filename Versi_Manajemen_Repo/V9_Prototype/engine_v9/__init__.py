@@ -16,6 +16,8 @@ from .identity import CanonicalRepositoryIdentityResolver, RepositoryIdentityCon
 from .recovery_journal import (
     JournalConflict, JournalError, JournalIntegrityError, SQLiteRecoveryJournal,
 )
+from .instance_guard import InstanceAlreadyRunning, SingleInstanceGuard
+from .storage_maintenance import backup_database, restore_database
 from .concurrency import (
     BranchResource, ConcurrencyCoordinator, CoordinatorBusy, CoordinatorClosing, CoordinatorSafeMode,
     CoordinatorError, CoordinatorTimeout, LeaseOwnershipError, LeaseState,
@@ -36,4 +38,5 @@ __all__ = [
     "BranchResource", "ConcurrencyCoordinator", "CoordinatorBusy", "CoordinatorClosing",
     "CoordinatorError", "CoordinatorSafeMode", "CoordinatorTimeout", "LeaseOwnershipError", "LeaseState",
     "QuarantineRecord", "ReconciliationError", "ResourceLease",
+    "InstanceAlreadyRunning", "SingleInstanceGuard", "backup_database", "restore_database",
 ]
