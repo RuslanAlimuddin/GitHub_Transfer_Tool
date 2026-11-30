@@ -10,7 +10,6 @@ from typing import Any
 from uuid import UUID
 
 from .application_host import ApplicationHost, HostState
-from .recovery_journal import JournalError
 
 
 _ALLOWED_OPERATION_STATES = {
