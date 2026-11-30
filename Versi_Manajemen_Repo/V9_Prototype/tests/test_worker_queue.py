@@ -154,5 +154,33 @@ class HostWorkerQueueTests(unittest.TestCase):
         host.shutdown()
 
 
+    def test_shutdown_cancels_worker_claimed_item_that_has_not_started(self):
+        queue = HostWorkerQueue()
+        host = self.make_host(queue, "worker-queue-claimed-race").start()
+        calls = []
+        operation_id = uuid4()
+        lifecycle = JobLifecycle(operation_id)
+
+        def task(*, job):
+            calls.append("must-not-run")
+            job.start()
+            job.finish(JobState.SUCCEEDED)
+
+        queue.submit(host, task, operation_id=operation_id, job=lifecycle)
+        claimed = queue.take_next()
+        self.assertEqual(queue.claimed_count, 1)
+        self.assertEqual(queue.active_count, 0)
+
+        host.shutdown()
+
+        self.assertEqual(lifecycle.state, JobState.CANCELLED)
+        self.assertEqual(queue.claimed_count, 0)
+        self.assertEqual(queue.active_count, 0)
+        with self.assertRaises(WorkerQueueClosed):
+            claimed.run()
+        self.assertEqual(calls, [])
+
+
+
 if __name__ == "__main__":
     unittest.main()
