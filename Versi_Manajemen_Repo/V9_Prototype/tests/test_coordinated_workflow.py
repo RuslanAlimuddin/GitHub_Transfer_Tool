@@ -7,6 +7,7 @@ from engine_v9.concurrency import (
 from engine_v9.contracts import OperationStatus, RepositoryIdentity, SnapshotState
 from engine_v9.coordinated_workflow import CoordinatedMockTransferWorkflow
 from engine_v9.identity import CanonicalRepositoryIdentityResolver
+from engine_v9.jobs import JobLifecycle
 from engine_v9.transfer import SourceDeleteOutcome, TransferItem, TransferPlan
 from engine_v9.workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
 
@@ -103,6 +104,30 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
             self.orchestrator.execute(
                 MockTransferWorkflowAdapter(self.backend()), plan
             )
+
+    def test_job_mutation_boundary_precedes_coordinator_callback(self):
+        backend = self.backend()
+        adapter = MockTransferWorkflowAdapter(backend)
+        job = JobLifecycle(self.plan.operation_id)
+        observed = []
+
+        def coordinator_callback():
+            observed.append(job.mutation_started)
+            self.coordinator.mark_mutation_started(
+                self.coordinator.acquire(uuid4(), [BranchResource("callback", "main")])
+            )
+
+        result = adapter.execute(
+            self.plan,
+            backend.source_snapshot,
+            backend.destination_snapshot,
+            dict(backend.source_path_shas),
+            dict(backend.destination_path_shas),
+            job=job,
+            on_mutation_started=coordinator_callback,
+        )
+        self.assertEqual(result.status, OperationStatus.SUCCESS)
+        self.assertEqual(observed, [True])
 
     def test_exception_after_mutation_quarantines_all_resources(self):
         backend = self.backend()
