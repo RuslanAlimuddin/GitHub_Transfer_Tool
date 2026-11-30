@@ -144,3 +144,36 @@ Audit statis awal V8 telah dilakukan:
 
 ### Tugas paling dekat
 Lakukan audit rinci fondasi V8: pengaturan, token, klien GitHub, penanganan error, background job, progres, pembatalan, dan perlindungan repository. Setelah kontrak fungsi/data jelas, rancang adapter/modul V9 yang terpisah. Jangan mengubah V8.
+
+
+## Checkpoint 06 — audit teknis fondasi V8 tahap 1 (30 November 2026)
+
+Pengguna telah menerima hasil UI multi-skin dan meminta audit teknis fondasi V8 secara baca-saja. Commit terbaru yang diperiksa sebelum audit: `c50aefc0bf712b0d07e3084d0f3ea4d1effb330d`.
+
+### File yang diperiksa
+- `Versi_Manajemen_Repo/V9_Prototype/STATUS_AUDIT_TERKINI.md`
+- `Versi_Manajemen_Repo/V9_Prototype/PROMPT_LANJUTAN_PROYEK.md`
+- `Versi_Manajemen_Repo/V9_Prototype/MATRIKS_KESETARAAN_FITUR_V8_V9.md`
+- `Versi_Manajemen_Repo/GitHub_Transfer_Tool_V8_Manajemen_Repo.py`
+- `Versi_Manajemen_Repo/PETUNJUK_PENGGUNAAN.md`
+
+### Hasil audit statis tahap 1
+1. Pengaturan JSON V8 dipisahkan dari source, tetapi kegagalan baca/tulis ditelan, schema tidak divalidasi ketat, dan penulisan belum atomik.
+2. Token disamarkan pada Entry dan tidak disimpan ke JSON; tetap berada di memori proses.
+3. Klien GH memakai urllib, Bearer, API version 2022-11-28, timeout 60 detik, pagination 100 item.
+4. Temuan risiko utama: retry default GH.req juga berlaku pada POST mutasi. V9 harus menghindari retry POST secara buta dan merekonsiliasi hasil yang tidak pasti.
+5. Worker menggunakan thread daemon + queue.Queue + polling Tkinter 80 ms. UI callback diarahkan melalui queue, tetapi penutupan aplikasi belum mengoordinasikan worker yang masih aktif.
+6. Pembatalan kooperatif melalui threading.Event; beberapa operasi sengaja non-cancellable. Hasil parsial/tidak pasti harus menjadi status tersendiri di V9.
+7. Perlindungan repository disimpan berdasarkan nama saja, bukan owner/name atau repository ID; berisiko bentrok untuk nama sama dari pemilik berbeda.
+8. ZIP menggunakan file .part lalu os.replace; pola ini layak dipertahankan dan diperkuat.
+
+Rincian dan kontrak V9 dicatat di bagian 12 STATUS_AUDIT_TERKINI.md dan bagian 8 MATRIKS_KESETARAAN_FITUR_V8_V9.md.
+
+### Batas audit
+- Analisis statis dari source dan panduan; V8 tidak dijalankan.
+- Tidak ada uji runtime atau API nyata.
+- Tidak ada file V8 yang diubah.
+- Tidak ada kode aplikasi V9 yang diubah pada tahap ini.
+
+### Langkah paling dekat
+Audit alur mutasi dan kontrak data secara rinci: validasi nama/path, batas ukuran, tree truncated, pembuatan commit, race pada ref, transfer lintas repository, kondisi parsial, rename/move/delete/undo. Setelah itu rancang adapter/engine V9 yang benar-benar terpisah dari V8.
