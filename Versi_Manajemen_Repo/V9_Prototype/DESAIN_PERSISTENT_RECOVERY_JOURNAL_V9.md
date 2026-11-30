@@ -333,3 +333,32 @@ Integration harness menjalankan coordinated mock workflow melalui host:
 Kegagalan bootstrap/migrasi diuji tetap fail-closed: UI/worker tidak aktif, guard dilepas, dan coordinator masuk SAFE_MODE. Mutex host juga diuji mencegah instance kedua memperoleh guard untuk restore selama host pertama aktif.
 
 Batas: admission gate belum menjadi worker pool, scheduler, atau GUI. Seluruh workflow tetap mock-only; tidak ada transport GitHub nyata. Tes CI native Windows mutex masih dibutuhkan.
+
+
+ 
+## 20. Worker queue dan shutdown ordering — Checkpoint 30
+
+`HostWorkerQueue` adalah bounded in-memory queue, bukan thread pool:
+- UI menyerahkan task dengan `queue.submit(host, task, ..., operation_id=...)`.
+- Queue hanya menerima submission melalui `ApplicationHost.submit_job()`, sehingga admission diserialisasi dengan transisi host ke STOPPING.
+- Worker consumer mengambil `QueuedJob` melalui `take_next()`, lalu menjalankan `run()`. Task menerima `JobLifecycle` melalui keyword `job`.
+- Task wajib menyelesaikan lifecycle. Exception sebelum mutation_started menjadi FAILED; setelah mutation_started menjadi UNCERTAIN.
+- Item hanya boleh dijalankan satu kali.
+
+Urutan shutdown:
+1. Host menutup admission gate dan menetapkan STOPPING.
+2. Queue ditutup. Pending dan claimed-but-not-started items dibatalkan. Callback begin-run memeriksa queue state secara atomik agar item claimed tidak dapat mulai setelah shutdown menang race.
+3. Queue mengirim cooperative cancellation kepada item yang sedang berjalan. Jika mutation_started sudah true, JobLifecycle menjadi CANCELLING dan tidak boleh menjadi CANCELLED.
+4. Coordinator masuk closing, lalu worker_stop callback harus menghentikan/menggabungkan worker thread aktif.
+5. Resource yang masih memiliki lease unresolved dikarantina; WAL checkpoint dilakukan sebelum instance guard dilepas.
+
+Item yang telah diambil tetapi belum mulai tetap dapat dibatalkan. Item yang sudah menjalankan task dianggap active; worker_stop harus join task. ApplicationHost belum mengimplementasikan deadline/grace period atau mekanisme paksa untuk thread yang macet. Itu harus dirancang eksplisit pada Checkpoint 31, tanpa menganggap thread dapat dihentikan paksa dengan aman.
+
+### Keandalan SQLite yang ditemukan pada CI Windows
+
+- `get_operation` dan `list_recovery_operations` sebelumnya memakai `with self._connect()`; context manager koneksi SQLite tidak menutup koneksi. Keduanya dipindahkan ke reader context yang menutup koneksi.
+- `_connect` menutup handle parsial jika PRAGMA gagal.
+- Header file SQLite diperiksa sebelum membuka file existing; file non-SQLite ditolak tanpa mengaktifkan WAL.
+- Host melakukan WAL checkpoint setelah worker berhenti.
+
+CI matrix Ubuntu + Windows lulus pada run `46406018737`: 178 tests di kedua platform; Ubuntu 1 skip untuk native mutex, Windows seluruh 178 lulus termasuk native named mutex.
