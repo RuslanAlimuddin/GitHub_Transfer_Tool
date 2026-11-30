@@ -926,3 +926,68 @@ Kalimat pemanggil percakapan berikutnya:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 34. Audit propagasi kegagalan durable journal dan SAFE_MODE pada Checkpoint 35.”**
 
 Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+
+## Titik lanjut terbaru — Checkpoint 35 (1 Desember 2026)
+
+Branch aktif: `v9-engine-foundation`. Instruksi branch terbaru mengesampingkan catatan lama yang menyebut branch `main`. Jangan mengubah `main`, jangan merge, dan jangan menyentuh implementasi V8 tanpa persetujuan eksplisit.
+
+Checkpoint 35 CI final:
+- Run: [46521935728](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46521935728)
+- Commit diuji: `cfb9fb51712009e562f5b2f36480a31898ae40e1`
+- Ubuntu: **212 tests, 211 passed, 1 skipped** (native Windows mutex).
+- Windows: **212 tests, 212 passed**.
+- Compileall SUCCESS pada kedua platform.
+
+### Hasil Checkpoint 35
+
+- Kegagalan append event durable atau kegagalan validasi/pembuatan operasi journal mengaktifkan SAFE_MODE global.
+- Host readiness kini mengikuti SAFE_MODE dan status closing coordinator.
+- `submit_job` menolak job ketika coordinator masuk SAFE_MODE, termasuk jika job memakai resource lain yang sebelumnya tidak bermasalah.
+- Kegagalan terminal event setelah backend mock menyelesaikan mutasi mengakibatkan operasi dikarantina dan SAFE_MODE aktif.
+- Kegagalan WAL checkpoint saat shutdown mempertahankan status STOPPING dan instance guard.
+- Kegagalan callback stop UI/worker tidak menghapus flag komponen aktif; cleanup dapat dicoba kembali.
+- Startup cleanup juga mempertahankan guard jika komponen yang sempat aktif belum berhasil dihentikan.
+- Snapshot coordinator sudah memberi diagnostik internal ringkas: operation ID, resource quarantine, tahap terakhir, status SAFE_MODE, dan instruksi rekonsiliasi. Tidak ada raw exception text, credential, token, atau payload file dalam pesan diagnostik coordinator.
+- Semua tetap local/mock-only. Tidak ada GitHub API, credential, atau remote mutation.
+
+### File yang berubah
+
+- `engine_v9/coordinated_workflow.py`
+- `engine_v9/application_host.py`
+- `tests/test_journal_fault_injection.py`
+- `tests/test_application_host.py`
+- `STATUS_AUDIT_TERKINI.md`
+- `TEST_PLAN_PERSISTENT_RECOVERY_JOURNAL_V9.md`
+
+### Batas yang diketahui
+
+- Checkpoint failure diinjeksi pada method checkpoint, bukan melalui kerusakan perangkat penyimpanan fisik.
+- Recovery diagnostics masih berupa snapshot internal coordinator; belum ada API `RecoveryDiagnostics` khusus dan belum ditampilkan pada GUI.
+- GUI desktop belum terhubung ke ApplicationHost.
+- V8 tidak diubah dan tidak ada merge ke `main`.
+
+### Tugas berikutnya — Checkpoint 36
+
+Bangun kontrak diagnostik recovery yang read-only:
+1. Rancang API `RecoveryDiagnostics` untuk menyatukan status host, SAFE_MODE, unresolved operations, resource quarantine, dan last stage.
+2. Gunakan allowlist field. Jangan bocorkan token, credential, isi file, raw exception text, atau data sensitif.
+3. Uji state LEASED, MUTATION_STARTED, QUARANTINED, journal corrupt/unreadable, serta konflik klaim resource.
+4. Siapkan kontrak data yang kelak dapat dipakai UI Recovery Center tanpa mengubah aturan journal/coordinator.
+5. Tetap mock-only; jangan hubungkan UI desktop atau transport/API GitHub dalam checkpoint ini.
+
+File awal untuk dibaca:
+- `engine_v9/application_host.py`
+- `engine_v9/concurrency.py`
+- `engine_v9/recovery_bootstrap.py`
+- `engine_v9/recovery_journal.py`
+- `tests/test_application_host.py`
+- `tests/test_recovery_bootstrap.py`
+- `tests/test_journal_fault_injection.py`
+
+Kalimat pemanggil percakapan berikutnya:
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 35. Rancang API RecoveryDiagnostics yang read-only dan aman pada Checkpoint 36.”**
+
+Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
