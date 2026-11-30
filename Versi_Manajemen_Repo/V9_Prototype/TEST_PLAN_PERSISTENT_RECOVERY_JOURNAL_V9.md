@@ -277,7 +277,7 @@ Catatan: ApplicationHost masih engine-level; belum ada desktop GUI/entrypoint. L
  
 ## Hasil tambahan Checkpoint 29 — Host integration
 
-Verifikasi pada CI run `46400818860`:
+Verifikasi final pada CI run `46401094076`:
 - `ApplicationHost.submit_job` menolak job saat worker_start masih berjalan (host belum READY).
 - Job diterima ketika host READY.
 - Worker stop callback tidak dapat menerima job baru setelah shutdown memulai STOPPING.
@@ -288,9 +288,12 @@ Verifikasi pada CI run `46400818860`:
 - Mutex host mencegah proses kedua memperoleh guard restore selama host aktif.
 
 Hasil:
-- **170 tests, 169 passed, 1 skipped**.
+- **171 tests, 170 passed, 1 skipped**.
 - Compileall SUCCESS.
 - Satu skip adalah native Windows mutex pada runner Ubuntu.
+
+- Tes threaded menahan submitter handoff sambil shutdown dimulai; shutdown harus menunggu handoff selesai, lalu masuk STOPPING dan menolak submission selanjutnya.
+- Commit final diuji: `c94900e540b1f93667a5fdf90f8b0614fda46e32`.
 
 Batas interpretasi:
 - Test restore memeriksa eksklusivitas guard; restore tidak dicoba ketika host aktif.
