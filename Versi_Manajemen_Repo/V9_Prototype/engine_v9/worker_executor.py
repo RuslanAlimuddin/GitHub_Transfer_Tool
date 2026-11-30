@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from threading import Event, Lock, Thread
+from math import isfinite
 from time import monotonic
 from typing import Callable
 
@@ -35,8 +36,8 @@ class ShutdownDeadline:
     def after(cls, timeout_seconds: float) -> "ShutdownDeadline":
         if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)):
             raise ValueError("timeout_seconds harus angka positif.")
-        if timeout_seconds <= 0:
-            raise ValueError("timeout_seconds harus lebih besar dari nol.")
+        if not isfinite(float(timeout_seconds)) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds harus finite dan lebih besar dari nol.")
         return cls(monotonic() + float(timeout_seconds))
 
     def remaining(self) -> float:
