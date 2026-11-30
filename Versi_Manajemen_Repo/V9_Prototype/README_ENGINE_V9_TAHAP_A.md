@@ -13,7 +13,7 @@ python -m unittest discover -s tests -v
 - `engine_v9/contracts.py`: identitas repo, snapshot, path precondition, mutation plan, error/result, dan validasi snapshot.
 - `engine_v9/validation.py`: validasi nama branch menurut aturan ref Git serta path repository portable untuk Windows/POSIX.
 - `engine_v9/policies.py`: retry terbatas untuk GET/HEAD, rekonsiliasi untuk mutasi, dan perlindungan repository.
-- `engine_v9/jobs.py`: lifecycle pekerjaan, progres monoton, pembatalan sebelum mutasi, dan status uncertain jika pembatalan diminta setelah mutasi dimulai.
+- `engine_v9/jobs.py`: lifecycle pekerjaan, progres monoton, pembatalan sebelum mutasi, dan fase CANCELLING saat mutasi sudah berjalan. Worker wajib menunggu hasil/rekonsiliasi sebelum menutup job sebagai SUCCESS, PARTIAL, atau UNCERTAIN.
 - `engine_v9/transport.py`: Protocol transport dan scripted mock; tidak ada implementasi HTTP.
 - `tests/test_contracts.py` dan `tests/test_safety_extensions.py`: unit tests kontrak, policy, validasi, job, dan mock transport.
 
