@@ -1159,3 +1159,48 @@ Kalimat pemanggil percakapan berikutnya:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 38. Implementasikan konsistensi snapshot read-only journal dan RecoveryDiagnostics pada Checkpoint 39.”**
 
 Batas keras tetap: jangan ubah implementasi V8, jangan aktifkan GitHub transport/API atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+## Titik lanjut terbaru — Checkpoint 39 (1 Desember 2026)
+
+Branch aktif: `v9-engine-foundation`. Jangan ubah `main`, jangan merge, dan jangan sentuh implementasi V8 tanpa persetujuan eksplisit.
+
+### Checkpoint 39 selesai — konsistensi snapshot read-only
+
+Perubahan:
+- `engine_v9/recovery_journal.py`: API baru `list_unresolved_operations_snapshot()`, memakai explicit SQLite read transaction dan satu joined SELECT untuk operasi unresolved + resources.
+- `engine_v9/recovery_diagnostics.py`: menggunakan API baru; tidak lagi menjalankan `journal.validate()` setiap refresh; tidak lagi melakukan list + get_operation N+1.
+- `tests/test_recovery_snapshot.py`: read-only authorizer, concurrency reader/writer, summary/resources, terminal exclusion.
+- `tests/test_recovery_diagnostics.py`: membuktikan refresh tidak menjalankan full integrity validation atau legacy N+1 reads.
+
+CI run [46525082435](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46525082435), commit kode `e27e1eedfd48cfcdf11c76e16ce0d33580a31beb`:
+- Ubuntu: 226 tests, 225 passed, 1 skipped.
+- Windows: 226 tests, 226 passed.
+- Compileall sukses pada Ubuntu dan Windows.
+- Kedua job SUCCESS. Satu skip Ubuntu adalah native Windows mutex test; test itu lulus di Windows.
+
+Batas interpretasi: operasi dan resource dalam journal kini dibaca dari satu SQLite transaction snapshot. Ini tidak membuat coordinator in-memory dan SQLite menjadi satu transaksi atomik lintas komponen.
+
+### File dokumentasi
+- `STATUS_AUDIT_TERKINI.md` diperbarui.
+- `TEST_PLAN_PERSISTENT_RECOVERY_JOURNAL_V9.md` diperbarui.
+- `PROMPT_LANJUTAN_PROYEK.md` diperbarui.
+
+### Tugas berikutnya — Checkpoint 40
+**Bangun RecoveryDiagnosticsService tanpa Tkinter dan tanpa integrasi UI.**
+
+1. Satu dedicated diagnostics worker thread.
+2. Satu refresh aktif; request tambahan di-coalesce.
+3. Hasil melalui bounded result queue dengan request/generation ID.
+4. UI-facing port hanya menyediakan request refresh, non-blocking result retrieval, dan stop.
+5. UI tidak boleh menerima ApplicationHost/coordinator/journal/WorkerExecutor/HostWorkerQueue.
+6. Error harus generik dan redacted.
+7. Shutdown harus memakai deadline; diagnostics reader wajib selesai sebelum host journal checkpoint.
+8. Test coalescing, stale result, read-only, exception redaction, concurrency, shutdown timeout.
+9. Belum integrasikan GUI sampai service lulus.
+
+Jangan gunakan HostWorkerQueue/WorkerExecutor untuk diagnostics reader. Jangan menambahkan Tkinter dependency ke engine/service. Jangan mengubah V8, jangan aktifkan GitHub transport/API atau credentials, dan jangan merge ke `main`.
+
+Kalimat pemanggil percakapan berikutnya:
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 39. Bangun RecoveryDiagnosticsService single-worker, coalescing, bounded result queue, dan shutdown deadline pada Checkpoint 40.”**
