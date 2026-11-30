@@ -198,8 +198,13 @@ class HostWorkerQueue:
                 return ()
             self._state = WorkerQueueState.CLOSED
             pending = tuple(self._items) + tuple(self._claimed)
+            running = tuple(self._running)
             self._items.clear()
             self._claimed.clear()
+        # Signal cooperative cancellation to active tasks as well. A task that
+        # crossed mutation_started remains CANCELLING and must reconcile its result.
+        for item in running:
+            item.job.request_cancel()
         cancelled = []
         for item in pending:
             if item.cancel_before_run():
