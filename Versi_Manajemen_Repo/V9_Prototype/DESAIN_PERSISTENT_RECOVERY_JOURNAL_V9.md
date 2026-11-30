@@ -321,7 +321,7 @@ Host tidak memulai retry operasi dan tidak melakukan operasi GitHub. UI/worker m
 `ApplicationHost.submit_job()` adalah satu gerbang penerimaan pekerjaan yang disediakan host:
 - Admission hanya terbuka ketika state host READY dan UI serta worker sudah aktif.
 - STARTING, STOPPING, STOPPED, FAILED, dan keadaan komponen belum lengkap selalu menolak job melalui `HostJobRejected`.
-- Lifecycle lock menyerialisasi pemeriksaan + handoff submitter dengan transisi host ke STOPPING. Karena handoff berlangsung di dalam lock, submitter wajib berupa callback enqueue/handoff yang cepat kembali; callback tidak boleh menjalankan seluruh transfer secara sinkron atau menunggu worker selesai.
+- Lifecycle lock menyerialisasi pemeriksaan + handoff submitter dengan transisi host ke STOPPING. Tes threaded membuktikan shutdown menunggu handoff yang sedang berjalan selesai, lalu menutup gate. Karena handoff berlangsung di dalam lock, submitter wajib berupa callback enqueue/handoff yang cepat kembali; callback tidak boleh menjalankan seluruh transfer secara sinkron atau menunggu worker selesai.
 - Shutdown menutup admission gate sebelum coordinator masuk closing dan sebelum worker dihentikan.
 
 Integration harness menjalankan coordinated mock workflow melalui host:
