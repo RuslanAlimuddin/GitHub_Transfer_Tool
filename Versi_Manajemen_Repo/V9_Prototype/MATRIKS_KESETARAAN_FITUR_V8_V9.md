@@ -300,3 +300,18 @@ Suite diharapkan berisi 56 test methods. Belum boleh dicatat lulus sampai hasil 
 
 ### Hasil regresi Checkpoint 13
 GitHub Actions run `46357361704` menyelesaikan compileall dan seluruh **56/56 unittest** dengan status SUCCESS pada Ubuntu/Python 3.11. Dua kegagalan integrasi awal telah diperbaiki sebelum run sukses. Belum ada pengujian filesystem Windows/macOS nyata.
+
+
+## 11. Checkpoint 14 — JobLifecycle/cancellation
+
+| Perilaku | Hasil kontrak mock |
+|---|---|
+| Cancel sebelum copy | CANCELLED; tidak ada backend mutation |
+| Cancel sesudah copy | Tujuan tetap diverifikasi; move berhenti sebelum refresh/delete jika diminta |
+| Cancel sesudah verify | Move berhenti sebelum refresh/delete |
+| Cancel sesudah refresh | Sumber telah dibaca ulang; delete tidak dipanggil |
+| Cancel sesudah delete dimulai | Hasil mengikuti SUCCESS/PARTIAL/UNCERTAIN yang diketahui |
+| Copy-only, cancel terlambat | SUCCESS jika tujuan telah terverifikasi |
+| Job ID mismatch | Ditolak sebelum workflow |
+
+CI run `46357501688`: compileall sukses dan 63/63 tes lulus. Batas: belum menguji race condition thread atau pembatalan di tengah HTTP request; tidak ada HTTP/live API di prototipe.
