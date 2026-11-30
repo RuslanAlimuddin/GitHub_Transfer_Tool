@@ -1,0 +1,218 @@
+"""Asynchronous desktop bootstrap with main-thread-only Tk integration.
+
+The bootstrap does not create a Tk root or run mainloop. The caller creates
+one root/shell, installs this lifecycle on that root, then runs one mainloop.
+"""
+from __future__ import annotations
+
+from enum import Enum
+from queue import Empty, Queue
+from threading import Thread, get_ident
+from typing import Callable
+
+from .recovery_center_application import (
+    RecoveryCenterApplication,
+    RecoveryCenterApplicationState,
+)
+
+
+class DesktopBootstrapState(str, Enum):
+    NEW = "new"
+    START_SCHEDULED = "start_scheduled"
+    STARTING = "starting"
+    RUNNING = "running"
+    STARTUP_BLOCKED = "startup_blocked"
+    CLOSING = "closing"
+    CLOSE_BLOCKED = "close_blocked"
+    CLOSED = "closed"
+
+
+class _WorkerResult:
+    def __init__(self, operation: str, success: bool, error_code: str = "NONE"):
+        self.operation = operation
+        self.success = success
+        self.error_code = error_code
+
+
+class AsyncDesktopBootstrap:
+    """Run blocking composition startup/partial cleanup off the Tk thread.
+
+    Only scheduled callbacks on the root's creating thread may attach the
+    controller, call UI callbacks, cancel timers, or destroy the root.
+    """
+
+    def __init__(
+        self,
+        root,
+        application: RecoveryCenterApplication,
+        *,
+        on_ready: Callable[[], object] = lambda: None,
+        on_blocked: Callable[[str], object] = lambda message: None,
+        poll_interval_ms: int = 25,
+        thread_factory=Thread,
+    ):
+        for name in ("after", "after_cancel", "destroy", "install_close_handler"):
+            if not callable(getattr(root, name, None)):
+                raise TypeError(f"root harus menyediakan {name}().")
+        if not isinstance(application, RecoveryCenterApplication):
+            raise TypeError("application harus RecoveryCenterApplication.")
+        if poll_interval_ms < 1:
+            raise ValueError("poll_interval_ms harus positif.")
+        self._root = root
+        self._application = application
+        self._on_ready = on_ready
+        self._on_blocked = on_blocked
+        self._poll_interval_ms = poll_interval_ms
+        self._thread_factory = thread_factory
+        self._main_thread_id = get_ident()
+        self._state = DesktopBootstrapState.NEW
+        self._start_after_id = None
+        self._poll_after_id = None
+        self._worker = None
+        self._worker_results = Queue(maxsize=1)
+        self._worker_operation: str | None = None
+        self._close_requested = False
+
+    @property
+    def state(self) -> DesktopBootstrapState:
+        if self._state is DesktopBootstrapState.RUNNING:
+            app_state = self._application.sync_controller_state()
+            if app_state is RecoveryCenterApplicationState.CLOSE_BLOCKED:
+                return DesktopBootstrapState.CLOSE_BLOCKED
+            if app_state is RecoveryCenterApplicationState.CLOSED:
+                return DesktopBootstrapState.CLOSED
+            if app_state is RecoveryCenterApplicationState.CLOSING:
+                return DesktopBootstrapState.CLOSING
+        return self._state
+
+    @property
+    def close_requested_during_startup(self) -> bool:
+        return self._close_requested
+
+    def _assert_main_thread(self) -> None:
+        if get_ident() != self._main_thread_id:
+            raise RuntimeError("Bootstrap UI hanya boleh diakses dari main thread.")
+
+    def start(self) -> None:
+        self._assert_main_thread()
+        if self._state is not DesktopBootstrapState.NEW:
+            raise RuntimeError("Desktop bootstrap hanya dapat dimulai sekali.")
+        # Install WM_DELETE_WINDOW before scheduling any potentially slow work.
+        self._root.install_close_handler(self.request_close)
+        self._state = DesktopBootstrapState.START_SCHEDULED
+        self._start_after_id = self._root.after(0, self._launch_startup)
+
+    def _launch_startup(self) -> None:
+        self._assert_main_thread()
+        self._start_after_id = None
+        if self._state is not DesktopBootstrapState.START_SCHEDULED:
+            return
+        self._state = DesktopBootstrapState.STARTING
+        self._start_worker("startup")
+
+    def _start_worker(self, operation: str) -> None:
+        if self._worker_operation is not None:
+            raise RuntimeError("Bootstrap worker masih menjalankan pekerjaan.")
+        self._worker_operation = operation
+        self._worker_results = Queue(maxsize=1)
+
+        def run():
+            try:
+                if operation == "startup":
+                    self._application.start(defer_ui=True)
+                elif operation == "partial_cleanup":
+                    self._application.retry_partial_startup_cleanup()
+                else:
+                    raise RuntimeError("Unknown bootstrap operation")
+            except BaseException as exc:
+                result = _WorkerResult(operation, False, type(exc).__name__)
+            else:
+                result = _WorkerResult(operation, True)
+            self._worker_results.put_nowait(result)
+
+        self._worker = self._thread_factory(
+            target=run,
+            name="V9DesktopBootstrap",
+            daemon=True,
+        )
+        self._worker.start()
+        self._schedule_result_poll()
+
+    def _schedule_result_poll(self) -> None:
+        if self._poll_after_id is None and self._state is not DesktopBootstrapState.CLOSED:
+            self._poll_after_id = self._root.after(self._poll_interval_ms, self._poll_worker_result)
+
+    def _poll_worker_result(self) -> None:
+        self._assert_main_thread()
+        self._poll_after_id = None
+        try:
+            result = self._worker_results.get_nowait()
+        except Empty:
+            self._schedule_result_poll()
+            return
+        operation = self._worker_operation
+        self._worker_operation = None
+        self._worker = None
+        if result.operation != operation:
+            self._state = DesktopBootstrapState.STARTUP_BLOCKED
+            self._on_blocked("Status startup tidak konsisten. Jendela dan resources dipertahankan.")
+            return
+
+        if operation == "startup":
+            if result.success:
+                try:
+                    self._application.attach_ui_controller()
+                except BaseException:
+                    self._state = DesktopBootstrapState.STARTUP_BLOCKED
+                    self._on_blocked("Startup UI belum aman diselesaikan. Jendela dan resources dipertahankan.")
+                    return
+                self._state = DesktopBootstrapState.RUNNING
+                if self._close_requested:
+                    self._application.begin_shutdown()
+                    self._state = DesktopBootstrapState.CLOSING
+                else:
+                    self._on_ready()
+            elif self._application.state is RecoveryCenterApplicationState.CLOSED:
+                self._state = DesktopBootstrapState.CLOSED
+                self._root.destroy()
+            else:
+                self._state = DesktopBootstrapState.STARTUP_BLOCKED
+                self._on_blocked("Startup gagal dan cleanup belum aman. Jendela, journal, dan guard dipertahankan.")
+        elif operation == "partial_cleanup":
+            if self._application.state is RecoveryCenterApplicationState.CLOSED:
+                self._state = DesktopBootstrapState.CLOSED
+                self._root.destroy()
+            else:
+                self._state = DesktopBootstrapState.STARTUP_BLOCKED
+                self._on_blocked("Cleanup startup belum aman. Jendela, journal, dan guard tetap dipertahankan.")
+
+    def request_close(self) -> None:
+        self._assert_main_thread()
+        state = self.state
+        if state is DesktopBootstrapState.CLOSED:
+            return
+        if state is DesktopBootstrapState.START_SCHEDULED:
+            token = self._start_after_id
+            self._start_after_id = None
+            if token is not None:
+                try:
+                    self._root.after_cancel(token)
+                except Exception:
+                    pass
+            self._state = DesktopBootstrapState.CLOSED
+            self._root.destroy()
+            return
+        if state is DesktopBootstrapState.STARTING:
+            # Do not interrupt host recovery. Defer close until startup reports.
+            self._close_requested = True
+            return
+        if state is DesktopBootstrapState.STARTUP_BLOCKED:
+            self._state = DesktopBootstrapState.CLOSING
+            self._start_worker("partial_cleanup")
+            return
+        if state in {DesktopBootstrapState.RUNNING, DesktopBootstrapState.CLOSE_BLOCKED}:
+            self._application.begin_shutdown()
+            self._state = DesktopBootstrapState.CLOSING
+            return
+        # Repeated close requests while CLOSING are intentionally ignored.
+
