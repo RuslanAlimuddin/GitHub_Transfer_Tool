@@ -34,6 +34,8 @@ class TransferToolPrototype:
         self.root.geometry("1420x880")
         self.root.minsize(1120, 720)
         self.theme = "dark"
+        self.skin = "modern_dark"
+        self.skin_return_page = "Dashboard"
         self.current_page = "Dashboard"
         self.file_mode = "dual"
         self.selected_repo = tk.StringVar(value="mandarin_app")
@@ -44,21 +46,37 @@ class TransferToolPrototype:
         self.show_page("Dashboard")
 
     def palette(self):
-        if self.theme == "dark":
-            return {
-                "bg": "#111827", "panel": "#182235", "panel2": "#202d42",
-                "surface": "#25334a", "text": "#edf2f7", "muted": "#a7b4c8",
-                "border": "#34445d", "accent": "#4f8cff", "accent_hover": "#3676ed",
-                "green": "#35b779", "red": "#e36b72", "yellow": "#e6b85c",
-                "input": "#111c2d", "selected": "#294a78"
+        palettes = {
+            "modern_dark": {
+                "bg": "#0d1628", "panel": "#142238", "panel2": "#1b2d48",
+                "surface": "#263b5a", "text": "#edf4ff", "muted": "#9aacc5",
+                "border": "#304766", "accent": "#3295f5", "accent_hover": "#1878d4",
+                "green": "#32c48d", "red": "#ed6878", "yellow": "#e8b85c",
+                "input": "#0b1424", "selected": "#214c78"
+            },
+            "winamp_classic": {
+                "bg": "#090b0d", "panel": "#171b1d", "panel2": "#292f31",
+                "surface": "#3b4445", "text": "#e6eceb", "muted": "#a6b2ae",
+                "border": "#697574", "accent": "#b4d93c", "accent_hover": "#d1f45b",
+                "green": "#8bd33f", "red": "#e35c51", "yellow": "#e5c34f",
+                "input": "#080b0c", "selected": "#34452a"
+            },
+            "cyber_neon": {
+                "bg": "#090817", "panel": "#15112b", "panel2": "#21183d",
+                "surface": "#302052", "text": "#f5efff", "muted": "#b6a6d8",
+                "border": "#6542a0", "accent": "#ed42df", "accent_hover": "#ff72ed",
+                "green": "#43f5c1", "red": "#ff557f", "yellow": "#f7ce58",
+                "input": "#0c0a1c", "selected": "#44245f"
             }
-        return {
-            "bg": "#eef2f7", "panel": "#ffffff", "panel2": "#f7f9fc",
-            "surface": "#e9eef5", "text": "#1d2939", "muted": "#66758a",
-            "border": "#d5deea", "accent": "#2563eb", "accent_hover": "#1d4ed8",
-            "green": "#16845b", "red": "#c43d4b", "yellow": "#a87516",
-            "input": "#ffffff", "selected": "#dbeafe"
         }
+        selected = dict(palettes.get(self.skin, palettes["modern_dark"]))
+        if self.theme == "light":
+            selected.update({
+                "bg": "#edf2f8", "panel": "#ffffff", "panel2": "#e2eaf4",
+                "surface": "#d8e2ef", "text": "#172338", "muted": "#52647b",
+                "border": "#b8c8dc", "input": "#ffffff", "selected": "#c9def5"
+            })
+        return selected
 
     def _build_style(self):
         p = self.palette()
@@ -83,45 +101,103 @@ class TransferToolPrototype:
         p = self.palette()
         self.shell = tk.Frame(self.root, bg=p["bg"])
         self.shell.pack(fill="both", expand=True)
-        self.header = tk.Frame(self.shell, bg=p["panel"], height=76,
+
+        # Header tiap skin memiliki karakter visual berbeda.
+        header_height = 48 if self.skin == "winamp_classic" else (66 if self.skin == "cyber_neon" else 76)
+        self.header = tk.Frame(self.shell, bg=p["panel"], height=header_height,
                                highlightbackground=p["border"], highlightthickness=1)
         self.header.pack(fill="x")
         self.header.pack_propagate(False)
+
         brand = tk.Frame(self.header, bg=p["panel"])
-        brand.pack(side="left", padx=22)
-        tk.Label(brand, text="◈", font=("Segoe UI", 25, "bold"),
-                 bg=p["panel"], fg=p["accent"]).pack(side="left", padx=(0, 11))
+        brand.pack(side="left", padx=16 if self.skin == "winamp_classic" else 22)
+        brand_text = "▣" if self.skin == "winamp_classic" else ("✦" if self.skin == "cyber_neon" else "◈")
+        brand_font = 20 if self.skin == "winamp_classic" else 25
+        tk.Label(brand, text=brand_text, font=("Segoe UI", brand_font, "bold"),
+                 bg=p["panel"], fg=p["accent"]).pack(side="left", padx=(0, 10))
         titles = tk.Frame(brand, bg=p["panel"])
         titles.pack(side="left")
-        tk.Label(titles, text="GitHub Transfer Tool", font=("Segoe UI", 15, "bold"),
+        title_font = 12 if self.skin == "winamp_classic" else 15
+        tk.Label(titles, text="GitHub Transfer Tool V9", font=("Segoe UI", title_font, "bold"),
                  bg=p["panel"], fg=p["text"]).pack(anchor="w")
-        tk.Label(titles, text="REPOSITORY MANAGEMENT WORKSPACE",
-                 font=("Segoe UI", 8, "bold"), bg=p["panel"], fg=p["muted"]).pack(anchor="w")
+        subtitle = {
+            "modern_dark": "REPOSITORY MANAGEMENT WORKSPACE",
+            "winamp_classic": "CLASSIC FILE & REPOSITORY CONTROL",
+            "cyber_neon": "NEON COMMAND CENTER  /  REPOSITORY SYSTEM"
+        }[self.skin]
+        tk.Label(titles, text=subtitle, font=("Segoe UI", 7, "bold"),
+                 bg=p["panel"], fg=p["muted"]).pack(anchor="w")
+
         self.search_entry = tk.Entry(self.header, textvariable=self.search_var,
-                                     font=("Segoe UI", 10), relief="flat",
+                                     font=("Segoe UI", 9), relief="flat",
                                      bg=p["input"], fg=p["text"], insertbackground=p["text"])
-        self.search_entry.pack(side="left", fill="x", expand=True, padx=35, ipady=10)
-        self.search_entry.insert(0, "  Cari repository, file, folder, atau aktivitas...")
+        self.search_entry.pack(side="left", fill="x", expand=True, padx=18, ipady=7)
+        self.search_entry.insert(0, "Cari repository, file, folder, atau aktivitas...")
         self.search_entry.bind("<FocusIn>", self._search_focus)
         self.search_entry.bind("<Return>", lambda e: self.show_page("Search Center"))
-        self._header_button("☼  Tema", self.toggle_theme).pack(side="right", padx=(5, 18))
-        self._header_button("⚙  Pengaturan", lambda: self.show_page("Settings")).pack(side="right", padx=5)
+        self._header_button("◈ Skin Manager", self.open_skin_manager).pack(side="right", padx=8)
+        self._header_button("☼ Tema", self.toggle_theme).pack(side="right", padx=5)
+
+        if self.skin == "winamp_classic":
+            menu = tk.Frame(self.shell, bg=p["panel2"], height=27,
+                            highlightbackground=p["border"], highlightthickness=1)
+            menu.pack(fill="x")
+            menu.pack_propagate(False)
+            for label in ("File", "View", "Repository", "Tools", "Help"):
+                tk.Label(menu, text=label, bg=p["panel2"], fg=p["text"],
+                         font=("Segoe UI", 8, "bold")).pack(side="left", padx=12, pady=5)
+
         self.body = tk.Frame(self.shell, bg=p["bg"])
         self.body.pack(fill="both", expand=True)
-        self.sidebar = tk.Frame(self.body, bg=p["panel"], width=238,
-                                highlightbackground=p["border"], highlightthickness=1)
-        self.sidebar.pack(side="left", fill="y")
-        self.sidebar.pack_propagate(False)
-        self.content = tk.Frame(self.body, bg=p["bg"])
-        self.content.pack(side="left", fill="both", expand=True)
-        self._build_sidebar()
-        self.statusbar = tk.Frame(self.shell, bg=p["panel2"], height=30)
+
+        if self.skin == "cyber_neon":
+            # Cyber Neon memakai navigasi horizontal, bukan sidebar.
+            self._build_top_navigation(self.body)
+            self.content = tk.Frame(self.body, bg=p["bg"])
+            self.content.pack(fill="both", expand=True)
+        else:
+            side_width = 190 if self.skin == "winamp_classic" else 238
+            self.sidebar = tk.Frame(self.body, bg=p["panel"], width=side_width,
+                                    highlightbackground=p["border"], highlightthickness=1)
+            self.sidebar.pack(side="left", fill="y")
+            self.sidebar.pack_propagate(False)
+            self.content = tk.Frame(self.body, bg=p["bg"])
+            self.content.pack(side="left", fill="both", expand=True)
+            self._build_sidebar()
+
+        self.statusbar = tk.Frame(self.shell, bg=p["panel2"], height=30,
+                                  highlightbackground=p["border"], highlightthickness=1)
         self.statusbar.pack(fill="x")
         self.statusbar.pack_propagate(False)
         tk.Label(self.statusbar, textvariable=self.status_var, bg=p["panel2"],
                  fg=p["muted"], font=("Segoe UI", 8)).pack(side="left", padx=16, pady=6)
-        tk.Label(self.statusbar, text=VERSION + "   •   Data contoh",
+        tk.Label(self.statusbar, text=f"{self.skin.replace('_', ' ').title()}  •  {VERSION}  •  Data contoh",
                  bg=p["panel2"], fg=p["muted"], font=("Segoe UI", 8)).pack(side="right", padx=16)
+
+    def _build_top_navigation(self, parent):
+        p = self.palette()
+        nav = tk.Frame(parent, bg=p["panel2"], height=43,
+                       highlightbackground=p["border"], highlightthickness=1)
+        nav.pack(fill="x")
+        nav.pack_propagate(False)
+        self.nav_buttons = {}
+        items = [
+            ("Dashboard", "⌂"), ("Repository Manager", "▣"),
+            ("File Manager", "▤"), ("Transfer Center", "⇄"),
+            ("Branch Manager", "⑂"), ("Backup Center", "▧"),
+            ("Comparison Center", "⇆"), ("Search Center", "⌕"),
+            ("Activity History", "◷"), ("Security Center", "⬡"),
+            ("Settings", "⚙")
+        ]
+        for name, icon in items:
+            button = tk.Button(nav, text=f"{icon} {name}",
+                               command=lambda n=name: self.show_page(n),
+                               relief="flat", bd=0, padx=8, pady=9,
+                               bg=p["panel2"], fg=p["text"],
+                               activebackground=p["selected"], activeforeground=p["text"],
+                               font=("Segoe UI", 8, "bold"), cursor="hand2")
+            button.pack(side="left", padx=1)
+            self.nav_buttons[name] = button
 
     def _header_button(self, text, command):
         p = self.palette()
@@ -171,6 +247,62 @@ class TransferToolPrototype:
         self._build_style()
         self._build_shell()
         self.show_page(self.current_page)
+
+    def open_skin_manager(self):
+        self.skin_return_page = self.current_page
+        self.show_page("Skin Manager")
+
+    def apply_skin(self, skin_id):
+        if skin_id not in ("modern_dark", "winamp_classic", "cyber_neon"):
+            return
+        self.skin = skin_id
+        self.theme = "dark"
+        self._build_style()
+        self._build_shell()
+        self.show_page(self.skin_return_page)
+
+    def page_skin_manager(self):
+        p = self.palette()
+        self._page_header("Skin Manager", "Pilih tampilan aplikasi. Pergantian skin tidak mengubah data atau mesin fungsi.")
+        intro = self._panel(self.content, "Satu mesin, tiga tampilan",
+                            "Setiap skin memiliki tata letak dan karakter visual berbeda. Semua halaman aplikasi tetap tersedia.")
+        intro.pack(fill="x", padx=28, pady=(0, 14))
+        tk.Label(intro, text="Skin aktif: " + self.skin.replace("_", " ").title(),
+                 bg=p["panel"], fg=p["accent"], font=("Segoe UI", 10, "bold")).pack(anchor="w")
+
+        choices = [
+            ("modern_dark", "4. Modern Dark", "Tampilan utama: profesional, sidebar kiri, ruang kerja luas.",
+             "#0d1628", "#3295f5"),
+            ("winamp_classic", "1. Winamp Classic", "Panel klasik metalik, menu bar, tombol tegas, nuansa retro.",
+             "#090b0d", "#b4d93c"),
+            ("cyber_neon", "2. Cyber Neon", "Navigasi horizontal, panel futuristik, aksen neon ungu dan cyan.",
+             "#090817", "#ed42df")
+        ]
+        grid = tk.Frame(self.content, bg=p["bg"])
+        grid.pack(fill="both", expand=True, padx=28, pady=(0, 22))
+        for index, (skin_id, title, description, base, accent) in enumerate(choices):
+            card = tk.Frame(grid, bg=p["panel"], padx=16, pady=16,
+                            highlightbackground=accent, highlightthickness=2)
+            card.grid(row=index // 3, column=index % 3, sticky="nsew", padx=7, pady=7)
+            preview = tk.Frame(card, bg=base, height=82,
+                               highlightbackground=accent, highlightthickness=1)
+            preview.pack(fill="x", pady=(0, 12))
+            preview.pack_propagate(False)
+            tk.Label(preview, text="GITHUB TRANSFER TOOL", bg=base, fg="#ffffff",
+                     font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=10, pady=(9, 3))
+            tk.Label(preview, text="▣  Dashboard     ⇄  Transfer     ▤  Files",
+                     bg=base, fg=accent, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=10)
+            tk.Label(card, text=title, bg=p["panel"], fg=p["text"],
+                     font=("Segoe UI", 11, "bold")).pack(anchor="w")
+            tk.Label(card, text=description, bg=p["panel"], fg=p["muted"],
+                     font=("Segoe UI", 8), wraplength=250, justify="left").pack(anchor="w", pady=(6, 12))
+            action_text = "Sedang digunakan" if self.skin == skin_id else "Terapkan skin"
+            self._button(card, action_text,
+                         lambda sid=skin_id: self.apply_skin(sid),
+                         primary=(self.skin != skin_id)).pack(anchor="w")
+        for column in range(3):
+            grid.grid_columnconfigure(column, weight=1)
+        grid.grid_rowconfigure(0, weight=1)
 
     def _page_header(self, title, subtitle, actions=None):
         p = self.palette()
@@ -247,6 +379,7 @@ class TransferToolPrototype:
             "Activity History": self.page_history,
             "Security Center": self.page_security,
             "Settings": self.page_settings,
+            "Skin Manager": self.page_skin_manager,
         }.get(name, self.page_dashboard)
         method()
 
