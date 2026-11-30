@@ -1050,3 +1050,67 @@ Setelah proses induk membuka database lagi, unresolved resource harus tetap dika
 ### Langkah berikutnya
 
 Tahap 4: migration/schema compatibility, SQLite Backup API + restore verification, single-instance guard untuk Windows, serta kebijakan retensi terminal 90 hari. Tetap lakukan semua di lapisan lokal/mock; jangan membuka transport nyata.
+
+ 
+## Checkpoint 27 — Keandalan penyimpanan lokal V9 (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+### Implementasi
+
+1. **Schema migration v1 → v2**
+   - `SCHEMA_VERSION = 2`.
+   - Migration runner dijalankan saat journal lama dibuka.
+   - Migrasi v2 menambahkan index `idx_operations_retention(state, created_at_utc)`.
+   - Perubahan schema dan metadata version dilakukan dalam satu transaksi.
+   - Versi lebih baru dari aplikasi saat ini ditolak; tidak ada downgrade otomatis.
+   - Jika migrasi gagal, transaksi rollback dan journal gagal dibuka secara fail-closed.
+   - Data operasi, resource, dan event lama tetap dipertahankan.
+
+2. **SQLite Backup API**
+   - `engine_v9/storage_maintenance.py` menggunakan `sqlite3.Connection.backup()`, bukan menyalin file database/WAL/SHM secara manual.
+   - Backup ditulis ke file staging, diperiksa dengan `integrity_check`, `foreign_key_check`, dan validasi schema, lalu diterbitkan secara atomik.
+   - Lokasi backup tidak boleh sama dengan database aktif.
+
+3. **Restore terjaga**
+   - Restore hanya dapat berjalan jika pemanggil memegang `SingleInstanceGuard`.
+   - Backup disalin ke staging dan divalidasi sebelum database aktif disentuh.
+   - Database aktif harus berhasil menjalankan WAL checkpoint TRUNCATE sebelum pergantian file.
+   - Restore memakai `os.replace` setelah validasi; backup corrupt tidak boleh mengganti database aktif.
+   - Restore bukan pemulihan otomatis dan tidak melakukan retry operasi transfer.
+
+4. **Single-instance Windows**
+   - `engine_v9/instance_guard.py` menyediakan Windows named mutex pada namespace `Local\\`.
+   - Nama mutex diturunkan dari identitas username yang di-hash.
+   - Duplikasi instance ditolak; handle mutex dilepas saat guard ditutup.
+   - Backend dapat diinjeksi untuk tes lintas platform.
+
+5. **Retensi 90 hari**
+   - `SQLiteRecoveryJournal.prune_terminal_history()` menghapus hanya operasi terminal yang lebih tua dari 90 hari secara default.
+   - State yang boleh dihapus: SUCCEEDED, FAILED, CANCELLED, RECONCILED.
+   - PARTIAL, UNCERTAIN, QUARANTINED, dan state unresolved lainnya tidak pernah masuk kandidat penghapusan.
+   - Batas waktu memakai perbandingan ketat `created_at_utc < cutoff`; item tepat pada batas 90 hari dipertahankan.
+   - Penghapusan event, resource, dan operation dilakukan dalam satu transaksi dan batch terbatas.
+
+### Tes dan CI
+
+- Tes migrasi: mempertahankan data, idempotensi, menolak schema lebih baru, rollback saat injected failure.
+- Tes backup/restore: backup valid, restore atomik, corrupt backup tidak mengganti database aktif, restore tanpa mutex ditolak.
+- Tes guard: ownership, duplikasi, release, dan nama mutex stabil per identitas pengguna.
+- Tes retensi: old terminal terhapus, recent terminal tetap, tepat pada batas tetap, unresolved lama tetap.
+- GitHub Actions run: [46393844284](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46393844284)
+- Commit kode terakhir yang diuji: `30f4f2277d9f68ca564a5496afcae69f6709b231`.
+- `compileall`: SUCCESS.
+- `unittest`: **158 tests, 157 passed, 1 skipped**. Satu tes native Windows mutex dilewati karena runner CI adalah Ubuntu; pengujian guard berbasis backend fake tetap lulus.
+
+### Batas yang masih berlaku
+
+- Windows native mutex belum dieksekusi di runner Windows; perlu validasi pada Windows sebelum aplikasi host dipakai.
+- Recovery bootstrap, backup/restore, dan guard belum dihubungkan ke application entrypoint/UI karena host V9 belum dibangun.
+- Restore memerlukan proses aplikasi eksklusif; guard adalah prasyarat teknis, bukan distributed lock.
+- Belum ada transport/API GitHub nyata, credentials, atau mutasi remote.
+- Tidak ada perubahan pada implementasi V8 dan tidak ada merge ke `main`.
+
+### Langkah berikutnya
+
+Checkpoint 28: audit integrasi storage lifecycle dan recovery bootstrap pada application host mock-only. Rancang startup order: acquire single-instance guard → open/migrate journal → validate/restore recovery quarantine → enable UI/worker. Tambahkan uji kegagalan guard, migrasi, backup/restore, serta SAFE_MODE. Jangan membangun atau mengaktifkan transport GitHub nyata.
