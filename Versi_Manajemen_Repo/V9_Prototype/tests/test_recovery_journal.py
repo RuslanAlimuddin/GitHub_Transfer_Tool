@@ -199,7 +199,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
             SQLiteRecoveryJournal._run_migrations(conn)
             self.assertEqual(conn.execute(
                 "SELECT value FROM journal_meta WHERE key='schema_version'"
-            ).fetchone()[0], "2")
+            ).fetchone()[0], "3")
 
     def test_newer_schema_is_rejected_without_downgrade(self):
         with sqlite3.connect(self.path) as conn:
