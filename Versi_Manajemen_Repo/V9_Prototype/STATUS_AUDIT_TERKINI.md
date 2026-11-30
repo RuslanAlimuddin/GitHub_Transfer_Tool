@@ -528,3 +528,13 @@ Urutan delete hanya dapat dicapai setelah copy memiliki commit, seluruh tujuan c
 - Kedua kegagalan tersebut bukan kegagalan pada helper path collision; tiga tes helper telah lulus. Masalahnya adalah integrasi helper ke kontrak transfer.
 - Perbaikan diterapkan pada commit `9396c5c73f79d2304793b56d8391534e453fe909`: `TransferPlan` kini memanggil `validate_path_set_no_collisions` untuk path sumber dan tujuan.
 - Workflow untuk commit perbaikan sedang queued saat catatan ini ditulis. Jangan menganggap suite 56 tes lulus sampai run tersebut selesai dengan conclusion success.
+
+
+### Hasil CI terkonfirmasi — Checkpoint 13
+- Commit kode yang diuji: `9396c5c73f79d2304793b56d8391534e453fe909`.
+- GitHub Actions run: [46357361704](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46357361704).
+- `compileall`: SUCCESS.
+- `python -m unittest discover -s tests -v`: **56 tes, 56 lulus, 0 gagal**.
+- Dua kegagalan awal pada TransferPlan telah diperbaiki; run berikutnya lulus.
+- Perubahan setelah commit kode yang diuji hanya dokumentasi dan penyempitan path trigger CI; tidak mengubah kode yang diuji.
+- Kesimpulan: regresi V9 saat ini lulus di runner Ubuntu / Python 3.11. Pengujian Windows/macOS nyata belum dilakukan.
