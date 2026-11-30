@@ -1,0 +1,140 @@
+"""Deterministic SQLite commit-fault and hard-crash tests for mutation barriers."""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from uuid import uuid4
+
+from engine_v9.concurrency import ConcurrencyCoordinator
+from engine_v9.contracts import RepositoryIdentity, SnapshotState
+from engine_v9.coordinated_workflow import CoordinatedMockTransferWorkflow
+from engine_v9.identity import CanonicalRepositoryIdentityResolver
+from engine_v9.recovery_journal import SQLiteRecoveryJournal
+from engine_v9.transfer import TransferItem, TransferPlan
+from engine_v9.workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
+
+
+class CommitFaultJournal(SQLiteRecoveryJournal):
+    """Fail on the third transaction: operation, lease, then mutation barrier."""
+    def __init__(self, path, *, fault):
+        self.transaction_number = 0
+        self.fault = fault
+        super().__init__(path)
+
+    def _before_transaction_commit(self):
+        self.transaction_number += 1
+        if self.transaction_number == 3 and self.fault == "before":
+            raise OSError("injected journal write failure (disk full / permission denied)")
+
+    def _after_transaction_commit(self):
+        if self.transaction_number == 3 and self.fault == "after":
+            raise OSError("injected commit acknowledgement lost")
+
+
+class JournalFaultInjectionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "recovery.sqlite3"
+        self.source = RepositoryIdentity("alice", "source", 11)
+        self.destination = RepositoryIdentity("bob", "destination", 22)
+        self.source_snapshot = SnapshotState(self.source, "main", "source-head", True)
+        self.destination_snapshot = SnapshotState(self.destination, "main", "destination-head", True)
+        self.operation_id = uuid4()
+        self.plan = TransferPlan(
+            self.operation_id, self.source_snapshot, self.destination_snapshot,
+            (TransferItem("docs/a.txt", "archive/a.txt", "blob-A"),), move=True,
+        )
+
+    def run_faulted_workflow(self, fault):
+        journal = CommitFaultJournal(self.path, fault=fault)
+        coordinator = ConcurrencyCoordinator()
+        workflow = CoordinatedMockTransferWorkflow(
+            coordinator, CanonicalRepositoryIdentityResolver(),
+            journal=journal, app_instance_id="fault-injection-test",
+        )
+        backend = MockTransferBackend(
+            self.source_snapshot, self.destination_snapshot,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None},
+        )
+        with self.assertRaises(OSError):
+            workflow.execute(MockTransferWorkflowAdapter(backend), self.plan)
+        self.assertEqual(backend.calls, [], "Backend tidak boleh dipanggil bila barrier gagal.")
+        self.assertEqual(coordinator.snapshot()["active_leases"], 0)
+        self.assertEqual(len(coordinator.snapshot()["quarantined_resources"]), 2)
+        return journal
+
+    def test_failure_before_barrier_commit_rolls_back_and_never_calls_backend(self):
+        journal = self.run_faulted_workflow("before")
+        record = journal.get_operation(self.operation_id)
+        self.assertEqual(record["state"], "LEASED")
+        self.assertEqual(record["last_stage"], "lease")
+        self.assertEqual(len(journal.list_recovery_operations()), 1)
+
+    def test_failure_after_barrier_commit_is_durable_but_backend_still_not_called(self):
+        journal = self.run_faulted_workflow("after")
+        record = journal.get_operation(self.operation_id)
+        self.assertEqual(record["state"], "MUTATION_STARTED")
+        self.assertEqual(record["last_stage"], "copy")
+        self.assertEqual(len(journal.list_recovery_operations()), 1)
+
+    def _hard_crash_in_transaction(self, crash_point):
+        operation_id = uuid4()
+        script = r'''
+import os, sys
+from uuid import UUID
+from engine_v9.recovery_journal import SQLiteRecoveryJournal
+path, operation_text, point = sys.argv[1:4]
+operation_id = UUID(operation_text)
+journal = SQLiteRecoveryJournal(path)
+journal.create_operation(
+    operation_id, operation_kind="copy", plan_fingerprint="crash-test",
+    app_instance_id="crash-child",
+    resources=[{"repository_key":"repo:source","branch_name":"main"}],
+)
+journal.append_event(
+    operation_id, idempotency_key="lease", event_type="lease_acquired",
+    stage="lease", new_state="LEASED", remote_outcome="not_started",
+    resource_state="locked",
+)
+class CrashJournal(SQLiteRecoveryJournal):
+    def _before_transaction_commit(self):
+        if point == "before":
+            os._exit(77)
+    def _after_transaction_commit(self):
+        if point == "after":
+            os._exit(77)
+crash_journal = CrashJournal(path)
+crash_journal.append_event(
+    operation_id, idempotency_key="barrier:copy", event_type="mutation_boundary",
+    stage="copy", new_state="MUTATION_STARTED", remote_outcome="unknown",
+    resource_state="quarantined",
+)
+os._exit(88)
+'''
+        completed = subprocess.run(
+            [sys.executable, "-c", script, str(self.path), str(operation_id), crash_point],
+            cwd=str(Path(__file__).resolve().parents[1]),
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(completed.returncode, 77, completed.stderr)
+        reopened = SQLiteRecoveryJournal(self.path)
+        return reopened.get_operation(operation_id), reopened
+
+    def test_hard_crash_before_commit_rolls_back_whole_barrier_transaction(self):
+        record, journal = self._hard_crash_in_transaction("before")
+        self.assertEqual(record["state"], "LEASED")
+        self.assertEqual(record["last_stage"], "lease")
+        self.assertEqual(len(journal.list_recovery_operations()), 1)
+
+    def test_hard_crash_after_commit_keeps_whole_barrier_transaction(self):
+        record, journal = self._hard_crash_in_transaction("after")
+        self.assertEqual(record["state"], "MUTATION_STARTED")
+        self.assertEqual(record["last_stage"], "copy")
+        self.assertEqual(len(journal.list_recovery_operations()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
