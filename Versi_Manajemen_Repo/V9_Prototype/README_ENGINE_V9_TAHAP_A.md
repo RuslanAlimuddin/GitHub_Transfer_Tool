@@ -75,3 +75,17 @@ A read-only GitHub Actions workflow was added at `.github/workflows/v9-engine-te
 
 ### CI result — Checkpoint 13
 GitHub Actions run `46357361704`: compileall passed; unittest passed **56/56** on Ubuntu/Python 3.11. This validates the current V9 unit/mock suite, not real GitHub API behavior or Windows/macOS filesystem behavior.
+
+
+## Job lifecycle and cancellation — Checkpoint 14
+
+The mock workflow adapter now accepts an optional JobLifecycle (job ID must match the transfer operation ID), updates progress, and supports deterministic cancellation injection at workflow boundaries.
+
+Cancellation policy:
+- Before copy: safely CANCELLED with no mutation.
+- After copy starts: transition to CANCELLING; complete verification/reconciliation for the in-flight stage.
+- Move cancellation before delete: PARTIAL, preserving source and verified destination.
+- Cancellation after delete begins: final state follows the known delete outcome (SUCCESS/PARTIAL/UNCERTAIN).
+- Late cancellation after a verified copy-only operation does not falsely report CANCELLED.
+
+CI run 46357501688 passed compileall and **63/63 tests** on Ubuntu/Python 3.11. No real GitHub API, HTTP transport, or token is present.
