@@ -82,6 +82,38 @@ class StorageMaintenanceTests(unittest.TestCase):
             self.target.get_operation(target_id)
         self.target.validate()
 
+    def test_stale_backup_cannot_erase_operations_created_after_backup(self):
+        older_id = uuid4()
+        newer_id = uuid4()
+        self.create_operation(self.target, older_id)
+        backup_database(self.target, self.backup_path)
+        self.create_operation(self.target, newer_id)
+        guard = SingleInstanceGuard("test-stale-restore", backend_factory=FakeMutexBackend).acquire()
+        self.addCleanup(guard.close)
+
+        with self.assertRaisesRegex(JournalIntegrityError, "backup lebih lama"):
+            restore_database(self.target, self.backup_path, instance_guard=guard)
+        self.assertEqual(self.target.get_operation(older_id)["operation_id"], str(older_id))
+        self.assertEqual(self.target.get_operation(newer_id)["operation_id"], str(newer_id))
+        self.target.validate()
+
+    def test_stale_backup_cannot_erase_newer_events_for_existing_operation(self):
+        operation_id = uuid4()
+        self.create_operation(self.target, operation_id)
+        backup_database(self.target, self.backup_path)
+        self.target.append_event(
+            operation_id, idempotency_key="lease", event_type="lease_acquired",
+            stage="lease", new_state="LEASED", remote_outcome="not_started",
+            resource_state="locked",
+        )
+        guard = SingleInstanceGuard("test-stale-event-restore", backend_factory=FakeMutexBackend).acquire()
+        self.addCleanup(guard.close)
+
+        with self.assertRaisesRegex(JournalIntegrityError, "tidak memuat seluruh event"):
+            restore_database(self.target, self.backup_path, instance_guard=guard)
+        self.assertEqual(self.target.get_operation(operation_id)["state"], "LEASED")
+        self.target.validate()
+
     def test_corrupt_backup_never_replaces_active_database(self):
         target_id = uuid4()
         self.create_operation(self.target, target_id)
