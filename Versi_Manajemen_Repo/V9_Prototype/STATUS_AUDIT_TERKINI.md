@@ -538,3 +538,41 @@ Urutan delete hanya dapat dicapai setelah copy memiliki commit, seluruh tujuan c
 - Dua kegagalan awal pada TransferPlan telah diperbaiki; run berikutnya lulus.
 - Perubahan setelah commit kode yang diuji hanya dokumentasi dan penyempitan path trigger CI; tidak mengubah kode yang diuji.
 - Kesimpulan: regresi V9 saat ini lulus di runner Ubuntu / Python 3.11. Pengujian Windows/macOS nyata belum dilakukan.
+
+
+## 20. Checkpoint 14 — JobLifecycle dan pembatalan workflow mock (30 November 2026)
+
+### Implementasi
+- `MockTransferWorkflowAdapter.execute(..., job=None)` kini mengelola `JobLifecycle`; Job ID harus sama dengan `TransferPlan.operation_id`.
+- Status progres diperbarui sepanjang preflight, copy, verifikasi tujuan, refresh sumber, dan delete.
+- `MockTransferBackend.cancel_at` menyediakan injeksi pembatalan deterministik pada batas:
+  - `before_copy`
+  - `after_copy`
+  - `after_verify_destination`
+  - `after_refresh_source`
+  - `after_delete`
+- Pembatalan sebelum copy berakhir CANCELLED dan tidak memanggil backend mutation.
+- Setelah copy dimulai, pembatalan mengubah job ke CANCELLING; workflow menyelesaikan verifikasi/rekonsiliasi tahap berjalan dan tidak menyatakan CANCELLED secara keliru.
+- Move yang dibatalkan setelah copy/verify/refresh berhenti sebelum delete; hasil PARTIAL dan sumber dipertahankan.
+- Jika pembatalan tiba setelah delete dimulai, hasil akhir mengikuti hasil delete yang diketahui: SUCCESS, PARTIAL, atau UNCERTAIN.
+- Copy-only yang sudah selesai diverifikasi tetap dilaporkan SUCCESS meski permintaan pembatalan datang setelah copy; tidak ada rollback.
+
+### Hasil uji CI
+- Commit kode dan tes: `5cd36d4be0ee1cf29e2c868b3a722e8ce4a75710`.
+- GitHub Actions run: [46357501688](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46357501688).
+- Compileall: SUCCESS.
+- Unittest: **63 tes, 63 lulus, 0 gagal**.
+- Runner: Ubuntu / Python 3.11.
+- Tes mencakup 7 kasus pembatalan: sebelum copy, setelah copy, setelah verifikasi tujuan, setelah refresh sumber, setelah delete sukses, setelah delete uncertain, dan copy-only setelah copy.
+
+### Batas
+- Pembatalan diuji pada batas tahap deterministik, bukan race condition thread atau interrupt di tengah request.
+- JobLifecycle belum menjadi worker/thread coordinator; belum ada shutdown manager.
+- Adapter tetap menerima MockTransferBackend saja. Tidak ada GitHub API, HTTP, token, atau mutasi remote.
+- V8 tidak diubah; main tidak menerima merge.
+
+### Langkah berikutnya
+1. Tambah uji exception/timeout pada setiap tahap adapter dan pastikan hasil job tidak tertinggal RUNNING/CANCELLING.
+2. Audit konsistensi progress dan status pada semua jalur error.
+3. Review batas concurrency/locking untuk operasi yang kelak menyentuh repository/branch sama.
+4. Tetap jangan membuat GitHubClient live sampai safety gates dan persetujuan pengguna tersedia.
