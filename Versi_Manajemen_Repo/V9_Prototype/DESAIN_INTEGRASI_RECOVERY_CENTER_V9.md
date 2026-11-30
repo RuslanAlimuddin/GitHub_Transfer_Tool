@@ -210,3 +210,37 @@ Batas: Checkpoint 40 belum mengimplementasikan urutan komposisi ini dan belum me
 
 CI run [46525921937](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46525921937): Ubuntu 233 (232 passed, 1 skipped); Windows 233 passed. Kedua job sukses.
 
+
+
+## 12. UI port dan shutdown orchestration — Checkpoint 41
+
+File implementasi:
+- engine_v9/recovery_diagnostics_adapter.py
+- tests/test_recovery_diagnostics_adapter.py
+
+UI-facing contract:
+RecoveryDiagnosticsPort hanya memiliki:
+- request_refresh() -> int
+- poll_result() -> RecoveryDiagnosticsResult | None
+- shutdown(deadline: ShutdownDeadline) -> None
+
+RecoveryDiagnosticsClient membungkus service dan hanya mengekspos tiga method tersebut. UI tidak menerima ApplicationHost, coordinator, SQLiteRecoveryJournal, RecoveryDiagnostics, atau WorkerExecutor.
+
+Shutdown orchestration:
+- Pemanggil menyediakan satu ShutdownDeadline absolut.
+- Orchestrator memanggil host.coordinator.begin_shutdown() terlebih dahulu untuk menutup admission. Ini memastikan host.is_ready false dan submit_job ditolak saat diagnostics worker sedang ditunggu.
+- Kemudian service dihentikan dengan objek deadline yang sama.
+- Jika worker timeout, host.shutdown tidak dipanggil. Journal dan guard tetap hidup. Host internal masih berada pada state READY tetapi coordinator closing, sehingga bukan lagi READY secara operasional (host.is_ready == False).
+- Jika service berhenti, sisa waktu deadline diteruskan ke ApplicationHost.shutdown(timeout_seconds=remaining).
+- Kegagalan checkpoint/cleanup host tetap mengikuti aturan ApplicationHost: guard dipertahankan dan shutdown dapat dicoba ulang.
+
+Urutan integrasi Tkinter yang belum diimplementasikan:
+1. Tutup admission.
+2. Batalkan token root.after() pada main thread.
+3. Stop diagnostics service.
+4. Stop/checkpoint/close ApplicationHost.
+5. Destroy root Tkinter hanya setelah dua tahap shutdown berhasil.
+Worker diagnostik tidak pernah menyentuh widget atau memanggil after().
+
+CI final Checkpoint 41: Ubuntu 240 (239 pass, 1 skip), Windows 240 pass; run https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46527151619.
+
