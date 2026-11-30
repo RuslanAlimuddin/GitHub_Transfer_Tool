@@ -211,3 +211,64 @@ Dokumen baru:
 2. Catat kontrak fungsi/data yang dibutuhkan oleh V9 tanpa menyalin atau mengubah V8.
 3. Setelah audit fondasi, rancang modul/adapter V9 terpisah.
 4. Implementasikan kelompok pertama di V9 saja dan uji pada repository percobaan.
+
+
+## 12. Audit teknis fondasi V8 — tahap 1 (30 November 2026)
+
+### Cakupan dan sumber
+Audit baca-saja terhadap source V8 pada branch `main`, tanpa mengubah file V8.
+- Source: `Versi_Manajemen_Repo/GitHub_Transfer_Tool_V8_Manajemen_Repo.py`
+- Blob SHA: `7f4af44e9fc8a0638573046165679449dffa5c6b`
+- Ukuran yang dikembalikan GitHub: 157.654 byte; isi terbaca 157.486 karakter dan 3.263 baris.
+- Panduan: `Versi_Manajemen_Repo/PETUNJUK_PENGGUNAAN.md`
+- Area: konfigurasi, token, klien REST GitHub, penanganan error, worker/background job, progres/pembatalan, dan perlindungan repository.
+
+### Temuan fondasi
+
+#### A. Konfigurasi dan token
+- Pengaturan default mencakup tema, kolom/arah sortir, mode datar, jumlah commit, ukuran jendela, repository/branch terakhir, dan daftar repository hanya-baca.
+- File konfigurasi V8 terpisah dari source: `GitHub_Transfer_Tool_V8_Manajemen_Repo_pengaturan.json` pada folder aplikasi.
+- Token dimasukkan melalui Entry yang disamarkan (`show="*"`), disimpan dalam `StringVar` selama sesi, lalu disalin ke objek `GH`. Source dan fungsi simpan pengaturan tidak memasukkan token ke JSON. Ini sesuai dengan pernyataan panduan bahwa token tidak disimpan.
+- Risiko: `muat_pengaturan()` menangkap semua exception dan diam-diam kembali ke default. `simpan_pengaturan()` juga menelan semua exception. JSON yang rusak, tipe nilai yang tidak sesuai, atau kegagalan izin/tulis dapat tidak terlihat oleh pengguna. Penyimpanan langsung dengan `write_text` tidak memakai file sementara + penggantian atomik; kegagalan saat menulis berpotensi meninggalkan file konfigurasi tidak lengkap.
+- Kontrak V9 yang disarankan: konfigurasi V9 terpisah; validasi tipe dan nilai setiap key; laporkan kegagalan baca/tulis; simpan secara atomik; jangan pernah menyimpan token secara default. Jika kelak ada opsi penyimpanan kredensial, harus menjadi keputusan eksplisit dan menggunakan penyimpanan kredensial sistem operasi, bukan JSON biasa.
+
+#### B. Klien GitHub REST (`GH`)
+- Menggunakan pustaka standar `urllib.request`, header Bearer, media type GitHub JSON, API version `2022-11-28`, timeout umum 60 detik.
+- Mendukung pagination 100 item/halaman; endpoint profil, repository, branch, refs, Git tree/blob, commit, organisasi, repository baru, ZIP, dan perubahan multi-file.
+- Mengubah error HTTP 401/403/404/409/422 menjadi pesan yang lebih mudah dipahami. Error koneksi dan HTTP 502/503/504 dicoba ulang dengan jeda bertambah.
+- Temuan risiko penting: `GH.req` secara default mengulang hingga dua kali untuk semua metode HTTP, termasuk POST. Beberapa operasi POST yang mengubah data—misalnya pembuatan blob/tree/commit—memakai nilai default tersebut. Jika server berhasil memproses permintaan tetapi koneksi putus sebelum respons diterima, pengulangan POST dapat membuat objek/commit tambahan atau hasil yang ambigu. Endpoint pembuatan repository dan branch secara eksplisit memakai `retries=0`, tetapi kebijakan belum konsisten.
+- Rekomendasi V9: kebijakan retry berdasarkan metode dan jenis operasi; retry otomatis hanya untuk operasi aman/idempoten atau dengan strategi rekonsiliasi yang jelas. Untuk mutasi POST/commit, jangan mengulang secara buta setelah hasil tidak pasti; baca ulang ref/head dan rekonsiliasi keadaan sebelum memutuskan retry.
+- Batas lain: 403 saat ini menggabungkan kasus izin ditolak dan rate limit; pesan mentah diteruskan tetapi tidak ada kebijakan khusus untuk header `Retry-After` atau reset rate limit. Ini perlu dirancang, bukan langsung disalin.
+
+#### C. Background job, antrean, dan UI Tkinter
+- `App` memiliki antrean `queue.Queue`, slot job utama dan slot pemuatan tanggal, serta `after(80, _pump)` untuk memproses callback pada thread UI.
+- `run_job` menjalankan fungsi kerja pada thread daemon terpisah. Progress dan penyelesaian dikirim kembali melalui antrean; widget Tkinter diperbarui oleh `_pump` pada thread utama. Ini pola dasar yang perlu dipertahankan.
+- Slot `main` mencegah dua operasi utama berjalan bersamaan; slot `dates` memungkinkan pemuatan tanggal berjalan terpisah. Namun kebijakan kepemilikan resource dan konflik antara job perlu dimodelkan eksplisit di V9.
+- Risiko lifecycle: `_tutup` menyimpan pengaturan lalu menghancurkan jendela tanpa meminta worker berhenti, menunggu worker, atau menandai aplikasi sedang ditutup. Karena thread daemon dapat terus berjalan, operasi jaringan/penulisan ZIP dapat berlanjut setelah jendela ditutup. Callback yang masuk setelah UI dihancurkan juga berpotensi tidak memiliki penerima aktif. V9 perlu shutdown coordinator: blokir job baru, minta pembatalan yang aman, tunggu/rekonsiliasi operasi yang tidak dapat dibatalkan, lalu tutup UI.
+- Penanganan error internal di `_pump` hanya mencatat baris terakhir traceback ke riwayat; detail lengkap tidak dipertahankan sebagai laporan diagnostik.
+
+#### D. Progres dan pembatalan
+- Pembatalan memakai `threading.Event` dan exception `Cancelled`; worker memeriksa event pada loop tertentu. Tombol Batal mengirim sinyal kooperatif, bukan menghentikan thread secara paksa.
+- Beberapa operasi menonaktifkan pembatalan, termasuk rename/hapus repository dan transfer lintas repository pada tahap eksekusi. Ini tepat untuk menghindari penghentian di tengah operasi multi-langkah yang dapat meninggalkan keadaan parsial.
+- ZIP ditulis ke file sementara berakhiran `.part`, lalu dipindahkan dengan `os.replace` setelah unduhan selesai; file sementara dihapus bila terjadi exception.
+- Upload multi-file membuat blob satu per satu, lalu tree, commit, dan memperbarui ref. Pembatalan diperiksa sebelum tahap tree/commit, tetapi setelah mutasi server dimulai pembatalan tidak bisa dianggap sebagai rollback.
+- Kontrak V9: setiap operasi harus mendeklarasikan titik pembatalan yang aman, tahap yang tidak dapat dibatalkan, progres berbasis tahap, serta hasil akhir (berhasil/gagal/dibatalkan/hasil tidak pasti/parsial). UI tidak boleh menampilkan "dibatalkan" jika mutasi remote mungkin sudah terjadi.
+
+#### E. Perlindungan repository
+- `guard(tulis=True)` memblokir perubahan pada repository aktif jika nama repository ada dalam `repo_hanya_baca`. Pemeriksaan ini berada di lapisan UI/App, bukan enforcement server-side.
+- Tujuan transfer lintas repository juga diperiksa terhadap daftar perlindungan. Repository yang dilindungi tetap dapat dihapus oleh pemilik setelah peringatan tambahan; ini sesuai panduan V8 bahwa perlindungan hanya membatasi perubahan isi.
+- Temuan risiko penting: daftar perlindungan menyimpan `name` saja, bukan `owner/name` atau ID repository. Dua repository dari pemilik berbeda dengan nama sama dapat saling berbenturan; perlindungan dapat diterapkan atau dilepas pada repository yang salah. Proses rename juga memindahkan entri berdasarkan nama saja.
+- Kontrak V9: identitas perlindungan wajib menggunakan ID repository GitHub bila tersedia, atau sekurang-kurangnya `owner/name` kanonis. Migrasi dari format lama harus mempertahankan pilihan pengguna dan menangani nama ganda secara aman.
+- Karena perlindungan adalah kontrol aplikasi, V9 juga harus melakukan pemeriksaan terpusat pada setiap jalur mutasi, bukan hanya menyembunyikan tombol atau mengandalkan satu halaman.
+
+### Kesimpulan tahap 1
+Fondasi V8 memiliki pemisahan dasar yang berguna: konfigurasi lokal, klien REST, worker thread + antrean UI, pembatalan kooperatif, dan guard repository. Namun V9 tidak boleh menyalin implementasi secara mentah. Empat pekerjaan desain wajib sebelum implementasi: (1) penyimpanan konfigurasi tervalidasi dan atomik, (2) kebijakan retry aman untuk mutasi, (3) lifecycle/shutdown worker yang terkelola, dan (4) identitas perlindungan repository yang tidak ambigu.
+
+### Status pemeriksaan
+- Source dan panduan V8 dibaca dari GitHub pada branch `main`.
+- Analisis dilakukan secara statis; tidak menjalankan V8, tidak mengirim permintaan API GitHub melalui aplikasi, dan tidak menjalankan uji runtime.
+- Tidak ada file V8 yang diubah.
+- Belum ada kode V9 yang diubah pada tahap audit ini.
+
+### Langkah berikutnya
+Lanjutkan audit rinci pada kontrak data dan alur mutasi: validasi nama/path, batas ukuran dan file besar, tree terpotong, commit multi-file, race/conflict pada pembaruan ref, transfer lintas repository dan kondisi parsial, serta alur rename/move/delete/undo. Setelah itu tetapkan spesifikasi adapter/engine V9 terpisah.
