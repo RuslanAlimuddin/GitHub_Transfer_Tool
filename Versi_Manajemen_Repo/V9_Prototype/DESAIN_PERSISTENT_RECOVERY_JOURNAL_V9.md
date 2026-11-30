@@ -258,7 +258,7 @@ Status: implementasi lokal/mock-only, CI run `46394402881`, **159 tests: 158 pas
 ### Schema migration
 
 - Journal schema saat ini versi 3.
-- Migrasi v1 → v2 menambahkan index retensi terminal.
+- Migrasi v1 → v2 memperkenalkan index retensi awal; migrasi v2 → v3 mengubah index menjadi `(state, updated_at_utc)` supaya masa simpan 90 hari dihitung dari update terminal, bukan tanggal operasi dibuat.
 - Migration runner membaca `journal_meta.schema_version`, menolak versi lebih tinggi, dan menjalankan setiap migrasi dalam `BEGIN IMMEDIATE` transaction.
 - Kegagalan migrasi melakukan rollback; tidak ada penggantian database rusak dengan database kosong.
 - Data operasi dan event yang sudah ada dipertahankan.
