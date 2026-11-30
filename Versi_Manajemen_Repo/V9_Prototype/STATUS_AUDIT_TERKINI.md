@@ -521,3 +521,10 @@ Urutan delete hanya dapat dicapai setelah copy memiliki commit, seluruh tujuan c
 2. Jika Actions tetap tidak menjalankan, jalankan suite 56 tes dari clone lokal.
 3. Setelah regresi lulus, integrasikan JobLifecycle/cancellation ke orkestrator mock dan uji pembatalan di setiap batas tahap.
 4. Tetap nonaktifkan operasi GitHub nyata sampai seluruh safety gate direview.
+
+
+### Addendum verifikasi CI setelah Checkpoint 13
+- Workflow berhasil berjalan dan mengungkap bahwa dua tes TransferPlan tidak memicu collision guard karena pemanggilan validator belum benar-benar terpasang di `TransferPlan.__post_init__`.
+- Kedua kegagalan tersebut bukan kegagalan pada helper path collision; tiga tes helper telah lulus. Masalahnya adalah integrasi helper ke kontrak transfer.
+- Perbaikan diterapkan pada commit `9396c5c73f79d2304793b56d8391534e453fe909`: `TransferPlan` kini memanggil `validate_path_set_no_collisions` untuk path sumber dan tujuan.
+- Workflow untuk commit perbaikan sedang queued saat catatan ini ditulis. Jangan menganggap suite 56 tes lulus sampai run tersebut selesai dengan conclusion success.
