@@ -197,8 +197,17 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
     def test_durable_move_records_two_distinct_mutation_stages(self):
         journal, orchestrator = self.durable_setup()
         backend = self.backend()
+        original_release = self.coordinator.release
+        release_observations = []
+
+        def assert_durable_before_release(lease, terminal_result, **kwargs):
+            release_observations.append(journal.get_operation(self.plan.operation_id)["state"])
+            return original_release(lease, terminal_result, **kwargs)
+
+        self.coordinator.release = assert_durable_before_release
         result = orchestrator.execute(MockTransferWorkflowAdapter(backend), self.plan)
         self.assertEqual(result.status, OperationStatus.SUCCESS)
+        self.assertEqual(release_observations, ["SUCCEEDED"])
         record = journal.get_operation(self.plan.operation_id)
         self.assertEqual(record["state"], "SUCCEEDED")
         self.assertEqual(record["remote_outcome"], "known")
