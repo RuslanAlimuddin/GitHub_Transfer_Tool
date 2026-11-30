@@ -6,7 +6,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .contracts import ContractError, OperationResult, SnapshotState
+from .contracts import ContractError, OperationResult, OperationStatus, SnapshotState
+from .jobs import JobLifecycle, JobState
 from .transfer import (
     SourceDeleteOutcome,
     TransferPlan,
@@ -28,6 +29,7 @@ class MockTransferBackend:
     mutate_source_on_refresh: dict[str, str | None] | None = None
     refreshed_source_head_sha: str | None = None
     calls: list[tuple] = field(default_factory=list)
+    cancel_at: str | None = None
 
     def copy_to_destination(self, plan: TransferPlan) -> str | None:
         self.calls.append(("copy",))
@@ -92,6 +94,30 @@ class MockTransferWorkflowAdapter:
     backend: MockTransferBackend
     _executed: bool = field(default=False, init=False, repr=False)
 
+    @staticmethod
+    def _request_cancel_at(backend: MockTransferBackend, job: JobLifecycle, stage: str) -> None:
+        """Deterministic cancellation injection at a workflow boundary."""
+        if backend.cancel_at == stage and not job.cancel_requested:
+            job.request_cancel()
+
+    @staticmethod
+    def _finalize_job(job: JobLifecycle, result: OperationResult) -> OperationResult:
+        state_by_status = {
+            OperationStatus.SUCCESS: JobState.SUCCEEDED,
+            OperationStatus.FAILED: JobState.FAILED,
+            OperationStatus.PARTIAL: JobState.PARTIAL,
+            OperationStatus.UNCERTAIN: JobState.UNCERTAIN,
+            OperationStatus.CONFLICT: JobState.FAILED,
+            OperationStatus.CANCELLED: JobState.CANCELLED,
+        }
+        final_state = state_by_status[result.status]
+        if job.state not in {
+            JobState.CANCELLED, JobState.SUCCEEDED, JobState.FAILED,
+            JobState.PARTIAL, JobState.UNCERTAIN,
+        }:
+            job.finish(final_state)
+        return result
+
     def execute(
         self,
         plan: TransferPlan,
@@ -99,6 +125,7 @@ class MockTransferWorkflowAdapter:
         current_destination_snapshot: SnapshotState,
         source_path_shas: dict[str, str | None],
         destination_path_shas: dict[str, str | None],
+        job: JobLifecycle | None = None,
     ) -> OperationResult:
         if not isinstance(self.backend, MockTransferBackend):
             raise TypeError("MockTransferWorkflowAdapter hanya menerima MockTransferBackend.")
@@ -107,31 +134,76 @@ class MockTransferWorkflowAdapter:
                 "Adapter mock hanya boleh menjalankan satu workflow; buat instance baru."
             )
         self._executed = True
+        job = job or JobLifecycle(plan.operation_id)
+        if job.job_id != plan.operation_id:
+            raise ValueError("Job ID harus sama dengan operation_id pada TransferPlan.")
+        job.start()
 
         # Preflight: reject stale snapshots, source SHA drift, and destination collisions.
-        validate_transfer_plan(
-            plan,
-            current_source_snapshot,
-            current_destination_snapshot,
-            source_path_shas,
-            destination_path_shas,
-        )
+        try:
+            validate_transfer_plan(
+                plan,
+                current_source_snapshot,
+                current_destination_snapshot,
+                source_path_shas,
+                destination_path_shas,
+            )
+        except Exception:
+            job.finish(JobState.FAILED)
+            raise
+        job.update_progress(10, "Preflight selesai")
 
+        self._request_cancel_at(self.backend, job, "before_copy")
+        if job.cancel_requested and not job.mutation_started:
+            return OperationResult(
+                OperationStatus.CANCELLED,
+                plan.operation_id,
+                "Transfer dibatalkan sebelum copy; tidak ada perubahan yang dilakukan.",
+                remaining_steps=("Jalankan ulang setelah pengguna meninjau rencana.",),
+            )
+
+        # Copy is the first mutation; after this point cancellation requires reconciliation.
+        job.mark_mutation_started()
+        job.update_progress(20, "Copy tujuan")
         destination_commit = self.backend.copy_to_destination(plan)
+        self._request_cancel_at(self.backend, job, "after_copy")
         if not destination_commit:
-            return finish_transfer(plan, None, {})
+            return self._finalize_job(job, finish_transfer(plan, None, {}))
 
+        job.update_progress(45, "Verifikasi tujuan")
         verified_destination = self.backend.verify_destination(plan, destination_commit)
         if any(
             verified_destination.get(item.destination_path) != item.source_sha
             for item in plan.items
         ):
-            return finish_transfer(plan, destination_commit, verified_destination)
+            result = finish_transfer(plan, destination_commit, verified_destination)
+            return self._finalize_job(job, result)
 
+        self._request_cancel_at(self.backend, job, "after_verify_destination")
         if not plan.move:
-            return finish_transfer(plan, destination_commit, verified_destination)
+            # Copy-only has no source delete phase. If copy completed despite a late
+            # cancellation request, report the verified remote outcome truthfully.
+            return self._finalize_job(
+                job, finish_transfer(plan, destination_commit, verified_destination)
+            )
 
+        if job.cancel_requested:
+            return self._finalize_job(
+                job, finish_transfer(plan, destination_commit, verified_destination)
+            )
+
+        job.update_progress(65, "Refresh sumber")
         latest_source_snapshot, latest_source_shas = self.backend.refresh_source(plan)
+        self._request_cancel_at(self.backend, job, "after_refresh_source")
+        if job.cancel_requested:
+            return self._finalize_job(
+                job,
+                finish_transfer(
+                    plan, destination_commit, verified_destination,
+                    latest_source_snapshot, latest_source_shas,
+                ),
+            )
+
         try:
             latest_head = verify_destination_and_source_before_delete(
                 plan,
@@ -141,19 +213,22 @@ class MockTransferWorkflowAdapter:
                 latest_source_shas,
             )
         except ContractError:
-            return finish_transfer(
+            result = finish_transfer(
                 plan,
                 destination_commit,
                 verified_destination,
                 latest_source_snapshot,
                 latest_source_shas,
             )
+            return self._finalize_job(job, result)
 
+        job.update_progress(85, "Delete sumber")
         # The only delete call site: the refreshed HEAD is mandatory.
         delete_outcome = self.backend.delete_source(
             plan, expected_head_sha=latest_head
         )
-        return finish_transfer(
+        self._request_cancel_at(self.backend, job, "after_delete")
+        result = finish_transfer(
             plan,
             destination_commit,
             verified_destination,
@@ -161,3 +236,4 @@ class MockTransferWorkflowAdapter:
             latest_source_shas,
             delete_outcome,
         )
+        return self._finalize_job(job, result)
