@@ -1,5 +1,6 @@
 """Backup, restore, and process-instance guard tests for local V9 storage."""
 import sqlite3
+from contextlib import closing
 import os
 import tempfile
 import unittest
@@ -52,7 +53,7 @@ class StorageMaintenanceTests(unittest.TestCase):
         self.create_operation(self.source, operation_id)
         result = backup_database(self.source, self.backup_path)
         self.assertEqual(result, self.backup_path.resolve())
-        with sqlite3.connect(result) as conn:
+        with closing(sqlite3.connect(result)) as conn:
             self.assertEqual(conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             self.assertEqual(conn.execute(
                 "SELECT COUNT(*) FROM operations WHERE operation_id=?", (str(operation_id),)
