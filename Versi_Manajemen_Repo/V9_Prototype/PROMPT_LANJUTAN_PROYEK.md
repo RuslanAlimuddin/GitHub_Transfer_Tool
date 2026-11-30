@@ -446,3 +446,30 @@ Prinsip yang harus dipertahankan saat implementasi:
 - In-memory lock tidak melindungi instance aplikasi lain; recovery journal persisten dibutuhkan sebelum transport nyata.
 
 Tugas berikutnya: review rancangan, lalu implementasikan coordinator in-memory saja dengan tes untuk konflik resource, reverse transfer, atomic multi-lock, ownership, exception cleanup, quarantine/reconcile, cancellation, dan shutdown. Tetap di v9-engine-foundation; jangan ubah V8, jangan merge ke main, dan jangan aktifkan GitHub API nyata.
+
+
+## Checkpoint 18 — Concurrency Coordinator in-memory (30 November 2026)
+
+Baca:
+- DESAIN_CONCURRENCY_COORDINATOR_V9.md
+- engine_v9/concurrency.py
+- tests/test_concurrency.py
+- bagian Checkpoint 18 di STATUS_AUDIT_TERKINI.md
+
+Sudah ditambahkan coordinator in-memory thread-safe, atomic multi-resource lock, sorted resource key, FIFO waiting, max_active, owner token, quarantine/reconcile, safe cancellation, shutdown gate, dan recovery records sementara di RAM. Tidak ada TTL auto-release, jaringan, GitHub API, database, atau persistent journal.
+
+PENTING: hasil compileall/unittest belum terkonfirmasi pada commit d0ab586ef63e59cd346f2e28ec80d56e60e928b8. Jalankan seluruh suite pada clone lengkap sebelum menyatakan lulus. Ada 16 tes coordinator baru; 93 total adalah target hitung sementara, bukan hasil tes.
+
+Batas/risko yang belum selesai:
+- Resource key memakai RepositoryIdentity.protection_key. Alias satu repository dalam bentuk ID dan owner/name belum dipadukan; jangan integrasikan sebelum canonical repository identity resolver dirancang.
+- Coordinator tidak mengambil snapshot/preflight; caller harus mengambil lease lebih dahulu, lalu refresh dan validasi ulang.
+- Shutdown tidak memaksa lease aktif berhenti; deadline yang terlewati perlu quarantine_unresolved_on_shutdown dan rekonsiliasi.
+- In-memory hanya melindungi satu proses; persistent recovery journal wajib sebelum transport nyata.
+
+Tugas berikutnya:
+1. Jalankan compileall dan seluruh unittest.
+2. Audit implementasi concurrency, terutama FIFO, atomic multi-lock, lease ownership, quarantine lintas resource, cancel, dan shutdown.
+3. Rancang canonical repository identity resolver.
+4. Integrasikan hanya setelah audit dan tes lulus; tetap mock-only.
+
+Jangan mengubah V8, jangan mengaktifkan GitHub API nyata, dan jangan merge ke main tanpa izin eksplisit.
