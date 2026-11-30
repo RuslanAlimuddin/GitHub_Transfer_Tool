@@ -732,3 +732,35 @@ Tugas berikutnya:
 3. Pastikan cancellation, exception, partial, uncertain, dan shutdown selalu berakhir pada release/quarantine yang tepat.
 4. Tambahkan integration tests dengan mock backend.
 5. Pertahankan V8 tanpa perubahan; jangan aktifkan GitHub API nyata; jangan merge ke main.
+
+
+## Checkpoint 20 — integrasi coordinator ke mock workflow (30 November 2026)
+
+Implementasi:
+- workflow_adapter.py menerima callback on_mutation_started; callback coordinator dijalankan tepat sebelum JobLifecycle menandai batas mutasi dan sebelum backend mock dipanggil.
+- engine_v9/coordinated_workflow.py menambahkan CoordinatedMockTransferWorkflow.
+- Orchestrator memperoleh lock sumber+tujuan secara atomik sebelum membaca snapshot/path SHA final dari MockTransferBackend.
+- Validasi transfer di adapter berjalan setelah lock didapat menggunakan snapshot dan path map terbaru dari backend mock.
+- Hasil SUCCESS/FAILED/CANCELLED/PARTIAL yang remote state-nya diketahui melepaskan lease sesuai aturan; UNCERTAIN dikarantina; FAILED/CANCELLED setelah mutation boundary juga dikarantina.
+- Exception sebelum mutation boundary melepas lease sebagai FAILED; exception setelah boundary mengarantina seluruh resource.
+- Orchestrator menolak source/destination yang ternyata alias repository kanonis sama.
+- engine_v9/__init__.py mengekspor CoordinatedMockTransferWorkflow.
+- tests/test_coordinated_workflow.py menambah 9 integration tests untuk sukses, uncertain, partial known, failed setelah mutasi, preflight exception, safe cancellation, lock conflict, alias same-repository, dan exception setelah mutation boundary.
+
+Verifikasi:
+- GitHub Actions run 46360892831 pada commit 3c392511ac216e5e2be556a78959f1e9f4e19b2a: compileall SUCCESS, unittest **112/112 lulus**, 0 gagal.
+- Satu kegagalan percobaan awal berasal dari fixture preflight yang tidak benar-benar membuat konflik tujuan; fixture diperbaiki dan run berikutnya hijau.
+- Total 112 tes: 77 suite awal + 20 coordinator + 6 identity + 9 coordinated workflow.
+
+Batas:
+- Semua orchestration tetap mock-only. Mock backend bukan bukti integrasi dengan GitHub API.
+- Snapshot/path map diambil dari keadaan in-memory backend setelah lock; adapter masih satu-eksekusi per instance.
+- Pengelolaan antrean UI/worker, lifecycle aplikasi desktop, dan shutdown dengan worker sungguhan belum diimplementasikan.
+- Recovery record masih RAM; crash process dapat menghilangkan karantina. Transport nyata tetap dilarang sampai persistent journal, fencing, dan recovery lintas proses dirancang.
+
+Tugas berikutnya:
+1. Audit koordinasi lifecycle JobLifecycle dan coordinator untuk pembatalan dari UI/worker.
+2. Tambahkan tes contention paralel dua workflow, transfer berlawanan arah, antrean FIFO lintas job, dan shutdown saat workflow aktif.
+3. Audit jalur exception/cleanup pada orchestration agar tidak ada lease bocor.
+4. Rancang persistent recovery journal sebagai desain saja; jangan aktifkan transport nyata.
+5. Pertahankan V8 tanpa perubahan dan jangan merge ke main.
