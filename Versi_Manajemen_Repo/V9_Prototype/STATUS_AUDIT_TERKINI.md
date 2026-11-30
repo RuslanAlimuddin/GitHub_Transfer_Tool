@@ -374,3 +374,38 @@ Implementasi awal berada pada branch `v9-engine-foundation`, bukan digabungkan k
 
 ### Langkah berikutnya
 Lanjutkan Tahap A dengan mock transport dan tes yang memastikan kegagalan/timeout POST tidak menyebabkan pengulangan buta, serta model hasil partial/uncertain. Setelah itu tambahkan validasi path/branch yang lengkap dan uji regresi.
+
+## 16. Checkpoint 10 — perluasan safety harness (30 November 2026)
+
+### Branch dan batas perubahan
+- Branch kerja: `v9-engine-foundation`.
+- Branch masih terpisah dari `main`; tidak ada merge.
+- Perubahan kode hanya di `V9_Prototype/engine_v9/` dan `V9_Prototype/tests/`, selain pembaruan dokumentasi V9.
+- Tidak ada file sumber V8 yang diubah.
+- Tidak ada GitHub API/network request dari kode engine yang dibuat.
+
+### Modul baru
+- `engine_v9/validation.py`: validasi nama branch menurut aturan ref Git dan validasi path portable, termasuk traversal, karakter kontrol, karakter terlarang, trailing dot/spasi, dan nama perangkat Windows (CON, NUL, COM1, dan sejenisnya).
+- `engine_v9/jobs.py`: lifecycle pekerjaan, progres monoton, pembatalan kooperatif, dan status terminal. Permintaan pembatalan sebelum mutasi menghasilkan CANCELLED; setelah mutasi dimulai menghasilkan UNCERTAIN agar aplikasi tidak berpura-pura bahwa server tidak melakukan perubahan.
+- `engine_v9/transport.py`: Protocol transport dan scripted mock deterministik. Tidak ada HTTP client atau jaringan.
+- `tests/test_safety_extensions.py`: 11 tes tambahan.
+- `contracts.py` kini memakai validasi branch/path saat membentuk snapshot, mutation plan, dan path precondition.
+
+### Hasil uji lokal
+Perintah: `python -m unittest discover -s tests -v`
+- **24 tes lulus, 0 gagal.**
+- 13 tes kontrak/policy awal dan 11 tes tambahan.
+- Pengujian tambahan: POST timeout satu kali dan status uncertain; POST 503 tidak diulang; GET timeout retry terbatas; pembatalan sebelum/sesudah mutasi; progres monoton; status PARTIAL/UNCERTAIN; validasi branch/path portable.
+
+Catatan: pengujian dijalankan pada salinan kerja lokal yang merepresentasikan kode branch. Bukan integrasi API, bukan uji GUI, dan belum membuktikan seluruh 15 safety test dalam kontrak. Tidak ada operasi GitHub nyata.
+
+### Risiko/pekerjaan yang belum selesai
+1. Lifecycle masih model sinkron sederhana; belum ada JobManager/thread coordinator atau shutdown aman.
+2. `CANCELLING` sudah didefinisikan sebagai state, tetapi belum dipakai sebagai fase transisi worker aktif.
+3. Transport masih mock; belum ada rate-limit handling, request ID, timeout HTTP, atau rekonsiliasi remote sungguhan.
+4. Validasi portable path merupakan kebijakan konservatif lintas Windows/POSIX; perlu test tambahan untuk Unicode, nama case-insensitive collision, symlink, dan panjang path.
+5. Perlu uji eksplisit untuk precondition move/delete dua repository dan verifikasi ulang source SHA sebelum delete.
+6. Belum ada 15/15 safety gate, ConfigStore, DownloadManager, GitHubClient, atau UI integration.
+
+### Langkah berikutnya
+Perkuat state machine pekerjaan dan test precondition transfer dua repository (source/destination) sebelum membuat GitHubClient. Tetap gunakan mock saja; jangan aktifkan mutasi live atau mengubah V8.
