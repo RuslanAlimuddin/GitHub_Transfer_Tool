@@ -228,14 +228,14 @@ Dokumen ini hanya spesifikasi. Jangan menambahkan SQLite, file database, migrasi
  
 ## Hasil Checkpoint 27 — storage reliability
 
-CI run `46393844284` memverifikasi compileall dan seluruh test suite:
-- 158 test ditemukan.
-- 157 lulus.
+CI run `46394402881` memverifikasi compileall dan seluruh test suite:
+- 159 test ditemukan.
+- 158 lulus.
 - 1 tes native Windows mutex dilewati karena runner adalah Ubuntu.
 - Tidak ada kegagalan.
 
 Kasus baru yang diuji:
-- schema v1 bermigrasi ke v2 tanpa kehilangan operation/resource/event;
+- schema v1 dan v2 bermigrasi ke v3 tanpa kehilangan operation/resource/event;
 - migrasi dapat dijalankan berulang;
 - schema lebih baru ditolak tanpa downgrade;
 - injected migration failure me-rollback index dan version metadata;
@@ -244,7 +244,7 @@ Kasus baru yang diuji:
 - backup corrupt tidak mengganti database aktif;
 - restore tanpa guard ditolak;
 - guard fake menguji duplicate owner, release, dan reacquire;
-- retensi hanya menghapus terminal lama, tidak menghapus unresolved, dan mempertahankan record tepat pada cutoff 90 hari.
+- retensi 90 hari dihitung dari waktu terminal (`updated_at_utc`), hanya menghapus terminal lama, tidak menghapus unresolved, dan mempertahankan record tepat pada cutoff.
 
 Validasi lanjutan yang masih diperlukan:
 - jalankan tes native mutex pada Windows;
