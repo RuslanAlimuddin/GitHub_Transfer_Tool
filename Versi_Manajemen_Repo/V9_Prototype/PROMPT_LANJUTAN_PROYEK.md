@@ -615,3 +615,42 @@ Belum tersedia: application entrypoint/UI integration, SQLite Backup API, retent
 Tugas berikutnya: Tahap 4 migration/schema compatibility, SQLite Backup API + restore verification, single-instance guard Windows, dan retention terminal 90 hari. Semua tetap local/mock-only.
 
 Batas keras: jangan mengubah V8, jangan aktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan eksplisit.
+
+ 
+## Titik lanjut terbaru — Checkpoint 27 (30 November 2026)
+
+Branch aktif: `v9-engine-foundation`.
+
+Baca terlebih dahulu:
+- `STATUS_AUDIT_TERKINI.md` bagian Checkpoint 27.
+- `DESAIN_PERSISTENT_RECOVERY_JOURNAL_V9.md` bagian Checkpoint 27.
+- `TEST_PLAN_PERSISTENT_RECOVERY_JOURNAL_V9.md` bagian hasil Checkpoint 27.
+- `engine_v9/recovery_journal.py`
+- `engine_v9/storage_maintenance.py`
+- `engine_v9/instance_guard.py`
+- `engine_v9/recovery_bootstrap.py`
+- `tests/test_recovery_journal.py`
+- `tests/test_storage_maintenance.py`
+
+Checkpoint 27 selesai pada lapisan storage lokal/mock-only:
+- Migration runner schema v1 → v2, transaksional dan fail-closed.
+- SQLite Backup API, integrity verification, dan restore atomik dengan syarat single-instance guard dipegang.
+- Windows named mutex per-user/session melalui `SingleInstanceGuard`.
+- Retensi 90 hari hanya untuk state terminal; unresolved tidak boleh dihapus.
+- Helper diekspor melalui `engine_v9/__init__.py`.
+
+Verifikasi CI:
+- Run: `46393844284`
+- Commit: `30f4f2277d9f68ca564a5496afcae69f6709b231`
+- Compileall SUCCESS.
+- **158 tests: 157 passed, 1 skipped** (tes native mutex Windows dilewati di runner Ubuntu).
+
+Batas:
+- Native mutex Windows belum diverifikasi pada runner Windows.
+- Storage lifecycle dan recovery bootstrap belum terhubung ke application entrypoint/UI.
+- Belum ada transport/API GitHub nyata, credentials, atau mutasi remote.
+- Jangan mengubah V8 dan jangan merge ke `main` tanpa izin eksplisit.
+
+Tugas berikutnya: Checkpoint 28 — rancang dan implementasikan application host lokal/mock-only dengan startup order yang aman: acquire single-instance guard → open/migrate journal → validate journal → restore unresolved quarantine melalui recovery bootstrap → baru izinkan UI/worker berjalan. Jika satu tahap gagal, UI/worker mutasi tidak boleh aktif dan coordinator harus SAFE_MODE bila integritas journal diragukan. Tambahkan tes startup ordering, startup failure, guard contention, dan clean shutdown. Jangan menghubungkan transport GitHub nyata.
+
+Frasa untuk melanjutkan di percakapan baru: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 27.”**
