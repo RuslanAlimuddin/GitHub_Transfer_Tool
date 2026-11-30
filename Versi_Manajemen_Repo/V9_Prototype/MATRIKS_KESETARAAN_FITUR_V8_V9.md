@@ -296,3 +296,7 @@ Tes adapter khusus: 10 skenario lulus pada harness lokal terisolasi. Pengujian r
 | CI | Workflow read-only compileall + unittest | File tersedia; run belum terlihat saat checkpoint |
 
 Suite diharapkan berisi 56 test methods. Belum boleh dicatat lulus sampai hasil CI atau eksekusi lokal lengkap tersedia. Tidak ada pengujian filesystem Windows/macOS nyata.
+
+
+### Hasil regresi Checkpoint 13
+GitHub Actions run `46357361704` menyelesaikan compileall dan seluruh **56/56 unittest** dengan status SUCCESS pada Ubuntu/Python 3.11. Dua kegagalan integrasi awal telah diperbaiki sebelum run sukses. Belum ada pengujian filesystem Windows/macOS nyata.
