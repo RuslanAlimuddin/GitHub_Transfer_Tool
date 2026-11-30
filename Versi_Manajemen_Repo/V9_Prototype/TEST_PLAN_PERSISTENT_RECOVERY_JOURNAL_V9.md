@@ -503,3 +503,43 @@ Implementasikan API read-only `RecoveryDiagnostics` dengan allowlist field dan u
 - resource repository/branch yang dikarantina;
 - instruksi tindakan manual;
 - tidak ada token, credential, payload file, plan fingerprint, atau raw exception text.
+
+
+## Hasil aktual Checkpoint 36 — RecoveryDiagnostics read-only
+
+Status: **DIUJI LULUS pada CI Ubuntu dan Windows**.
+
+CI final:
+- Run: [46522975223](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46522975223)
+- Commit: `5c2199003445dba365468bbbdc12106f6148fb94`
+- Ubuntu: **215 tests, 214 passed, 1 skipped** (native Windows mutex).
+- Windows: **215 tests, 215 passed**.
+- Compileall SUCCESS pada kedua platform.
+
+### Kontrak API
+- Entry point: `RecoveryDiagnostics(host).snapshot()`.
+- Report: immutable `RecoveryDiagnosticReport`, `contract_version=1`.
+- Serializer: `to_dict()`, hanya mengeluarkan field yang ditetapkan kontrak.
+- Status host, SAFE_MODE, journal available/error code, operasi unresolved, resource, last stage, remote outcome, dan next action disediakan.
+- Nilai state/stage/outcome/resource state difilter melalui allowlist.
+
+### Kasus uji dan hasil
+| Kasus | Pemeriksaan | Hasil |
+|---|---|---|
+| Operasi LEASED | ID, state, stage, outcome, resource tersedia | Lulus |
+| Operasi MUTATION_STARTED | Ditandai perlu rekonsiliasi manual | Lulus |
+| Operasi QUARANTINED | Status karantina dan tindakan manual tersedia | Lulus |
+| Data sensitif pada event details | Token, file content, authorization, raw exception, plan fingerprint tidak muncul | Lulus |
+| Read-only | Journal recovery rows dan coordinator snapshot sama sebelum/sesudah | Lulus |
+| Determinisme | Dua snapshot berulang menghasilkan report sama | Lulus |
+| Overlap klaim resource + SAFE_MODE | SAFE_MODE terlapor, coordinator tidak berubah | Lulus |
+| Journal corrupt | Error generik, file tidak dibuat ulang/ditimpa | Lulus |
+
+### Batas kontrak
+- API tidak mengubah SAFE_MODE, journal, quarantine, lease, host lifecycle, atau remote state.
+- API tidak melakukan retry, reconciliation, release, atau checkpoint.
+- Jika journal corrupt/unreadable, caller menerima status tidak tersedia dan kode tindakan aman; perbaikan dilakukan melalui prosedur terpisah.
+- Kontrak ini belum menjadi tampilan UI dan belum mengaktifkan kontrol manual apa pun.
+
+### Target Checkpoint 37
+Rancang presentasi Recovery Center read-only berdasarkan kontrak ini. Uji pemetaan label Indonesia, peringatan SAFE_MODE, status journal tidak tersedia, dan penjelasan tindakan manual. Tidak boleh ada tombol yang mengubah state atau menghubungi GitHub pada checkpoint presentasi.
