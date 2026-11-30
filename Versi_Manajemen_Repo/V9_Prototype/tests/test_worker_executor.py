@@ -44,6 +44,18 @@ class WorkerExecutorTests(unittest.TestCase):
             **kwargs,
         )
 
+    def test_reject_non_finite_shutdown_timeout(self):
+        from math import inf, nan
+        queue = HostWorkerQueue()
+        with self.assertRaises(ValueError):
+            WorkerExecutor(queue)
+            # Deadline construction rejects values that could disable shutdown.
+            from engine_v9.worker_executor import ShutdownDeadline
+            ShutdownDeadline.after(inf)
+        from engine_v9.worker_executor import ShutdownDeadline
+        with self.assertRaises(ValueError):
+            ShutdownDeadline.after(nan)
+
     def test_executor_consumes_queue_and_finishes_job(self):
         queue = HostWorkerQueue()
         executor = WorkerExecutor(queue, max_workers=2)
