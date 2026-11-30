@@ -41,7 +41,15 @@ class TkinterRootLifecycleAdapter:
         self._assert_main_thread()
         if self._destroyed:
             raise RuntimeError("Root sudah dihancurkan.")
-        return self._root.after(milliseconds, callback)
+        if not callable(callback):
+            raise TypeError("callback after harus callable.")
+
+        def guarded_callback():
+            self._assert_main_thread()
+            if not self._destroyed:
+                callback()
+
+        return self._root.after(milliseconds, guarded_callback)
 
     def after_cancel(self, after_id) -> None:
         self._assert_main_thread()
