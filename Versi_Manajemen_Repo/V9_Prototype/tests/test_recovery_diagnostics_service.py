@@ -2,7 +2,7 @@
 import threading
 import time
 import unittest
-from dataclasses import dataclass
+from engine_v9.recovery_diagnostics import RecoveryDiagnosticReport
 
 from engine_v9.recovery_diagnostics_service import (
     RecoveryDiagnosticsService,
@@ -12,17 +12,18 @@ from engine_v9.recovery_diagnostics_service import (
 from engine_v9.worker_executor import ShutdownDeadline
 
 
-@dataclass(frozen=True)
-class FakeReport:
-    host_state: str = "ready"
-    safe_mode: bool = False
-    safe_reason_code: str = "NONE"
-    journal_available: bool = True
-    journal_error_code: str = "NONE"
-    unresolved_operations: tuple = ()
-    quarantined_resources: tuple = ()
-    next_action: str = "NO_RECOVERY_ACTION_REQUIRED"
-    contract_version: int = 1
+def make_report():
+    return RecoveryDiagnosticReport(
+        contract_version=1,
+        host_state="ready",
+        safe_mode=False,
+        safe_reason_code="NONE",
+        journal_available=True,
+        journal_error_code="NONE",
+        unresolved_operations=(),
+        quarantined_resources=(),
+        next_action="NO_RECOVERY_ACTION_REQUIRED",
+    )
 
 
 class BlockingDiagnostics:
@@ -45,7 +46,7 @@ class BlockingDiagnostics:
             self.release.wait(2)
         with self.lock:
             self.active -= 1
-        return FakeReport()
+        return make_report()
 
 
 class ImmediateDiagnostics:
