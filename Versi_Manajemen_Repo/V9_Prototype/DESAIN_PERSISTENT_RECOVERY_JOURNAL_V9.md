@@ -362,3 +362,19 @@ Item yang telah diambil tetapi belum mulai tetap dapat dibatalkan. Item yang sud
 - Host melakukan WAL checkpoint setelah worker berhenti.
 
 CI matrix Ubuntu + Windows lulus pada run `46406018737`: 178 tests di kedua platform; Ubuntu 1 skip untuk native mutex, Windows seluruh 178 lulus termasuk native named mutex.
+
+
+### Checkpoint 31 — Worker executor dan deadline shutdown
+
+WorkerExecutor menjalankan item HostWorkerQueue pada thread terbatas. ApplicationHost menggunakan satu ShutdownDeadline absolut berbasis monotonic clock untuk semua join. Deadline tidak menghentikan thread secara paksa.
+
+Jika worker belum berhenti saat deadline:
+- job aktif sudah menerima cooperative cancellation dari queue;
+- job pasca-mutation tetap harus menyelesaikan rekonsiliasi dan tidak boleh dilabel CANCELLED;
+- host tetap STOPPING;
+- single-instance guard dan journal tetap dimiliki host;
+- WAL checkpoint dan pelepasan guard ditunda sampai semua worker berhenti.
+
+Keputusan mempertahankan guard penting: tanpa itu, instance kedua dapat memulai recovery ketika thread pertama masih mungkin menulis terminal journal event atau menyelesaikan operasi. Jika worker kemudian berhenti, shutdown dapat dipanggil lagi untuk menyelesaikan cleanup. Jika proses mengalami hard crash, durable mutation barrier dan startup recovery tetap menjadi mekanisme pemulihan; thread daemon tidak menggantikan mekanisme tersebut.
+
+Deadline harus finite dan positif. Tidak ada force-kill thread, retry otomatis, atau transport nyata.
