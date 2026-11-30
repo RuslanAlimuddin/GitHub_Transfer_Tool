@@ -31,7 +31,11 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
 
     def _shutdown(self):
         if self.host.state.value not in {"stopped", "new"}:
-            self.host.shutdown()
+            try:
+                self.host.shutdown()
+            except RuntimeError:
+                # Corrupt-journal test intentionally leaves the host fail-closed.
+                pass
 
     def _add_operation(self, state, repository, branch, *, outcome="not_started"):
         operation_id = uuid4()
