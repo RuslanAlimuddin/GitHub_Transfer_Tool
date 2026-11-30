@@ -31,6 +31,7 @@ class RecoveryBootstrap:
             self.journal.validate()
             unresolved = self.journal.list_recovery_operations()
             restored = []
+            resource_owners = {}
             # Read and validate every operation before changing coordinator state.
             for summary in unresolved:
                 operation_id = UUID(summary["operation_id"])
@@ -42,7 +43,14 @@ class RecoveryBootstrap:
                     if not isinstance(repository_key, str) or not repository_key.strip():
                         raise JournalIntegrityError("Journal berisi repository_key kosong.")
                     validate_branch_name(branch_name)
-                    resources.append(BranchResource(repository_key, branch_name))
+                    resource = BranchResource(repository_key, branch_name)
+                    previous_owner = resource_owners.get(resource)
+                    if previous_owner is not None and previous_owner != operation_id:
+                        raise JournalIntegrityError(
+                            "Dua operation unresolved mengklaim resource yang sama; SAFE_MODE global wajib diaktifkan."
+                        )
+                    resource_owners[resource] = operation_id
+                    resources.append(resource)
                 if not resources:
                     raise JournalIntegrityError(
                         "Operation unresolved tidak memiliki resource; SAFE_MODE global wajib diaktifkan."
