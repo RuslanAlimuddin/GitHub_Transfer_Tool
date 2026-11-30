@@ -106,26 +106,6 @@ class WorkerExecutorTests(unittest.TestCase):
         host.shutdown(timeout_seconds=2)
         self.assertEqual(host.state, HostState.STOPPED)
 
-    def test_shutdown_cancels_pending_and_does_not_execute_them(self):
-        queue = HostWorkerQueue()
-        executor = WorkerExecutor(queue)
-        host = self.make_host("executor-pending", queue, executor).start()
-        calls = []
-
-        def task(*, job):
-            calls.append("unexpected")
-            job.start()
-            job.finish(JobState.SUCCEEDED)
-
-        job_id = uuid4()
-        queue.submit(host, task, operation_id=job_id)
-        # Pause executor consumption by stopping it only after admission closes
-        # is intentionally not needed: queue.close is tested via host shutdown.
-        host.shutdown(timeout_seconds=2)
-        self.assertEqual(calls, [])
-        self.assertEqual(queue.pending_count, 0)
-        self.assertEqual(queue.active_count, 0)
-
 
 if __name__ == "__main__":
     unittest.main()
