@@ -1,5 +1,6 @@
 """Backup, restore, and process-instance guard tests for local V9 storage."""
 import sqlite3
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -110,6 +111,15 @@ class StorageMaintenanceTests(unittest.TestCase):
         self.assertEqual(default_mutex_name("Bos"), default_mutex_name("bos"))
         self.assertNotEqual(default_mutex_name("user-a"), default_mutex_name("user-b"))
         self.assertTrue(default_mutex_name("Bos").startswith("Local\\GitHubTransferTool.V9."))
+
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows mutex test requires Windows.")
+    def test_native_windows_mutex_rejects_second_guard(self):
+        name = "Local\\GitHubTransferTool.V9.test.native"
+        first = SingleInstanceGuard(name).acquire()
+        self.addCleanup(first.close)
+        with self.assertRaises(InstanceAlreadyRunning):
+            SingleInstanceGuard(name).acquire()
 
 
 if __name__ == "__main__":
