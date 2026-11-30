@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 from uuid import UUID
@@ -374,6 +374,41 @@ class SQLiteRecoveryJournal:
                 return {**dict(row), "resources": [dict(x) for x in resources]}
         except sqlite3.DatabaseError as exc:
             raise JournalIntegrityError("Gagal membaca journal; SAFE_MODE global wajib diaktifkan.") from exc
+
+    def prune_terminal_history(
+        self, *, older_than_days: int = 90, now: datetime | None = None,
+        batch_size: int = 500,
+    ) -> int:
+        """Delete only old terminal history; unresolved operations are never eligible."""
+        if isinstance(older_than_days, bool) or not isinstance(older_than_days, int) or older_than_days < 1:
+            raise ValueError("older_than_days harus bilangan bulat >= 1.")
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
+            raise ValueError("batch_size harus bilangan bulat >= 1.")
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("now harus datetime dengan zona waktu.")
+        cutoff = (current.astimezone(timezone.utc) - timedelta(days=older_than_days))
+        cutoff_text = cutoff.isoformat(timespec="microseconds").replace("+00:00", "Z")
+        states = tuple(sorted(_TERMINAL_STATES))
+        placeholders = ",".join("?" for _ in states)
+        deleted = 0
+        with self._transaction() as tx:
+            while True:
+                rows = tx.execute(
+                    "SELECT operation_id FROM operations "
+                    f"WHERE state IN ({placeholders}) AND created_at_utc < ? "
+                    "ORDER BY created_at_utc LIMIT ?",
+                    (*states, cutoff_text, batch_size),
+                ).fetchall()
+                if not rows:
+                    break
+                operation_ids = [row["operation_id"] for row in rows]
+                marks = ",".join("?" for _ in operation_ids)
+                tx.execute(f"DELETE FROM operation_events WHERE operation_id IN ({marks})", operation_ids)
+                tx.execute(f"DELETE FROM operation_resources WHERE operation_id IN ({marks})", operation_ids)
+                tx.execute(f"DELETE FROM operations WHERE operation_id IN ({marks})", operation_ids)
+                deleted += len(operation_ids)
+        return deleted
 
     def list_recovery_operations(self) -> list[dict]:
         try:
