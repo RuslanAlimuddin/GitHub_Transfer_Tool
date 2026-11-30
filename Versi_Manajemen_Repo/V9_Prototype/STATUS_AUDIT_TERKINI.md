@@ -409,3 +409,40 @@ Catatan: pengujian dijalankan pada salinan kerja lokal yang merepresentasikan ko
 
 ### Langkah berikutnya
 Perkuat state machine pekerjaan dan test precondition transfer dua repository (source/destination) sebelum membuat GitHubClient. Tetap gunakan mock saja; jangan aktifkan mutasi live atau mengubah V8.
+
+
+## 17. Checkpoint 11 — kontrak transfer lintas repository (30 November 2026)
+
+### Koreksi verifikasi sebelumnya
+Saat membaca ulang branch, ditemukan kesalahan sintaks pada `validation.py` dan tes karakter kontrol yang sebelumnya memeriksa teks literal `\x01`, bukan karakter kontrol sebenarnya. Keduanya telah diperbaiki. Karena itu, klaim hasil uji pada Checkpoint 10 tidak dijadikan pengganti pengujian ulang. Suite dijalankan ulang pada salinan kerja lokal yang direkonstruksi dari file branch.
+
+### Implementasi
+- `engine_v9/validation.py`: validasi backslash dan karakter kontrol sudah memiliki blok validasi yang benar.
+- `tests/test_safety_extensions.py`: menguji karakter kontrol nyata pada nama branch dan path.
+- `engine_v9/transfer.py`: menambahkan `TransferItem`, `TransferPlan`, `validate_transfer_plan()`, `verify_destination_and_source_before_delete()`, `SourceDeleteOutcome`, dan `finish_transfer()`.
+- `engine_v9/__init__.py`: mengekspor kontrak transfer.
+- `tests/test_transfer.py`: pengujian skenario transfer lintas dua repository.
+
+### Aturan transfer yang dikunci
+1. Snapshot sumber dan tujuan diverifikasi terpisah: repository identity, branch, HEAD, path sumber SHA, serta tujuan harus terbukti belum ada.
+2. Transfer folder yang memerlukan daftar menyeluruh ditolak jika salah satu tree truncated.
+3. Untuk move, commit tujuan dan blob setiap file harus diverifikasi sebelum sumber boleh masuk tahap penghapusan.
+4. Sebelum delete, snapshot sumber terbaru dibaca dan SHA setiap file sumber harus tetap sama. Jika ada perubahan, sumber tidak boleh dihapus.
+5. Jika copy berhasil tetapi delete gagal, hasil PARTIAL dan salinan tujuan dipertahankan.
+6. Jika hasil delete tidak pasti atau tidak dikenal, hasil UNCERTAIN; jangan mengulang delete sebelum rekonsiliasi.
+7. Copy-only tidak membutuhkan tahap delete sumber.
+
+### Hasil uji lokal
+- `python -m unittest discover -s tests -v`: **38 tes lulus, 0 gagal**.
+- `python -m compileall -q engine_v9 tests`: berhasil.
+- Pengujian lokal memakai salinan kerja dari file branch yang diperiksa; bukan integrasi API atau uji GUI.
+
+### Batas dan risiko
+- Transfer masih kontrak/model hasil; belum ada adapter GitHub, tidak ada HTTP, dan tidak ada mutasi remote.
+- Belum ada job coordinator yang menserialisasi mutasi pada repository/branch sama.
+- Pemeriksaan SHA blob tujuan diasumsikan sebagai bukti konten identik; implementasi GitHub kelak harus benar-benar membaca metadata/objek tujuan dan tidak hanya mempercayai respons commit.
+- Kebijakan transfer folder dan path collision masih perlu diuji untuk Unicode normalization dan case-insensitive collision.
+- Seluruh 15 safety gate belum selesai.
+
+### Langkah berikutnya
+Buat mock workflow adapter untuk simulasi urutan copy → verifikasi tujuan → refresh sumber → delete dengan expected latest HEAD, termasuk memastikan tidak ada pemanggilan delete pada semua jalur conflict/partial/uncertain. Tetap tanpa jaringan dan tanpa perubahan V8.
