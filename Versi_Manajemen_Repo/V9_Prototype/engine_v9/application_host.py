@@ -144,6 +144,10 @@ class ApplicationHost:
             except Exception:
                 pass
             try:
+                self._checkpoint_journal()
+            except Exception:
+                pass
+            try:
                 self._release_guard()
             except Exception:
                 pass
@@ -172,6 +176,10 @@ class ApplicationHost:
                 self.ui_active = False
         if errors:
             raise RuntimeError("Komponen UI/worker gagal dihentikan seluruhnya.") from errors[0]
+
+    def _checkpoint_journal(self) -> None:
+        if self.journal is not None:
+            self.journal.checkpoint()
 
     def _close_job_queue(self) -> None:
         if self.job_queue is not None:
@@ -207,6 +215,10 @@ class ApplicationHost:
             # Any lease that did not finish by shutdown remains quarantined in
             # memory. Its durable unresolved journal row is recovered next launch.
             self.coordinator.quarantine_unresolved_on_shutdown("application_shutdown")
+            try:
+                self._checkpoint_journal()
+            except Exception as exc:
+                errors.append(exc)
         finally:
             try:
                 self._release_guard()
