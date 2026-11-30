@@ -14,7 +14,7 @@ from typing import Iterable
 from uuid import UUID
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_BUSY_TIMEOUT_MS = 2500
 _OPERATION_STATES = {
     "PENDING", "LEASED", "MUTATION_STARTED", "SUCCEEDED", "FAILED",
@@ -116,7 +116,8 @@ class SQLiteRecoveryJournal:
                 if str(mode).lower() != "wal":
                     raise JournalIntegrityError("SQLite WAL tidak tersedia; journal tidak dibuka.")
                 if not existed:
-                    with self._transaction() as tx:
+                    conn.execute("BEGIN IMMEDIATE")
+                    try:
                         statements = [
                             """CREATE TABLE journal_meta (
                                 key TEXT PRIMARY KEY, value TEXT NOT NULL
@@ -147,10 +148,18 @@ class SQLiteRecoveryJournal:
                                 UNIQUE(operation_id, sequence_no),
                                 UNIQUE(operation_id, idempotency_key)
                             )""",
-                            "INSERT INTO journal_meta(key, value) VALUES ('schema_version', '1')",
+                            "CREATE INDEX idx_operations_retention ON operations(state, created_at_utc)",
+                            "INSERT INTO journal_meta(key, value) VALUES ('schema_version', '2')",
                         ]
                         for statement in statements:
-                            tx.execute(statement)
+                            conn.execute(statement)
+                        conn.commit()
+                    except Exception:
+                        if conn.in_transaction:
+                            conn.rollback()
+                        raise
+                else:
+                    self._run_migrations(conn)
                 self._validate_connection(conn)
             finally:
                 conn.close()
@@ -158,6 +167,52 @@ class SQLiteRecoveryJournal:
             raise
         except (sqlite3.DatabaseError, OSError) as exc:
             raise JournalIntegrityError("Journal tidak dapat dibuka/divalidasi; SAFE_MODE global wajib diaktifkan.") from exc
+
+    @staticmethod
+    def _run_migrations(conn: sqlite3.Connection) -> None:
+        """Apply ordered, transactional schema upgrades; never downgrade unknown DBs."""
+        try:
+            row = conn.execute(
+                "SELECT value FROM journal_meta WHERE key='schema_version'"
+            ).fetchone()
+            if row is None:
+                raise JournalIntegrityError("Versi schema tidak tercatat; SAFE_MODE global wajib diaktifkan.")
+            version = int(row[0])
+            if version > SCHEMA_VERSION:
+                raise JournalIntegrityError(
+                    "Journal dibuat oleh versi aplikasi lebih baru; downgrade ditolak."
+                )
+            if version < 1:
+                raise JournalIntegrityError("Versi schema tidak didukung; SAFE_MODE global wajib diaktifkan.")
+            while version < SCHEMA_VERSION:
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    if version == 1:
+                        # v2 adds an index used by bounded terminal-history retention.
+                        # CREATE IF NOT EXISTS makes this migration safely repeatable.
+                        conn.execute(
+                            "CREATE INDEX IF NOT EXISTS idx_operations_retention "
+                            "ON operations(state, created_at_utc)"
+                        )
+                        conn.execute(
+                            "UPDATE journal_meta SET value='2' WHERE key='schema_version'"
+                        )
+                        version = 2
+                    else:
+                        raise JournalIntegrityError(
+                            "Tidak ada jalur migrasi untuk schema %s." % version
+                        )
+                    conn.commit()
+                except Exception:
+                    if conn.in_transaction:
+                        conn.rollback()
+                    raise
+        except JournalIntegrityError:
+            raise
+        except (sqlite3.DatabaseError, ValueError, TypeError) as exc:
+            raise JournalIntegrityError(
+                "Migrasi schema gagal; SAFE_MODE global wajib diaktifkan."
+            ) from exc
 
     @staticmethod
     def _validate_connection(conn: sqlite3.Connection) -> None:
