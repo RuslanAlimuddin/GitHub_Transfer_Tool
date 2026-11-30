@@ -203,9 +203,12 @@ class ApplicationHost:
             self.job_queue.close()
 
     def _release_guard(self) -> None:
-        guard, self.guard = self.guard, None
+        guard = self.guard
         if guard is not None:
+            # Retain the handle if close fails so a later shutdown attempt can
+            # retry; never forget ownership while the OS guard may still exist.
             guard.close()
+            self.guard = None
 
     def shutdown(self, timeout_seconds=None) -> None:
         if self.state is HostState.STOPPED:
@@ -241,17 +244,26 @@ class ApplicationHost:
                 self._checkpoint_journal()
             except Exception as exc:
                 errors.append(exc)
+                self.coordinator.enter_safe_mode(
+                    "Shutdown journal checkpoint failed: " + type(exc).__name__
+                )
         finally:
             if self.worker_executor is None or not self.worker_executor.alive_workers:
-                try:
-                    self._release_guard()
-                except Exception as exc:
-                    errors.append(exc)
+                # The per-user guard is the serialization boundary for journal
+                # access. Keep it held until every shutdown/close step succeeds.
+                if not errors:
+                    try:
+                        self._release_guard()
+                    except Exception as exc:
+                        errors.append(exc)
+                        self.coordinator.enter_safe_mode(
+                            "Application guard release failed: " + type(exc).__name__
+                        )
                 self.state = HostState.STOPPED if not errors else HostState.STOPPING
                 if not errors:
                     self.shutdown_deadline = None
         if errors:
-            raise RuntimeError("Shutdown V9 selesai dengan error cleanup.") from errors[0]
+            raise RuntimeError("Shutdown V9 belum aman diselesaikan; guard dipertahankan.") from errors[0]
     def __enter__(self) -> "ApplicationHost":
         return self.start()
 
