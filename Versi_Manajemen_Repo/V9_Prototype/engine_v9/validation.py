@@ -26,7 +26,6 @@ def validate_repository_path(path: str) -> str:
     """Validasi path relatif POSIX sekaligus aman untuk nama file Windows."""
     if not isinstance(path, str) or not path or path.startswith("/") or path.endswith("/"):
         raise ContractError("Path harus berupa path relatif yang tidak kosong.")
-    if "\\\\" in path or _CONTROL.search(path):
     if "\\" in path or _CONTROL.search(path):
     parts = path.split("/")
     for part in parts:
