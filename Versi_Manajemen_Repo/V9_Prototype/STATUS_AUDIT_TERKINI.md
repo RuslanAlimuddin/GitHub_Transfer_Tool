@@ -1765,3 +1765,63 @@ Checkpoint 36 **LULUS** pada CI Ubuntu dan Windows. Kontrak RecoveryDiagnostics 
 
 ### Langkah berikutnya — Checkpoint 37
 Rancang kontrak presentasi Recovery Center pada lapisan UI terpisah: pemetaan kode tindakan ke teks sederhana, tampilan operasi dan resource yang dikarantina, status journal tidak tersedia, serta peringatan SAFE_MODE. Tetap gunakan data mock/diagnostik; jangan menambahkan tombol reconciliation, retry, release, atau operasi GitHub nyata sebelum alur manual recovery diaudit dan disetujui.
+
+
+## 14. Checkpoint 37 — kontrak presentasi Recovery Center read-only (1 Desember 2026)
+
+### Tujuan
+Menyusun lapisan presentasi bahasa Indonesia untuk Recovery Center tanpa integrasi desktop UI dan tanpa memberikan aksi yang mengubah status recovery.
+
+### Implementasi
+File baru:
+- `engine_v9/recovery_center_presentation.py`
+- `tests/test_recovery_center_presentation.py`
+- `DESAIN_RECOVERY_CENTER_V9.md`
+
+Entry point:
+- `build_recovery_center_view(diagnostics_report)`
+
+View-model immutable:
+- `RecoveryCenterView`
+- `RecoveryCenterBanner`
+- `RecoveryCenterOperation`
+- `RecoveryCenterResource`
+
+View-model menampilkan status host, banner SAFE_MODE, status journal, ringkasan operasi, operasi unresolved, resource karantina, dan petunjuk manual. Kontrak eksplisit menetapkan `read_only=True` dan `available_actions=()`. Modul tidak memakai Tkinter dan tidak memegang host/coordinator/journal.
+
+### Pemetaan dan keselamatan
+- Status host, operasi, tahap, resource, dan remote outcome diterjemahkan menjadi label bahasa Indonesia.
+- SAFE_MODE menghasilkan banner kritis yang menjelaskan bahwa pekerjaan baru diblokir.
+- Journal tidak tersedia/rusak menghasilkan banner kritis dan larangan mengaktifkan perubahan.
+- Remote outcome `unknown` menampilkan peringatan **JANGAN ulangi operasi secara otomatis**.
+- Kode yang tidak dikenal ditampilkan sebagai status generik dan panduan manual fail-closed; string kode asing tidak diteruskan ke layar.
+- Tidak ada tombol retry, reconciliation, release quarantine, restore, force shutdown, atau aksi GitHub.
+
+### Pengujian
+Enam tes baru:
+1. SAFE_MODE + journal unavailable menghasilkan dua banner kritis dan panduan penghentian perubahan.
+2. Remote outcome unknown memberi peringatan eksplisit agar tidak retry otomatis.
+3. LEASED, MUTATION_STARTED, QUARANTINED, serta tahap operasi dipetakan ke label Indonesia.
+4. Host belum siap dan daftar operasi kosong menampilkan pesan yang tepat.
+5. Kode asing tidak bocor; fallback bersifat generik dan fail-closed.
+6. Input selain RecoveryDiagnosticReport ditolak.
+
+### CI final
+- Run: [46523554686](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46523554686)
+- Commit diuji: `090be0c21d8c078828910004f8f289c00b7c5291`
+- Ubuntu: **221 tests, 220 passed, 1 skipped** (uji native Windows mutex).
+- Windows: **221 tests, 221 passed**.
+- Compileall: SUCCESS pada Ubuntu dan Windows.
+- Kedua job: SUCCESS.
+
+### Batasan
+- Ini kontrak view-model/presentasi, bukan halaman Tkinter yang aktif.
+- Tidak ada uji visual/manual GUI pada checkpoint ini.
+- Modul tidak mengubah RecoveryDiagnostics, journal, coordinator, host lifecycle, atau status operasi.
+- Tidak ada API/HTTP GitHub, credentials, remote mutation, perubahan V8, atau merge ke `main`.
+
+### Kesimpulan
+Checkpoint 37 **LULUS** pada CI Ubuntu dan Windows. Recovery Center kini memiliki kontrak presentasi bahasa Indonesia yang read-only dan aman, termasuk peringatan hasil remote yang belum diketahui. Integrasi UI desktop sengaja ditunda.
+
+### Langkah berikutnya — Checkpoint 38
+Audit kesiapan integrasi Recovery Center sebagai halaman informatif di shell Tkinter V9. Periksa sistem skin, navigasi, lifecycle, dan pemisahan UI/engine. Rancang adapter penyedia snapshot yang tidak memegang kemampuan mutasi. Jangan tambahkan kontrol recovery, jangan hubungkan GitHub transport/API, dan jangan mengubah V8.
