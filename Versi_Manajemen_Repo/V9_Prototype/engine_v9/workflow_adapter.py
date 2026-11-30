@@ -139,6 +139,7 @@ class MockTransferWorkflowAdapter:
         source_path_shas: dict[str, str | None],
         destination_path_shas: dict[str, str | None],
         job: JobLifecycle | None = None,
+        on_mutation_started=None,
     ) -> OperationResult:
         if not isinstance(self.backend, MockTransferBackend):
             raise TypeError("MockTransferWorkflowAdapter hanya menerima MockTransferBackend.")
@@ -175,7 +176,9 @@ class MockTransferWorkflowAdapter:
                 remaining_steps=("Jalankan ulang setelah pengguna meninjau rencana.",),
             )
 
-        # Copy is the first mutation; after this point cancellation requires reconciliation.
+        # Copy is the first mutation; coordinator callback must mark the lease first.
+        if on_mutation_started is not None:
+            on_mutation_started()
         job.mark_mutation_started()
         job.update_progress(20, "Copy tujuan")
         try:
