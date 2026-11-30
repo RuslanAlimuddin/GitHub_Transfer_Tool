@@ -10,6 +10,7 @@ from .concurrency import ConcurrencyCoordinator
 from .instance_guard import SingleInstanceGuard
 from .recovery_bootstrap import RecoveryBootstrap, RecoveryStartupError
 from .recovery_journal import SQLiteRecoveryJournal
+from .worker_executor import ShutdownDeadline, ShutdownDeadlineExceeded, WorkerExecutor
 
 
 class HostState(str, Enum):
@@ -53,6 +54,8 @@ class ApplicationHost:
         ui_stop: Callable[[], object] | None = None,
         worker_stop: Callable[[], object] | None = None,
         job_queue=None,
+        worker_executor: WorkerExecutor | None = None,
+        shutdown_timeout_seconds: float = 5.0,
         retention_days: int = 90,
     ):
         if isinstance(retention_days, bool) or not isinstance(retention_days, int) or retention_days < 1:
@@ -69,7 +72,13 @@ class ApplicationHost:
         self._worker_stop = worker_stop or (lambda: None)
         if job_queue is not None and not callable(getattr(job_queue, "close", None)):
             raise TypeError("job_queue harus menyediakan close().")
+        if isinstance(shutdown_timeout_seconds, bool) or not isinstance(shutdown_timeout_seconds, (int, float)) or shutdown_timeout_seconds <= 0:
+            raise ValueError("shutdown_timeout_seconds harus positif.")
+        if worker_executor is not None and worker_executor.queue is not job_queue:
+            raise ValueError("worker_executor harus memakai job_queue yang sama dengan host.")
         self.job_queue = job_queue
+        self.worker_executor = worker_executor
+        self.shutdown_timeout_seconds = float(shutdown_timeout_seconds)
         self.retention_days = retention_days
         self.state = HostState.NEW
         self.guard = None
@@ -126,6 +135,8 @@ class ApplicationHost:
             self._ui_start()
             self.worker_active = True
             self._worker_start()
+            if self.worker_executor is not None:
+                self.worker_executor.start()
             with self._lifecycle_lock:
                 self.state = HostState.READY
                 self._accepting_jobs = True
@@ -137,6 +148,11 @@ class ApplicationHost:
             self.coordinator.enter_safe_mode("Application startup gagal: " + type(exc).__name__)
             try:
                 self._close_job_queue()
+            except Exception:
+                pass
+            try:
+                if self.worker_executor is not None and self.worker_executor.is_started:
+                    self.worker_executor.stop(ShutdownDeadline.after(self.shutdown_timeout_seconds))
             except Exception:
                 pass
             try:
@@ -190,44 +206,49 @@ class ApplicationHost:
         if guard is not None:
             guard.close()
 
-    def shutdown(self) -> None:
+    def shutdown(self, timeout_seconds=None) -> None:
         if self.state is HostState.STOPPED:
             return
         if self.state is HostState.NEW:
             self.state = HostState.STOPPED
             return
+        timeout = self.shutdown_timeout_seconds if timeout_seconds is None else timeout_seconds
+        deadline = ShutdownDeadline.after(timeout)
         with self._lifecycle_lock:
             self._accepting_jobs = False
             self.state = HostState.STOPPING
         errors = []
         try:
-            # The host admission gate is already closed. Cancel queued work before
-            # coordinator shutdown so pending jobs never start during teardown.
             self._close_job_queue()
         except Exception as exc:
             errors.append(exc)
         try:
             self.coordinator.begin_shutdown()
+            if self.worker_executor is not None and self.worker_executor.is_started:
+                try:
+                    self.worker_executor.stop(deadline)
+                except ShutdownDeadlineExceeded:
+                    self.coordinator.quarantine_unresolved_on_shutdown("shutdown_deadline_exceeded")
+                    self.shutdown_deadline = deadline
+                    raise
             try:
                 self._stop_activated_components()
             except Exception as exc:
                 errors.append(exc)
-            # Any lease that did not finish by shutdown remains quarantined in
-            # memory. Its durable unresolved journal row is recovered next launch.
             self.coordinator.quarantine_unresolved_on_shutdown("application_shutdown")
             try:
                 self._checkpoint_journal()
             except Exception as exc:
                 errors.append(exc)
         finally:
-            try:
-                self._release_guard()
-            except Exception as exc:
-                errors.append(exc)
-            self.state = HostState.STOPPED
+            if self.worker_executor is None or not self.worker_executor.alive_workers:
+                try:
+                    self._release_guard()
+                except Exception as exc:
+                    errors.append(exc)
+                self.state = HostState.STOPPED if not errors else HostState.STOPPING
         if errors:
             raise RuntimeError("Shutdown V9 selesai dengan error cleanup.") from errors[0]
-
     def __enter__(self) -> "ApplicationHost":
         return self.start()
 
