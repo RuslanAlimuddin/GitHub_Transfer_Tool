@@ -122,7 +122,7 @@ class SQLiteRecoveryJournal:
                 raise JournalIntegrityError(
                     "File journal tidak dapat dibaca; SAFE_MODE global wajib diaktifkan."
                 ) from exc
-            if header != b"SQLite format 3\\x00":
+            if header != b"SQLite format 3\x00":
                 raise JournalIntegrityError(
                     "Header database bukan SQLite; file lama tidak boleh ditimpa."
                 )
