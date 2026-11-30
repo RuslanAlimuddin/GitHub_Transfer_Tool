@@ -207,3 +207,31 @@ Rancang spesifikasi kontrak adapter/engine V9 sebelum membuat kode:
 7. Download Manager dengan collision policy dan penulisan sementara atomik.
 
 Jangan mengubah V8. Jangan menghubungkan operasi nyata sebelum kontrak dan pengujian keselamatan ditetapkan.
+
+
+## Checkpoint 08 — rancangan kontrak Engine V9 (30 November 2026)
+
+Dokumen spesifikasi utama: `KONTRAK_ENGINE_V9.md`. Baca dokumen ini sebelum menulis kode engine.
+
+Rancangan menetapkan:
+- Satu mesin layanan bersama untuk seluruh skin.
+- Repository/Branch/Tree Snapshot immutable.
+- MutationPlan dengan expected HEAD SHA, expected path SHA/state, dan fingerprint preview.
+- Mutasi berhenti jika snapshot basi; tidak ada overwrite/delete otomatis.
+- Operasi yang memerlukan tree lengkap ditolak jika tree truncated.
+- GitHubClient dengan error terstruktur, rate-limit, timeout, dan retry aman; POST mutasi tidak boleh diulang buta.
+- ConfigurationStore tervalidasi/atomik; token tidak disimpan default.
+- ProtectionService memakai repository ID atau owner/name.
+- JobManager mengelola progress, cancellation, partial/uncertain result, dan shutdown.
+- DownloadManager menggunakan collision policy serta .part + atomic replace.
+- Transfer move memverifikasi ulang source SHA sebelum delete.
+
+### Tugas paling dekat
+Minta pengguna meninjau lima keputusan pada bagian 16 `KONTRAK_ENGINE_V9.md`:
+1. Makna read-only untuk isi/branch versus rename/delete repository.
+2. Kebijakan snapshot basi: stop dan preview ulang.
+3. Transfer move gagal delete sumber: pertahankan tujuan dan laporkan partial.
+4. Token tidak disimpan antar sesi pada versi awal.
+5. Download tidak overwrite tanpa pilihan eksplisit.
+
+Setelah keputusan dikonfirmasi, lakukan Tahap A saja: buat model kontrak Python minimal dan test harness/mock tests. Belum boleh mengaktifkan operasi GitHub nyata atau operasi destruktif. V8 tetap tidak boleh diubah.
