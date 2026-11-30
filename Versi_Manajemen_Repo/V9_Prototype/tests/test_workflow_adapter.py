@@ -110,7 +110,8 @@ class MockTransferWorkflowTests(unittest.TestCase):
         thread = threading.Thread(target=run)
         thread.start()
         self.assertTrue(entered.wait(2))
-        self.assertTrue(job.request_cancel())
+        self.assertFalse(job.request_cancel())  # Mutation already started; cancellation is cooperative only.
+        self.assertTrue(job.cancel_requested)
         release.set()
         thread.join(2)
         self.assertFalse(thread.is_alive())
