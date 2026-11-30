@@ -103,3 +103,26 @@ Galeri tersebut hanya mockup untuk membantu pemilihan desain. Belum ada pilihan 
 
 ### Tugas paling dekat
 Minta pengguna memilih skin utama/default dan menentukan skin mana yang perlu disediakan. Terima juga arahan untuk menggabungkan unsur dari beberapa konsep. Setelah pilihan disepakati, implementasikan sistem Skin Manager dan tata letak multi-skin pada prototipe V9 saja. Jangan mengubah V8.
+
+
+## Tahap implementasi awal multi-skin — 30 November 2026
+
+### Pilihan final pengguna
+- Default: **4. Modern Dark**.
+- Pilihan tambahan: **1. Winamp Classic** dan **2. Cyber Neon**.
+- Skin lain tidak ditambahkan dulu.
+
+### Implementasi yang sudah disimpan
+File `GitHub_Transfer_Tool_V9_UI_Prototype.py` kini memiliki tiga skin awal dan Skin Manager:
+- Modern Dark: sidebar kiri dan ruang kerja modern.
+- Winamp Classic: header ringkas, menu bar klasik, sidebar sempit, aksen metalik/hijau.
+- Cyber Neon: navigasi horizontal di atas area kerja, tanpa sidebar, aksen neon ungu.
+Semua skin mengarah ke kumpulan halaman yang sama. Pergantian skin hanya membangun ulang tampilan, bukan mengubah data contoh atau mesin fungsi.
+
+### Status pengujian
+Perubahan sudah disimpan di GitHub. Namun `py_compile` dan uji GUI Windows setelah perubahan BELUM dijalankan. Upaya mengambil clone untuk pemeriksaan sintaks dari lingkungan kerja terhalang koneksi DNS ke GitHub. Jangan menyatakan tahap ini sudah lulus uji.
+
+### Tugas langsung berikutnya
+Minta pengguna mengunduh/menarik versi terbaru dari branch `main`, lalu menjalankan prototipe. Minta pemeriksaan pergantian tiga skin dan akses seluruh 11 halaman pada masing-masing skin. Catat masalah visual atau error persis sebelum memperbaiki. Jangan mengubah V8.
+
+Setelah UI multi-skin disetujui, lanjutkan inventaris dan matriks kesetaraan fitur V8 → V9.
