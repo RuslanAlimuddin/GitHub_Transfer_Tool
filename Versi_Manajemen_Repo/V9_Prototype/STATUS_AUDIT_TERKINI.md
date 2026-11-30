@@ -386,7 +386,7 @@ Lanjutkan Tahap A dengan mock transport dan tes yang memastikan kegagalan/timeou
 
 ### Modul baru
 - `engine_v9/validation.py`: validasi nama branch menurut aturan ref Git dan validasi path portable, termasuk traversal, karakter kontrol, karakter terlarang, trailing dot/spasi, dan nama perangkat Windows (CON, NUL, COM1, dan sejenisnya).
-- `engine_v9/jobs.py`: lifecycle pekerjaan, progres monoton, pembatalan kooperatif, dan status terminal. Permintaan pembatalan sebelum mutasi menghasilkan CANCELLED; setelah mutasi dimulai menghasilkan UNCERTAIN agar aplikasi tidak berpura-pura bahwa server tidak melakukan perubahan.
+- `engine_v9/jobs.py`: lifecycle pekerjaan, progres monoton, pembatalan kooperatif, dan status terminal. Permintaan pembatalan sebelum mutasi menghasilkan CANCELLED. Jika mutasi sudah dimulai, job masuk CANCELLING dan menunggu hasil/rekonsiliasi worker; hasil akhirnya dapat SUCCESS, PARTIAL, atau UNCERTAIN. Ini mencegah UI menyatakan job selesai sebelum status remote diketahui.
 - `engine_v9/transport.py`: Protocol transport dan scripted mock deterministik. Tidak ada HTTP client atau jaringan.
 - `tests/test_safety_extensions.py`: 11 tes tambahan.
 - `contracts.py` kini memakai validasi branch/path saat membentuk snapshot, mutation plan, dan path precondition.
@@ -402,7 +402,7 @@ Catatan: pengujian dijalankan pada salinan kerja lokal yang merepresentasikan ko
 ### Risiko/pekerjaan yang belum selesai
 1. Lifecycle masih model sinkron sederhana; belum ada JobManager/thread coordinator atau shutdown aman.
 2. `CANCELLING` sudah didefinisikan sebagai state, tetapi belum dipakai sebagai fase transisi worker aktif.
-3. Transport masih mock; belum ada rate-limit handling, request ID, timeout HTTP, atau rekonsiliasi remote sungguhan.
+3. Transport masih mock; belum ada rate-limit handling, request ID, timeout HTTP, atau rekonsiliasi remote sungguhan. Status CANCELLING hanya kontrak state machine; belum ada worker coordinator yang menjalankannya.
 4. Validasi portable path merupakan kebijakan konservatif lintas Windows/POSIX; perlu test tambahan untuk Unicode, nama case-insensitive collision, symlink, dan panjang path.
 5. Perlu uji eksplisit untuk precondition move/delete dua repository dan verifikasi ulang source SHA sebelum delete.
 6. Belum ada 15/15 safety gate, ConfigStore, DownloadManager, GitHubClient, atau UI integration.
