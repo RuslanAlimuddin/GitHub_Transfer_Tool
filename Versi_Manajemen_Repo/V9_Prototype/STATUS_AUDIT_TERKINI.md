@@ -1545,3 +1545,82 @@ Checkpoint 33 **LULUS** pada CI Ubuntu dan Windows. Jalur hard-crash sekarang di
 5. Tetap mock-only; jangan aktifkan transport/API GitHub atau credential.
 
 Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+
+## Checkpoint 34 — Fault injection dan ketahanan durable journal (1 Desember 2026)
+
+Branch: `v9-engine-foundation`.
+
+### Perubahan implementasi
+
+File diperbarui:
+- `engine_v9/recovery_journal.py`
+- `engine_v9/storage_maintenance.py`
+
+File pengujian baru/diperbarui:
+- `tests/test_journal_fault_injection.py`
+- `tests/test_recovery_journal.py`
+- `tests/test_storage_maintenance.py`
+
+1. **Fault injection transaksi SQLite**
+   - Ditambahkan dua protected no-op hooks: `_before_transaction_commit()` dan `_after_transaction_commit()`.
+   - Hook hanya menjadi titik injeksi deterministik untuk pengujian; implementasi produksi normal tidak melakukan tindakan tambahan.
+   - Pengelolaan transaksi kini menangani `BaseException` agar rollback dicoba untuk semua penghentian Python yang masih dapat ditangani; hard process exit tetap ditangani oleh mekanisme recovery SQLite saat database dibuka kembali.
+
+2. **Kegagalan durable mutation barrier**
+   - Disimulasikan kegagalan sebelum commit, termasuk pesan SQLite untuk disk penuh dan database read-only/permission denied.
+   - Disimulasikan commit sukses tetapi acknowledgement (konfirmasi kembali ke pemanggil) gagal.
+   - Sebelum commit: event mutation barrier tidak muncul pada journal; backend mock tidak dipanggil.
+   - Sesudah commit tetapi acknowledgement gagal: event barrier tetap durable; backend mock tetap tidak dipanggil karena pemanggil menerima exception.
+   - Kedua jalur tetap masuk quarantine. Lease dan resource tidak dilepas otomatis.
+
+3. **Hard crash di dalam transaksi delete barrier**
+   - Child process menulis copy barrier terlebih dahulu.
+   - Child kemudian dihentikan dengan `os._exit(77)` tepat sebelum commit delete barrier, dan pada skenario terpisah tepat setelah commit delete barrier.
+   - Setelah restart, transaksi sebelum commit tidak meninggalkan event delete parsial; state tetap pada stage copy.
+   - Setelah commit, state dan event delete utuh; stage terakhir adalah delete.
+   - Ini menguji atomicity transaksi SQLite pada titik delete barrier, bukan hanya copy barrier.
+
+4. **WAL/database corruption**
+   - Existing corrupt-database dan zero-byte database tests tetap dipertahankan.
+   - Startup sekarang memeriksa header file WAL non-kosong sebelum membuka journal: magic, versi WAL, dan ukuran halaman.
+   - Header WAL yang rusak ditolak dengan `JournalIntegrityError`; file tidak dianggap sebagai journal kosong atau dibuat ulang.
+
+5. **Backup/restore fail-closed**
+   - Restore membandingkan operasi aktif, state/stage/outcome, resource metadata termasuk quarantine state, serta event history.
+   - Restore ditolak jika backup tidak memuat operasi yang sudah ada di journal aktif atau akan menurunkan status/riwayat recovery.
+   - Backup yang memuat unresolved operation berhasil dipulihkan dengan state `MUTATION_STARTED`, stage copy, dan resource quarantine tetap utuh.
+   - Restore ke database target kosong dari backup valid tetap didukung.
+
+### Verifikasi CI
+
+- GitHub Actions run: [46520104066](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46520104066)
+- Commit diuji: `ea16ac3d0be5212b3f9808a264b508bca5c4534f`.
+- Compileall: SUCCESS pada Ubuntu dan Windows.
+- Ubuntu: **207 tests, 206 passed, 1 skipped** (native Windows mutex).
+- Windows: **207 tests, 207 passed**, termasuk native Windows mutex.
+- Kedua job: SUCCESS.
+
+### Batas interpretasi
+
+- Disk-full dan read-only/permission errors diinjeksi sebagai exception SQLite deterministik; pengujian ini bukan simulasi pengisian disk fisik atau pengaturan ACL filesystem sungguhan.
+- Pemeriksaan WAL baru memvalidasi header WAL sebelum SQLite membukanya. Kerusakan checksum/frame WAL secara fisik dan kegagalan media penyimpanan belum diuji secara khusus.
+- Hard-crash transaction tests memakai child process lokal dan SQLite; tidak menguji GitHub API atau layanan remote.
+- Seluruh workflow tetap mock-only. Tidak ada credential, HTTP/API GitHub, atau mutasi repository remote.
+- GUI desktop belum terintegrasi ke ApplicationHost.
+- V8 tidak diubah dan tidak ada merge ke `main`.
+
+### Kesimpulan
+
+Checkpoint 34 **LULUS** pada CI Ubuntu dan Windows. Pengujian membuktikan barrier gagal commit tidak mengizinkan backend mock berjalan, commit yang acknowledgement-nya hilang tetap dikenali sebagai durable dan dikarantina, transaksi delete barrier pulih secara utuh atau tidak ada, WAL dengan header rusak ditolak, dan restore backup lama tidak boleh menghapus catatan recovery yang lebih baru.
+
+### Langkah berikutnya — Checkpoint 35
+
+1. Audit propagasi kegagalan journal dari `SQLiteRecoveryJournal` ke `CoordinatedMockTransferWorkflow`, `ApplicationHost`, dan status SAFE_MODE.
+2. Pastikan kegagalan journal saat startup, saat mutation barrier, saat terminal event, dan saat shutdown menghasilkan status host yang konsisten serta tidak membuka jalur penerimaan job baru.
+3. Rancang diagnostik recovery yang dapat menjelaskan operasi/resource yang dikarantina tanpa membuka credential atau payload sensitif.
+4. Tetapkan aturan eksplisit untuk pemulihan backup: tidak ada restore yang menurunkan journal aktif secara diam-diam; tindakan override destruktif, bila kelak diperlukan, harus menjadi prosedur terpisah dengan persetujuan eksplisit dan backup pengaman.
+5. Tetap mock-only; jangan aktifkan transport/API GitHub atau credential.
+
+Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
