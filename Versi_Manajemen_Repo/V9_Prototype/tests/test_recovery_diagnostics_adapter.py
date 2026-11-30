@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-from engine_v9.application_host import ApplicationHost, HostState
+from engine_v9.application_host import ApplicationHost, HostJobRejected, HostState
 from engine_v9.recovery_diagnostics import RecoveryDiagnostics
 from engine_v9.recovery_diagnostics_adapter import (
     RecoveryCenterShutdownOrchestrator,
@@ -180,6 +180,9 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         with self.assertRaises(RecoveryDiagnosticsShutdownTimeout):
             orchestrator.shutdown(ShutdownDeadline.after(0.03))
         self.assertEqual(self.host.state, HostState.READY)
+        self.assertFalse(self.host.is_ready)
+        with self.assertRaises(HostJobRejected):
+            self.host.submit_job(lambda: None)
         self.assertIs(self.host.guard, guard)
         self.assertTrue(guard.is_held)
         self.assertIs(self.host.journal, journal)
