@@ -35,7 +35,7 @@ class CoordinatedMockTransferWorkflow:
 
     @staticmethod
     def _identity_payload(identity):
-        return {"owner": identity.owner, "name": identity.name,
+        return {"owner_login": identity.owner_login, "repo_name": identity.repo_name,
                 "repository_id": identity.repository_id}
 
     @staticmethod
@@ -131,7 +131,7 @@ class CoordinatedMockTransferWorkflow:
                     state="QUARANTINED" if uncertain else self._durable_state(result.status),
                     remote_outcome="unknown" if uncertain else "known",
                     resource_state="quarantined" if uncertain else "reconciled",
-                    details={"status": result.status.value, "message": result.message})
+                    details={"status": result.status.value, "summary": result.summary})
 
             if uncertain:
                 self.coordinator.quarantine(
