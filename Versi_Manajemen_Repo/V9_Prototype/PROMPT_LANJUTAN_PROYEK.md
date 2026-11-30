@@ -393,3 +393,22 @@ Tugas berikutnya:
 2. Audit progres/status untuk semua jalur error.
 3. Review concurrency/locking sebelum worker coordinator.
 4. Tetap mock-only; jangan aktifkan GitHub API nyata, jangan ubah V8, jangan merge ke main.
+
+
+## Checkpoint 15 — timeout/exception safety (30 November 2026)
+
+MockTransferBackend sekarang dapat menyimulasikan timeout/exception sebelum/sesudah copy, saat verifikasi tujuan, saat refresh sumber, dan sebelum/sesudah delete. Adapter menangkap exception dan menyelesaikan JobLifecycle:
+- Copy exception → UNCERTAIN, jangan blind retry.
+- Verifikasi tujuan exception → PARTIAL, jangan refresh/delete.
+- Refresh sumber exception → PARTIAL, jangan delete.
+- Delete exception → UNCERTAIN, jangan retry sebelum rekonsiliasi sumber.
+
+CI run `46357610113`: compileall SUCCESS dan **69/69 tes lulus** pada Ubuntu/Python 3.11.
+
+Tugas berikutnya:
+1. Uji kombinasi cancellation + timeout pada setiap batas.
+2. Audit progress dan terminal status seluruh error path.
+3. Rancang coordinator/locking per repository+branch; jangan implementasi live dahulu.
+4. Review safety gates sebelum read-only GitHub client.
+
+Batas tetap: mock-only, tanpa token/API nyata, jangan ubah V8, jangan merge ke main.
