@@ -1624,3 +1624,91 @@ Checkpoint 34 **LULUS** pada CI Ubuntu dan Windows. Pengujian membuktikan barrie
 5. Tetap mock-only; jangan aktifkan transport/API GitHub atau credential.
 
 Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+
+## Checkpoint 35 — Propagasi kegagalan durable journal dan SAFE_MODE (1 Desember 2026)
+
+Branch aktif: `v9-engine-foundation`.
+
+### Temuan audit sebelum perbaikan
+
+1. Kegagalan penulisan journal pada workflow dapat membuat resource dikarantina, tetapi SAFE_MODE global belum selalu diaktifkan. Pekerjaan baru pada resource lain berpotensi masuk ke antrean host.
+2. Kegagalan WAL checkpoint saat shutdown membuat host berstatus STOPPING, tetapi jalur cleanup masih berpotensi melepas instance guard.
+3. Kegagalan callback penghentian UI/worker sebelumnya menandai komponen tidak aktif walaupun callback gagal. Ini menghilangkan kesempatan retry cleanup.
+4. Startup cleanup juga perlu mempertahankan guard jika komponen yang sempat aktif gagal dihentikan.
+
+### Perubahan implementasi
+
+File diperbarui:
+- `engine_v9/coordinated_workflow.py`
+- `engine_v9/application_host.py`
+
+File pengujian diperbarui:
+- `tests/test_journal_fault_injection.py`
+- `tests/test_application_host.py`
+
+1. **SAFE_MODE dari jalur journal**
+   - Semua kegagalan append event durable mengaktifkan SAFE_MODE global sebelum exception diteruskan.
+   - Kegagalan validasi atau pembuatan operasi durable sebelum record operasi terbentuk juga mengaktifkan SAFE_MODE.
+   - Resource lease tetap dikarantina jika mutasi mungkin telah dimulai.
+   - Exception handler masih mencoba mencatat event quarantine jika journal kembali dapat ditulis. Jika gagal, karantina in-memory dan SAFE_MODE tetap aktif.
+
+2. **Host readiness mengikuti coordinator**
+   - `ApplicationHost.is_ready` kini memeriksa status SAFE_MODE dan status closing coordinator, selain state host serta aktivasi UI/worker.
+   - `submit_job` memakai pemeriksaan readiness tersebut; setelah coordinator masuk SAFE_MODE, host menolak pekerjaan baru sebelum diserahkan ke antrean.
+   - Pengujian menggunakan resource lain yang tidak terkait untuk memastikan SAFE_MODE benar-benar global, bukan hanya memblokir resource yang sedang bermasalah.
+
+3. **Shutdown dan instance guard**
+   - WAL checkpoint failure mengaktifkan SAFE_MODE dan membuat shutdown tetap STOPPING.
+   - Instance guard tidak dilepas ketika ada error cleanup atau checkpoint.
+   - Referensi guard hanya dihapus setelah `close()` berhasil; kegagalan close tidak menghilangkan handle dari host.
+   - Shutdown dapat dicoba kembali. Bila checkpoint pada percobaan berikutnya berhasil, host dapat menyelesaikan shutdown dan melepas guard.
+
+4. **Penghentian komponen yang dapat dicoba ulang**
+   - Flag `worker_active` dan `ui_active` hanya berubah menjadi false setelah callback stop berhasil.
+   - Jika callback gagal, status aktif dipertahankan agar pemanggilan shutdown berikutnya dapat mengulang cleanup.
+   - Jika cleanup startup gagal, guard tetap dipegang selama worker/komponen mungkin masih aktif. Pemanggilan shutdown berikutnya dapat menyelesaikan cleanup.
+
+5. **Terminal event setelah mutasi**
+   - Fault injection memaksa kegagalan commit terminal event setelah backend mock menyelesaikan copy, verifikasi tujuan, refresh sumber, dan delete sumber.
+   - Workflow tidak menganggap hasil sebagai selesai secara durable.
+   - Operasi dikarantina, event exception dicoba dicatat, dan SAFE_MODE global memblokir pekerjaan baru.
+
+### Diagnostik recovery dan privasi
+
+- Coordinator sudah menyediakan snapshot internal yang memuat SAFE_MODE, alasan singkat, daftar resource terkunci/dikarantina, operation ID, tahap terakhir, serta instruksi rekonsiliasi.
+- Pesan diagnostik yang dihasilkan coordinator menggunakan jenis exception/tahap dan tidak memasukkan exception text mentah, token, credential, atau payload file.
+- Recovery records menyediakan identitas operasi/resource untuk penelusuran internal. Informasi tersebut belum dipasang ke UI desktop; GUI belum terhubung ke ApplicationHost.
+- Kontrak tampilan yang disarankan: tampilkan operation ID, resource repository/branch, state, last stage, dan tindakan manual berikutnya. Jangan tampilkan token, credential, isi file, plan fingerprint, atau raw exception text.
+
+### Verifikasi CI final
+
+- GitHub Actions run: [46521935728](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46521935728)
+- Commit diuji: `cfb9fb51712009e562f5b2f36480a31898ae40e1`.
+- Compileall: SUCCESS pada Ubuntu dan Windows.
+- Ubuntu: **212 tests, 211 passed, 1 skipped** (native Windows mutex).
+- Windows: **212 tests, 212 passed**.
+- Kedua job: SUCCESS.
+
+### Batasan
+
+- Semua uji memakai SQLite lokal dan mock backend; tidak ada GitHub API, credential, atau remote mutation.
+- Pengujian checkpoint memakai injected failure pada method checkpoint; belum mensimulasikan perangkat storage yang gagal secara fisik.
+- Diagnostik yang ada merupakan API/snapshot internal coordinator, bukan UI recovery final.
+- GUI desktop belum terintegrasi ke ApplicationHost.
+- V8 tidak diubah dan tidak ada merge ke `main`.
+
+### Kesimpulan
+
+Checkpoint 35 **LULUS** pada CI Ubuntu dan Windows. Kegagalan durable journal kini mengaktifkan SAFE_MODE global; host readiness mengikuti SAFE_MODE; pekerjaan baru ditolak bahkan pada resource lain; kegagalan checkpoint atau cleanup mempertahankan instance guard; dan cleanup yang gagal dapat dicoba ulang tanpa kehilangan status komponen.
+
+### Langkah berikutnya — Checkpoint 36
+
+1. Rancang dan implementasikan API `RecoveryDiagnostics` read-only yang menyatukan status host, SAFE_MODE, unresolved operation, resource quarantine, dan tahap terakhir.
+2. Pastikan diagnostik memakai allowlist field dan tidak membocorkan token, credential, isi file, raw exception text, atau data sensitif lain.
+3. Uji journal corrupt/unreadable, operasi LEASED, MUTATION_STARTED, QUARANTINED, serta beberapa operasi yang mengklaim resource sama.
+4. Tentukan kontrak data agar UI kelak dapat menampilkan halaman Recovery Center tanpa mengubah mesin journal/coordinator.
+5. Tetap mock-only; jangan menghubungkan UI desktop atau transport/API GitHub pada checkpoint ini tanpa audit dan persetujuan terpisah.
+
+Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
