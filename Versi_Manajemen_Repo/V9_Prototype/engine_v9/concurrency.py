@@ -293,7 +293,8 @@ class ConcurrencyCoordinator:
 
     def snapshot(self):
         with self._cv:
-            return {"closing": self._closing, "safe_mode": self._safe_mode_reason is not None,\n                "safe_mode_reason": self._safe_mode_reason, "active_leases": len(self._leases),
+            return {"closing": self._closing, "safe_mode": self._safe_mode_reason is not None,
+                "safe_mode_reason": self._safe_mode_reason, "active_leases": len(self._leases),
                 "locked_resources": tuple(sorted(self._owners)),
                 "quarantined_resources": tuple(sorted(self._quarantine)),
                 "queued_operations": tuple(w.operation_id for w in self._waiters),
