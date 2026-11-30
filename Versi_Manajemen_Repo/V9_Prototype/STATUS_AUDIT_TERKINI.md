@@ -2128,3 +2128,50 @@ Audit integrasi komposisi aplikasi dan kontrak UI:
 5. Uji penutupan saat refresh idle, refresh aktif, dan deadline terlewati.
 6. Tetap jangan menambahkan halaman Recovery Center ke shell sampai audit komposisi lulus.
 
+
+
+## 19. Checkpoint 42 — audit composition root dan lifecycle Tkinter Recovery Center
+
+Status: **AUDIT SELESAI — BELUM ADA INTEGRASI GUI**  
+Dokumen: `AUDIT_COMPOSITION_ROOT_RECOVERY_CENTER_V9.md`  
+Commit dokumen audit: `57a1f2bb27f24ae6594bf46de66f1630925922f4`
+
+### File yang dibaca
+- `GitHub_Transfer_Tool_V9_UI_Prototype.py`
+- `engine_v9/recovery_diagnostics_service.py`
+- `engine_v9/recovery_diagnostics_adapter.py`
+- `engine_v9/application_host.py`
+- `tests/test_recovery_diagnostics_service.py`
+- `tests/test_recovery_diagnostics_adapter.py`
+- Dokumen desain dan pengendali V9.
+
+### Temuan
+1. UI saat ini masih prototipe mandiri. `main()` hanya membuat Tk root, shell, dan mainloop.
+2. Belum ada `WM_DELETE_WINDOW`, `root.after()`, `after_cancel()`, polling controller, atau UI shutdown queue.
+3. Shell multi-skin membangun ulang widget ketika skin/tema berubah. Timer kelak harus dibatalkan atau dilindungi generation token agar callback lama tidak mengakses widget yang telah dihancurkan.
+4. UI harus menerima hanya `RecoveryDiagnosticsPort/Client`; composition root menjadi pemilik host, journal, diagnostics, service, client, orchestrator, root, dan shutdown worker.
+5. Shutdown blocking tidak boleh dijalankan pada callback Tkinter. Gunakan shutdown thread dan bounded result queue; hanya main thread membaca hasil dan memanggil `root.destroy()`.
+6. Batalkan timer diagnostics/page polling pada main thread sebelum service shutdown. Timer terpisah untuk memantau hasil shutdown boleh tetap berjalan.
+7. Jika diagnostics timeout, root tetap hidup, host/journal/guard tetap dipertahankan, dan shutdown hanya boleh dicoba kembali dengan deadline baru.
+8. Jika host checkpoint gagal, root tidak boleh dihancurkan; ikuti retry semantics ApplicationHost.
+
+### Temuan penting tambahan — deadline
+Orchestrator saat ini mengirim `deadline.remaining()` sebagai float ke `ApplicationHost.shutdown(timeout_seconds=...)`. ApplicationHost kemudian membuat `ShutdownDeadline.after(timeout)` baru. Ini bukan penggunaan satu objek deadline absolut secara literal dan dapat memperpanjang deadline sedikit karena overhead antarpanggilan. Perlu diperbaiki/dibuktikan sebelum integrasi.
+
+### Keputusan
+- Checkpoint 42 adalah audit dan desain.
+- Tidak ada kode UI/engine diubah.
+- Tidak ada halaman Recovery Center ditambahkan.
+- Tidak ada GUI test atau manual test yang diklaim.
+
+### Baseline CI dan branch
+- CI terakhir: [46527151619](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46527151619), Ubuntu 240 (239 pass, 1 skip), Windows 240 pass.
+- HEAD saat audit: `afb3b35ee9a0c2b76be13b40943c09218c015943`, 384 ahead / 0 behind main, 55 files changed.
+- Commit audit dokumen: `57a1f2bb27f24ae6594bf46de66f1630925922f4`.
+
+### Langkah berikutnya — Checkpoint 43
+1. Perbaiki kontrak shutdown agar satu `ShutdownDeadline` absolut diteruskan sampai ApplicationHost, tanpa membuat deadline relatif baru.
+2. Tambahkan tes deadline exhaustion, diagnostics timeout, host shutdown timeout, dan retry.
+3. Rancang/implementasikan controller Tkinter polling + shutdown dengan scheduler/queue yang dapat diuji tanpa GUI.
+4. Buktikan timer dibatalkan pada close/skin rebuild dan callback stale tidak menyentuh widget.
+5. Jangan integrasikan halaman Recovery Center ke shell sebelum tes lifecycle lulus.
