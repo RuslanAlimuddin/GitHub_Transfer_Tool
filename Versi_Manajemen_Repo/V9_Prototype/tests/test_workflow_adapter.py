@@ -121,6 +121,58 @@ class MockTransferWorkflowTests(unittest.TestCase):
         self.assertIn("docs/a.txt", backend.source_path_shas)
         self.assertNotIn("delete_source", [call[0] for call in backend.calls])
 
+    def test_shutdown_cancellation_at_each_blocking_stage(self):
+        import threading
+        cases = (
+            ("preflight_started", OperationStatus.CANCELLED, []),
+            ("preflight_completed", OperationStatus.CANCELLED, []),
+            ("after_copy", OperationStatus.PARTIAL, ["copy", "verify_destination"]),
+            ("before_destination_verification", OperationStatus.PARTIAL, ["copy", "verify_destination"]),
+            ("after_destination_verification", OperationStatus.PARTIAL, ["copy", "verify_destination"]),
+            ("before_source_refresh", OperationStatus.PARTIAL, ["copy", "verify_destination"]),
+            ("after_source_refresh", OperationStatus.PARTIAL, ["copy", "verify_destination", "refresh_source"]),
+            ("before_source_delete", OperationStatus.PARTIAL, ["copy", "verify_destination", "refresh_source"]),
+            ("after_source_delete", OperationStatus.SUCCESS, ["copy", "verify_destination", "refresh_source", "delete_source"]),
+        )
+        for stage, expected_status, expected_calls in cases:
+            with self.subTest(stage=stage):
+                entered = threading.Event()
+                release = threading.Event()
+
+                def hook(current):
+                    if current == stage:
+                        entered.set()
+                        if not release.wait(2):
+                            raise TimeoutError("test release timeout")
+
+                backend = self.backend(stage_hook=hook)
+                job = JobLifecycle(self.plan.operation_id)
+                results, errors = [], []
+
+                def run():
+                    try:
+                        results.append(MockTransferWorkflowAdapter(backend).execute(
+                            self.plan, self.src_snap, self.dst_snap,
+                            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+                        ))
+                    except BaseException as exc:
+                        errors.append(exc)
+
+                thread = threading.Thread(target=run)
+                thread.start()
+                self.assertTrue(entered.wait(2), stage)
+                job.request_cancel()
+                release.set()
+                thread.join(2)
+                self.assertFalse(thread.is_alive(), stage)
+                self.assertEqual(errors, [], stage)
+                self.assertEqual(results[0].status, expected_status, stage)
+                self.assertEqual([call[0] for call in backend.calls], expected_calls, stage)
+                if stage == "after_source_delete":
+                    self.assertNotIn("docs/a.txt", backend.source_path_shas)
+                else:
+                    self.assertIn("docs/a.txt", backend.source_path_shas)
+
     def test_move_order_and_latest_head_are_explicit(self):
         backend = self.backend()
         result = self.execute(backend)
