@@ -36,6 +36,12 @@ class CanonicalRepositoryIdentityResolver:
                 raise RepositoryIdentityConflict(
                     "Owner/repository dan repository_id menunjuk ke identitas berbeda."
                 )
+            if name_key is not None and repository.repository_id is not None and id_key is None:
+                known_ids = {repo_id for repo_id, key in self._by_id.items() if key == name_key}
+                if known_ids and repository.repository_id not in known_ids:
+                    raise RepositoryIdentityConflict(
+                        "Owner/repository sudah terikat ke repository_id yang berbeda."
+                    )
             canonical = id_key or name_key
             if canonical is None:
                 canonical = (f"id:{repository.repository_id}"
