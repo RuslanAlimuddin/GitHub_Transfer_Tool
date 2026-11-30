@@ -77,11 +77,17 @@ class CoordinatedMockTransferWorkflow:
                     resource_state=None, details=None):
             if self.journal is None:
                 return
-            self.journal.append_event(
-                plan.operation_id, idempotency_key=key, event_type=event_type,
-                stage=stage, details=details or {}, new_state=state,
-                remote_outcome=remote_outcome, resource_state=resource_state,
-            )
+            try:
+                self.journal.append_event(
+                    plan.operation_id, idempotency_key=key, event_type=event_type,
+                    stage=stage, details=details or {}, new_state=state,
+                    remote_outcome=remote_outcome, resource_state=resource_state,
+                )
+            except BaseException as exc:
+                self.coordinator.enter_safe_mode(
+                    "Durable journal write failed: " + type(exc).__name__
+                )
+                raise
 
         try:
             if self.journal is not None:
@@ -143,6 +149,12 @@ class CoordinatedMockTransferWorkflow:
             return result
 
         except BaseException as exc:
+            if self.journal is not None and not durable_created:
+                # Failure while validating/creating the durable operation means
+                # journal trust is not established; block all new work globally.
+                self.coordinator.enter_safe_mode(
+                    "Durable journal initialization failed: " + type(exc).__name__
+                )
             if mutation_marked or job.mutation_started:
                 # A mutation may have happened. Persist uncertainty if possible,
                 # then keep every resource quarantined regardless of journal outcome.
