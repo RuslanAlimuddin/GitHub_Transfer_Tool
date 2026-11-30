@@ -22,6 +22,15 @@ _OPERATION_STATES = {
 }
 _RESOURCE_STATES = {"locked", "quarantined", "reconciled"}
 _REMOTE_OUTCOMES = {"not_started", "unknown", "known"}
+_TERMINAL_STATES = {"SUCCEEDED", "FAILED", "CANCELLED", "RECONCILED"}
+_ALLOWED_TRANSITIONS = {
+    "PENDING": {"LEASED", "FAILED", "CANCELLED"},
+    "LEASED": {"MUTATION_STARTED", "FAILED", "CANCELLED", "QUARANTINED"},
+    "MUTATION_STARTED": {"MUTATION_STARTED", "SUCCEEDED", "PARTIAL", "UNCERTAIN", "QUARANTINED"},
+    "PARTIAL": {"RECONCILED", "QUARANTINED"},
+    "UNCERTAIN": {"RECONCILED", "QUARANTINED"},
+    "QUARANTINED": {"RECONCILED"},
+}
 
 
 class JournalError(RuntimeError):
@@ -270,8 +279,14 @@ class SQLiteRecoveryJournal:
             current = tx.execute("SELECT state FROM operations WHERE operation_id=?", (op,)).fetchone()
             if current is None:
                 raise JournalConflict("Operation tidak ditemukan.")
-            if current["state"] in {"SUCCEEDED", "FAILED", "CANCELLED", "RECONCILED"}:
+            if current["state"] in _TERMINAL_STATES:
                 raise JournalConflict("Operation terminal; transisi baru ditolak.")
+            if new_state is not None and new_state != current["state"]:
+                allowed = _ALLOWED_TRANSITIONS.get(current["state"], set())
+                if new_state not in allowed:
+                    raise JournalConflict(
+                        "Transisi state tidak diizinkan: %s -> %s." % (current["state"], new_state)
+                    )
             seq = int(tx.execute(
                 "SELECT COALESCE(MAX(sequence_no), 0) + 1 FROM operation_events WHERE operation_id=?", (op,)
             ).fetchone()[0])
