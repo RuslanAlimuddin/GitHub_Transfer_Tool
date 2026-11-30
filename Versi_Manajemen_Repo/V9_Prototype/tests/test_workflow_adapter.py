@@ -2,6 +2,7 @@ import unittest
 from uuid import uuid4
 
 from engine_v9.contracts import OperationStatus, RepositoryIdentity, SnapshotState
+from engine_v9.jobs import JobLifecycle, JobState
 from engine_v9.transfer import SourceDeleteOutcome, TransferItem, TransferPlan
 from engine_v9.workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
 
@@ -162,6 +163,88 @@ class MockTransferWorkflowTests(unittest.TestCase):
         self.assertEqual(result.status, OperationStatus.PARTIAL)
         self.assertNotIn("delete_source", [call[0] for call in backend.calls])
         self.assertEqual(set(backend.source_path_shas), set(source))
+    def test_cancel_before_copy_is_safe_and_performs_no_mutation(self):
+        backend = self.backend(cancel_at="before_copy")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.CANCELLED)
+        self.assertEqual(job.state, JobState.CANCELLED)
+        self.assertFalse(job.mutation_started)
+        self.assertEqual(backend.calls, [])
+
+    def test_cancel_after_copy_verifies_destination_then_stops_before_refresh(self):
+        backend = self.backend(cancel_at="after_copy")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.PARTIAL)
+        self.assertEqual(job.state, JobState.PARTIAL)
+        self.assertEqual([call[0] for call in backend.calls], ["copy", "verify_destination"])
+        self.assertIn("docs/a.txt", backend.source_path_shas)
+
+    def test_cancel_after_destination_verification_stops_before_refresh(self):
+        backend = self.backend(cancel_at="after_verify_destination")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.PARTIAL)
+        self.assertEqual(job.state, JobState.PARTIAL)
+        self.assertEqual([call[0] for call in backend.calls], ["copy", "verify_destination"])
+
+    def test_cancel_after_source_refresh_stops_before_delete(self):
+        backend = self.backend(cancel_at="after_refresh_source")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.PARTIAL)
+        self.assertEqual(job.state, JobState.PARTIAL)
+        self.assertEqual([call[0] for call in backend.calls],
+                         ["copy", "verify_destination", "refresh_source"])
+
+    def test_cancel_after_delete_started_reports_actual_success(self):
+        backend = self.backend(cancel_at="after_delete")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.SUCCESS)
+        self.assertEqual(job.state, JobState.SUCCEEDED)
+        self.assertTrue(job.cancel_requested)
+        self.assertEqual([call[0] for call in backend.calls],
+                         ["copy", "verify_destination", "refresh_source", "delete_source"])
+
+    def test_cancel_after_delete_uncertain_preserves_uncertain_job_state(self):
+        backend = self.backend(cancel_at="after_delete", delete_outcome=SourceDeleteOutcome.UNCERTAIN)
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.UNCERTAIN)
+        self.assertEqual(job.state, JobState.UNCERTAIN)
+
+    def test_copy_only_cancel_after_copy_finishes_verified_copy(self):
+        copy_plan = TransferPlan(uuid4(), self.src_snap, self.dst_snap, self.items, move=False)
+        backend = self.backend(cancel_at="after_copy")
+        job = JobLifecycle(copy_plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            copy_plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.SUCCESS)
+        self.assertEqual(job.state, JobState.SUCCEEDED)
+        self.assertTrue(job.cancel_requested)
+        self.assertEqual([call[0] for call in backend.calls], ["copy", "verify_destination"])
     def test_adapter_rejects_second_execution(self):
         backend = self.backend()
         adapter = MockTransferWorkflowAdapter(backend)
