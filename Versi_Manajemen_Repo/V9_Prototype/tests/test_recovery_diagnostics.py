@@ -119,6 +119,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("PRIVATE_EXCEPTION_TEXT", json.dumps(report.to_dict()))
 
     def test_corrupt_journal_is_reported_without_recreating_or_overwriting_it(self):
+        self.host.shutdown()
         original = b"damaged sqlite database; PRIVATE_EXCEPTION_TEXT"
         self.path.write_bytes(original)
         report = RecoveryDiagnostics(self.host).snapshot()
