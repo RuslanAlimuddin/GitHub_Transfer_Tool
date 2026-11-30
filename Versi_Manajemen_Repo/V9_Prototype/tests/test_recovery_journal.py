@@ -1,5 +1,7 @@
 """Safety tests for the SQLite recovery journal foundation."""
 import sqlite3
+import subprocess
+import sys
 from contextlib import contextmanager
 import tempfile
 import unittest
@@ -123,6 +125,37 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
         )
         with self.assertRaises(JournalConflict):
             self.journal.append_event(self.operation_id, idempotency_key="late", event_type="late", stage="late")
+
+    def test_corrupt_wal_header_fails_closed_without_opening_empty_journal(self):
+        child = r'''
+import os, sqlite3, sys
+from uuid import uuid4
+from engine_v9.recovery_journal import SQLiteRecoveryJournal
+path = sys.argv[1]
+holder = sqlite3.connect(path)
+holder.execute("PRAGMA journal_mode=WAL")
+holder.execute("PRAGMA wal_autocheckpoint=0")
+journal = SQLiteRecoveryJournal(path)
+journal.create_operation(
+    uuid4(), operation_kind="copy", plan_fingerprint="wal-test",
+    app_instance_id="wal-crash",
+    resources=[{"repository_key":"repo:wal","branch_name":"main"}],
+)
+os._exit(77)
+'''
+        completed = subprocess.run(
+            [sys.executable, "-c", child, str(self.path)],
+            cwd=str(Path(__file__).resolve().parents[1]),
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(completed.returncode, 77, completed.stderr)
+        wal_path = Path(str(self.path) + "-wal")
+        self.assertTrue(wal_path.is_file())
+        with wal_path.open("r+b") as wal_file:
+            wal_file.write(b"CORRUPTED-WAL!!!")
+            wal_file.flush()
+        with self.assertRaisesRegex(JournalIntegrityError, "Header WAL tidak valid"):
+            SQLiteRecoveryJournal(self.path)
 
     def test_corrupt_existing_database_fails_closed(self):
         self.path.write_bytes(b"not a sqlite database")
