@@ -222,14 +222,32 @@ class ApplicationHost:
             guard.close()
             self.guard = None
 
-    def shutdown(self, timeout_seconds=None) -> None:
+    def shutdown(
+        self,
+        timeout_seconds=None,
+        *,
+        deadline: ShutdownDeadline | None = None,
+    ) -> None:
+        """Stop the host using the caller's absolute deadline when supplied.
+
+        ``timeout_seconds`` remains for backwards compatibility. Coordinators
+        that already own a deadline must pass that exact object via ``deadline``
+        so no relative budget is recreated between shutdown phases.
+        """
+        if deadline is not None and timeout_seconds is not None:
+            raise ValueError("Gunakan deadline atau timeout_seconds, bukan keduanya.")
+        if deadline is not None and not isinstance(deadline, ShutdownDeadline):
+            raise TypeError("deadline harus ShutdownDeadline.")
         if self.state is HostState.STOPPED:
             return
         if self.state is HostState.NEW:
             self.state = HostState.STOPPED
             return
-        timeout = self.shutdown_timeout_seconds if timeout_seconds is None else timeout_seconds
-        deadline = ShutdownDeadline.after(timeout)
+        if deadline is None:
+            timeout = self.shutdown_timeout_seconds if timeout_seconds is None else timeout_seconds
+            deadline = ShutdownDeadline.after(timeout)
+        self.shutdown_deadline = deadline
+        deadline_exceeded = False
         with self._lifecycle_lock:
             self._accepting_jobs = False
             self.state = HostState.STOPPING
@@ -248,9 +266,15 @@ class ApplicationHost:
                     self.shutdown_deadline = deadline
                     raise
             try:
+                if deadline.expired:
+                    deadline_exceeded = True
+                    raise TimeoutError("Shutdown deadline habis sebelum komponen dihentikan.")
                 self._stop_activated_components()
             except Exception as exc:
                 errors.append(exc)
+            if deadline.expired:
+                deadline_exceeded = True
+                raise TimeoutError("Shutdown deadline habis sebelum checkpoint journal.")
             self.coordinator.quarantine_unresolved_on_shutdown("application_shutdown")
             try:
                 self._checkpoint_journal()
@@ -259,11 +283,14 @@ class ApplicationHost:
                 self.coordinator.enter_safe_mode(
                     "Shutdown journal checkpoint failed: " + type(exc).__name__
                 )
+            if deadline.expired:
+                deadline_exceeded = True
+                raise TimeoutError("Shutdown deadline habis sebelum guard dilepas.")
         finally:
             if self.worker_executor is None or not self.worker_executor.alive_workers:
                 # The per-user guard is the serialization boundary for journal
                 # access. Keep it held until every shutdown/close step succeeds.
-                if not errors:
+                if not errors and not deadline_exceeded and not deadline.expired:
                     try:
                         self._release_guard()
                     except Exception as exc:
@@ -271,8 +298,9 @@ class ApplicationHost:
                         self.coordinator.enter_safe_mode(
                             "Application guard release failed: " + type(exc).__name__
                         )
-                self.state = HostState.STOPPED if not errors else HostState.STOPPING
-                if not errors:
+                safe_to_release = not errors and not deadline_exceeded and not deadline.expired
+                self.state = HostState.STOPPED if safe_to_release else HostState.STOPPING
+                if safe_to_release:
                     self.shutdown_deadline = None
         if errors:
             raise RuntimeError("Shutdown V9 belum aman diselesaikan; guard dipertahankan.") from errors[0]
