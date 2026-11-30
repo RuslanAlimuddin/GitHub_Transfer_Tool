@@ -542,7 +542,7 @@ Checkpoint 21 menambahkan 4 tes threaded:
 3. tiga waiter memperoleh resource dalam urutan FIFO;
 4. shutdown saat ada lease aktif dan waiter: waiter dibatalkan, lease aktif tetap dijaga, deadline mengarantina resource, rekonsiliasi membuka resource.
 
-**Penting:** jangan mengklaim tes lulus sebelum memeriksa GitHub Actions run terbaru dan log-nya. Target jumlah suite adalah 116 tes (112 sebelumnya + 4 baru), tetapi angka aktual harus dibuktikan dari log.
+**Verifikasi selesai:** GitHub Actions run [46361727139](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46361727139), commit tes \`e0f0698e6111adb7d89e81a4b53c794e88d8b3b9\`, compileall SUCCESS dan **116/116 unittest lulus**. Log menyatakan \`Ran 116 tests\` dan \`OK\` pada Ubuntu/Python 3.11.
 
 Setelah CI hijau:
 - audit diff branch terhadap main untuk memastikan hanya V9 yang berubah;
