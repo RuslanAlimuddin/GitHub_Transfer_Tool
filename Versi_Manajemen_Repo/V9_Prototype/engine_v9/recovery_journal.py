@@ -110,8 +110,14 @@ class SQLiteRecoveryJournal:
         try:
             conn = self._connect()
             try:
-                # WAL is selected before schema work; SQLite may report another
-                # mode on filesystems that do not support WAL.
+                if existed:
+                    # Validate/migrate an existing file before changing its journal
+                    # mode. A corrupt/unknown database must fail without creating
+                    # WAL sidecars or changing its on-disk mode.
+                    self._run_migrations(conn)
+                # WAL is required for the active journal. New databases select it
+                # before schema creation; existing databases select it only after
+                # their known schema has passed the migration gate.
                 mode = conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]
                 if str(mode).lower() != "wal":
                     raise JournalIntegrityError("SQLite WAL tidak tersedia; journal tidak dibuka.")
@@ -158,8 +164,6 @@ class SQLiteRecoveryJournal:
                         if conn.in_transaction:
                             conn.rollback()
                         raise
-                else:
-                    self._run_migrations(conn)
                 self._validate_connection(conn)
             finally:
                 conn.close()
