@@ -1321,3 +1321,79 @@ File yang diperbarui:
 5. Tetap mock-only; jangan membangun GUI penuh atau mengaktifkan transport GitHub nyata.
 
 Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+
+## Checkpoint 31 — Threaded Worker Executor dan Shutdown Deadline (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+### Implementasi
+
+File baru:
+- `engine_v9/worker_executor.py`
+- `tests/test_worker_executor.py`
+
+File diperbarui:
+- `engine_v9/application_host.py`
+- `engine_v9/worker_queue.py`
+- `engine_v9/__init__.py`
+
+1. **WorkerExecutor**
+   - Mengonsumsi `HostWorkerQueue` dengan worker thread terbatas (`max_workers`).
+   - Task hanya dimulai melalui `QueuedJob.run()`, sehingga pemeriksaan claim/cancel dan JobLifecycle yang sudah ada tetap berlaku.
+   - Worker idle melakukan polling queue; tidak ada jaringan atau transport GitHub.
+   - Exception task dicatat sebagai diagnostik; lifecycle fail-closed tetap dilakukan oleh `QueuedJob`.
+   - Worker thread bersifat daemon sebagai perlindungan proses ketika task macet; daemon bukan mekanisme pembatalan paksa dan bukan bukti task sudah berhenti.
+
+2. **ShutdownDeadline**
+   - Deadline absolut memakai monotonic clock dan dibagi ke seluruh proses join, bukan timeout baru untuk setiap thread.
+   - Timeout harus angka finite dan positif; NaN/infinity ditolak.
+   - Host menutup admission dan queue terlebih dahulu, memulai coordinator shutdown, lalu menunggu WorkerExecutor sampai deadline.
+   - Queue meminta cooperative cancellation pada pekerjaan aktif. Jika mutation boundary sudah dilewati, job tetap CANCELLING sampai task menyelesaikan rekonsiliasi; tidak diubah menjadi CANCELLED.
+   - Jika deadline terlewati, `ShutdownDeadlineExceeded` memuat nama worker yang masih hidup dan ID job aktif.
+   - **Fail-safe penting:** ketika worker masih hidup setelah deadline, host tetap STOPPING dan tidak melakukan WAL checkpoint atau melepas single-instance guard. Ini mencegah proses kedua membuka journal ketika thread lama mungkin masih menyelesaikan operasi atau menulis hasil.
+   - Setelah task akhirnya berhenti, pemanggilan shutdown berikutnya dapat menyelesaikan cleanup, checkpoint, dan melepas guard.
+
+3. **Diagnostik**
+   - Queue menyediakan `active_job_ids` melalui akses yang tersinkronisasi.
+   - WorkerExecutor menyediakan daftar worker aktif dan catatan exception.
+   - API worker executor dan deadline diekspor dari package `engine_v9`.
+
+### Pengujian
+
+- WorkerExecutor mengonsumsi queue dan menyelesaikan job.
+- Shutdown dengan task pasca-mutation yang sengaja ditahan melewati deadline.
+- Host tetap STOPPING dan guard tidak dilepas selama worker masih hidup.
+- Host kedua gagal memperoleh guard selama worker pertama belum berhenti.
+- Setelah task dilepas dan worker selesai, shutdown kedua menuntaskan cleanup.
+- Deadline NaN/infinity ditolak.
+- Suite lama tetap menguji pembatalan pending/claimed jobs, cancellation active job, workflow mock copy timeout, serta recovery karantina lintas restart.
+
+### Verifikasi CI
+
+- GitHub Actions run: [46407157077](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46407157077)
+- Commit yang diuji: `8f133a652d9612252bf930c39286cf1d0d99c445`.
+- Compileall: SUCCESS pada Ubuntu dan Windows.
+- Ubuntu: **181 tests, 180 passed, 1 skipped** (native Windows mutex).
+- Windows: **181 tests, 181 passed**, termasuk native named mutex.
+- Kedua job: SUCCESS.
+
+### Batas dan risiko yang masih ada
+
+- Python tidak menyediakan penghentian paksa thread yang aman. Deadline hanya membatasi waktu tunggu; task harus cooperative.
+- Bila task tidak berhenti, host sengaja mempertahankan guard dan journal. Pengguna perlu menunggu task berhenti lalu memanggil shutdown lagi atau menutup proses; crash proses tetap bergantung pada durable mutation barrier dan startup recovery.
+- Pengujian deadline langsung menahan task mock setelah mutation boundary. Matriks pengujian terarah untuk jeda di setiap tahap preflight/copy/verification/source-refresh/delete masih perlu diperluas.
+- Worker executor belum GUI desktop; tetap local/mock-only.
+- Tidak ada HTTP/API GitHub, credentials, atau mutasi remote.
+- V8 tidak diubah dan tidak ada merge ke `main`.
+
+### Langkah berikutnya — Checkpoint 32
+
+1. Tambahkan blocking test hooks di backend mock untuk setiap tahap preflight, copy, destination verification, source refresh, dan delete.
+2. Uji shutdown deadline dan cooperative cancellation di setiap titik, termasuk task yang selesai tepat di batas deadline.
+3. Uji multi-worker: satu task selesai sementara task lain melewati deadline; pastikan satu deadline absolut berlaku untuk semuanya.
+4. Uji recovery proses baru setelah worker berhenti normal maupun setelah hard process termination.
+5. Pertahankan mock-only dan jangan aktifkan transport GitHub nyata.
+
+Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
