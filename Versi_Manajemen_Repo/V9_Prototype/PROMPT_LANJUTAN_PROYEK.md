@@ -861,3 +861,68 @@ Tugas berikutnya — Checkpoint 34:
 Frasa untuk percakapan berikutnya: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 33. Audit fault injection dan ketahanan durable journal pada Checkpoint 34.”**
 
 Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+
+## Titik lanjut terbaru — Checkpoint 34 (1 Desember 2026)
+
+**Instruksi branch terbaru mengesampingkan referensi branch lama di bagian awal dokumen:** pekerjaan engine V9 sekarang berada pada branch `v9-engine-foundation`, bukan branch `main`. Jangan mengubah `main`, jangan merge, dan jangan menyentuh implementasi V8 tanpa persetujuan eksplisit.
+
+Branch aktif: `v9-engine-foundation`.
+Checkpoint 34 CI final: [46520104066](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46520104066).
+Commit final checkpoint: `ea16ac3d0be5212b3f9808a264b508bca5c4534f`.
+
+### Hasil Checkpoint 34
+
+- Transaction fault injection tersedia melalui protected no-op hooks sebelum dan sesudah SQLite commit.
+- Fault sebelum commit, SQLite disk-full, dan SQLite read-only/permission errors diuji pada durable mutation barrier.
+- Barrier yang gagal commit tidak memanggil backend mock. Barrier yang sudah commit tetapi acknowledgement gagal tetap tercatat durable dan workflow masuk quarantine.
+- Hard crash diuji tepat sebelum dan sesudah commit **delete barrier**, setelah copy barrier sebelumnya tercatat.
+- Restart menunjukkan event delete tidak parsial: stage tetap copy jika commit belum terjadi, atau stage delete jika commit sudah terjadi.
+- WAL header non-kosong diperiksa sebelum journal dibuka; header rusak ditolak fail-closed.
+- Backup/restore menguji unresolved operation dan mempertahankan state, stage, event, serta quarantine metadata.
+- Restore backup lama yang menghilangkan operasi/event terbaru ditolak.
+- Semua tetap local/mock-only. Tidak ada GitHub API, credential, atau remote mutation.
+
+### Verifikasi final
+
+- Ubuntu: **207 tests, 206 passed, 1 skipped** (native Windows mutex).
+- Windows: **207 tests, 207 passed**.
+- Compileall SUCCESS pada kedua platform.
+- Kedua job CI SUCCESS.
+
+### Batas yang diketahui
+
+- Disk-full/read-only diinjeksi sebagai error SQLite deterministik; bukan simulasi pengisian disk fisik atau ACL filesystem.
+- WAL validation menguji header yang rusak; belum ada fault test khusus untuk kerusakan checksum/frame atau media penyimpanan fisik.
+- GUI desktop belum terhubung ke ApplicationHost.
+- V8 tidak diubah dan tidak ada merge ke `main`.
+
+### Tugas berikutnya — Checkpoint 35
+
+Audit propagasi kegagalan durable journal dan SAFE_MODE secara menyeluruh:
+1. Telusuri jalur error dari journal ke coordinated workflow dan ApplicationHost.
+2. Uji kegagalan pada startup, mutation barrier, terminal event, dan shutdown.
+3. Pastikan host tidak menerima job baru atau melepas guard ketika status recovery tidak dapat dipercaya.
+4. Rancang diagnostik recovery yang aman dan menjelaskan operasi/resource yang dikarantina tanpa credential atau payload sensitif.
+5. Tetapkan prosedur restore backup yang tidak dapat menurunkan journal aktif secara diam-diam.
+6. Tetap mock-only; jangan mengaktifkan transport/API GitHub atau credential.
+
+### File yang perlu dibaca untuk Checkpoint 35
+
+- `engine_v9/recovery_journal.py`
+- `engine_v9/coordinated_workflow.py`
+- `engine_v9/recovery_bootstrap.py`
+- `engine_v9/application_host.py`
+- `engine_v9/storage_maintenance.py`
+- `tests/test_journal_fault_injection.py`
+- `tests/test_recovery_bootstrap.py`
+- `tests/test_application_host.py`
+- `tests/test_host_workflow_integration.py`
+- `tests/test_storage_maintenance.py`
+
+Kalimat pemanggil percakapan berikutnya:
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 34. Audit propagasi kegagalan durable journal dan SAFE_MODE pada Checkpoint 35.”**
+
+Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
