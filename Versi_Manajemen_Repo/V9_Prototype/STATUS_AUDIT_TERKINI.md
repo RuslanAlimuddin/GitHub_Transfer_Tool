@@ -342,3 +342,35 @@ Cakupan rancangan:
 
 ### Langkah berikutnya
 Tinjau lima keputusan default pada bagian 16 `KONTRAK_ENGINE_V9.md`. Setelah disetujui, mulai Tahap A: kontrak Python minimal dan test harness/mocks untuk membuktikan precondition, error, retry, pembatalan, dan hasil partial/uncertain. Jangan mengaktifkan API mutasi nyata.
+
+
+## 15. Checkpoint 09 — Tahap A fondasi kontrak dan test harness (30 November 2026)
+
+### Perubahan pada branch `v9-engine-foundation`
+Dibuat prototipe awal di folder `V9_Prototype`:
+- `engine_v9/contracts.py`: RepositoryIdentity, SnapshotState, PathPrecondition, MutationPlan, AppError, OperationResult, dan validasi rencana mutasi.
+- `engine_v9/policies.py`: kebijakan retry aman dan ProtectionService.
+- `engine_v9/__init__.py`: ekspor kontrak publik.
+- `tests/test_contracts.py`: 13 unit test.
+- `README_ENGINE_V9_TAHAP_A.md`: petunjuk uji dan batas prototipe.
+
+### Hasil uji lokal
+Menjalankan `python -m unittest discover -s tests -v` pada salinan kerja prototipe:
+- 13 tes lulus.
+- 0 tes gagal.
+- Waktu uji sekitar 0,001 detik.
+
+Kasus yang diuji: rencana valid; HEAD basi; SHA path berubah; tujuan sudah ada; tree truncated; path belum diverifikasi; identitas repository berbeda owner; perlindungan aksi konten versus aksi admin; GET retry; POST rekonsiliasi; PUT rekonsiliasi; metode tak dikenal.
+
+### Batas penting
+- Tes tersebut unit test lokal untuk kode kontrak/policy, bukan integrasi GitHub.
+- Belum ada GitHubClient, operasi jaringan, penyimpanan token/config, JobManager, DownloadManager, atau UI engine.
+- Belum menjalankan operasi GitHub nyata.
+- Tidak ada file sumber V8 yang diubah.
+- Tahap A belum lengkap: model dan policy awal tersedia, tetapi mock transport, status job/cancellation, partial/uncertain workflow, serta seluruh 15 tes keselamatan masih harus ditambahkan.
+
+### Status branch
+Implementasi awal berada pada branch `v9-engine-foundation`, bukan digabungkan ke `main`. Minta review sebelum merge. Jangan mengaktifkan operasi mutasi nyata.
+
+### Langkah berikutnya
+Lanjutkan Tahap A dengan mock transport dan tes yang memastikan kegagalan/timeout POST tidak menyebabkan pengulangan buta, serta model hasil partial/uncertain. Setelah itu tambahkan validasi path/branch yang lengkap dan uji regresi.
