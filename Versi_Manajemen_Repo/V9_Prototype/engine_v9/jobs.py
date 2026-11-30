@@ -55,7 +55,8 @@ class JobLifecycle:
                 return False
             self.cancel_requested = True
             if self.mutation_started:
-                self.state = JobState.UNCERTAIN
+                # Worker tetap harus menunggu respons/rekonsiliasi sebelum menentukan hasil akhir.
+                self.state = JobState.CANCELLING
                 return False
             self.state = JobState.CANCELLED
             return True
