@@ -71,3 +71,7 @@ Path collision guard:
 Multi-file workflow tests cover all-item destination verification, one destination mismatch blocking the entire delete phase, and one changed source SHA blocking the entire delete phase.
 
 A read-only GitHub Actions workflow was added at `.github/workflows/v9-engine-tests.yml`. It compiles the V9 engine and runs unittest discovery on pushes to `v9-engine-foundation` and relevant pull requests. Expected suite size: 56 tests. No passing full-suite result is recorded yet; wait for an actual CI run or run locally.
+
+
+### CI result — Checkpoint 13
+GitHub Actions run `46357361704`: compileall passed; unittest passed **56/56** on Ubuntu/Python 3.11. This validates the current V9 unit/mock suite, not real GitHub API behavior or Windows/macOS filesystem behavior.
