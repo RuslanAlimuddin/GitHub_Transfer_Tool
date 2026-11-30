@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from typing import Any
+from uuid import UUID
 
 from .application_host import ApplicationHost, HostState
 from .recovery_journal import JournalError
@@ -110,7 +111,7 @@ class RecoveryDiagnostics:
                     operation_id = summary.get("operation_id")
                     if not isinstance(operation_id, str):
                         continue
-                    operation = journal.get_operation(__import__("uuid").UUID(operation_id))
+                    operation = journal.get_operation(UUID(operation_id))
                     resources = []
                     for item in operation.get("resources", ()):
                         resource = self._safe_resource(
