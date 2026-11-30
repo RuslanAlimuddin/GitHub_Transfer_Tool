@@ -262,3 +262,23 @@ Tabel ini hanya bukti fondasi keselamatan. Ini **tidak** mengubah status fitur V
 | Copy-only | SUCCESS setelah tujuan diverifikasi | Unit test |
 
 Catatan: yang diuji adalah kontrak dan klasifikasi hasil lokal, bukan operasi GitHub nyata. Fitur transfer V8 belum dianggap sudah tersedia di V9. Implementasi adapter/API tetap belum dimulai.
+
+## 9. Checkpoint 12 — Mock Workflow Adapter
+
+Status: prototipe mock workflow; belum operasional dan tidak terhubung ke GitHub.
+
+| Tahapan/perilaku | Implementasi | Bukti uji khusus |
+|---|---|---|
+| Preflight dua snapshot dan path | `MockTransferWorkflowAdapter.execute` memanggil `validate_transfer_plan` | Conflict tujuan berhenti sebelum copy |
+| Copy tujuan | `MockTransferBackend.copy_to_destination` | Copy tidak terkonfirmasi menghentikan alur |
+| Verifikasi tujuan | `verify_destination` lalu cocokkan setiap destination SHA dengan source SHA | SHA tujuan salah tidak memicu refresh/delete |
+| Refresh sumber | `refresh_source` setelah verifikasi tujuan | Log urutan membuktikan refresh terjadi sesudah verify |
+| Revalidasi sumber | `verify_destination_and_source_before_delete` | Source SHA berubah menghentikan delete |
+| Delete dengan latest HEAD | Satu-satunya call site delete menerima HEAD hasil refresh | Tes memastikan latest HEAD dipakai |
+| Delete failure/uncertain | Hasil PARTIAL/UNCERTAIN; tanpa retry dan tanpa rollback tujuan | Tes memastikan delete maksimal satu kali |
+| Copy-only | Berhenti setelah tujuan terverifikasi | Tidak ada refresh/delete |
+| Operasi live | Tidak tersedia | Tidak ada HTTP/API/token/jaringan |
+
+File baru: `engine_v9/workflow_adapter.py`, `tests/test_workflow_adapter.py`.
+
+Tes adapter khusus: 10 skenario lulus pada harness lokal terisolasi. Pengujian regresi lengkap pada salinan branch belum dinyatakan lulus. Status F01–F60 tetap mengikuti implementasi masing-masing; mock workflow ini bukan fitur transfer GitHub operasional.
