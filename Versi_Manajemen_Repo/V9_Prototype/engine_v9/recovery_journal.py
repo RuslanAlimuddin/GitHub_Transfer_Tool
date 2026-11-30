@@ -249,6 +249,29 @@ class SQLiteRecoveryJournal:
                 raise
             raise JournalIntegrityError("Struktur journal tidak valid; SAFE_MODE global wajib diaktifkan.") from exc
 
+    def checkpoint(self) -> tuple[int, int, int]:
+        """Checkpoint the WAL after workers stop so the host can release storage cleanly.
+
+        Every journal operation owns a short-lived SQLite connection. This
+        explicit final checkpoint also surfaces a busy WAL instead of silently
+        assuming the database is ready for backup, replacement, or process exit.
+        """
+        try:
+            with self._reader() as conn:
+                row = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                if row is None:
+                    raise JournalIntegrityError("SQLite tidak mengembalikan status WAL checkpoint.")
+                result = tuple(int(value) for value in row)
+                if result[0] != 0:
+                    raise JournalIntegrityError(
+                        "WAL masih digunakan koneksi lain; checkpoint tidak selesai."
+                    )
+                return result
+        except JournalIntegrityError:
+            raise
+        except sqlite3.DatabaseError as exc:
+            raise JournalIntegrityError("WAL checkpoint gagal; journal tidak dapat ditutup dengan aman.") from exc
+
     def validate(self) -> None:
         try:
             with self._reader() as conn:
