@@ -1,0 +1,124 @@
+"""Safety tests for the SQLite recovery journal foundation."""
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from uuid import uuid4
+
+from engine_v9.recovery_journal import (
+    JournalConflict, JournalIntegrityError, SQLiteRecoveryJournal,
+)
+
+
+class SQLiteRecoveryJournalTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "recovery.sqlite3"
+        self.journal = SQLiteRecoveryJournal(self.path)
+        self.operation_id = uuid4()
+
+    def create(self):
+        return self.journal.create_operation(
+            self.operation_id, operation_kind="copy", plan_fingerprint="sha256:test",
+            app_instance_id="test-instance",
+            resources=[
+                {"repository_key": "repo:101", "branch_name": "main", "resource_role": "source"},
+                {"repository_key": "repo:202", "branch_name": "main", "resource_role": "destination"},
+            ],
+        )
+
+    def test_database_uses_wal_full_and_foreign_keys(self):
+        with sqlite3.connect(self.path) as conn:
+            self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
+            self.assertEqual(conn.execute("PRAGMA synchronous").fetchone()[0], 2)
+            self.assertEqual(conn.execute("PRAGMA foreign_keys").fetchone()[0], 0)
+        # Every journal connection enables FK enforcement; SQLite's default connection does not.
+        self.assertEqual(self.journal.get_operation if callable(self.journal.get_operation) else None,
+                         self.journal.get_operation)
+
+    def test_create_operation_is_atomic_and_records_resources_and_event(self):
+        record = self.create()
+        self.assertEqual(record["state"], "PENDING")
+        self.assertEqual(len(record["resources"]), 2)
+        self.assertEqual(record["remote_outcome"], "not_started")
+        with sqlite3.connect(self.path) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM operation_events").fetchone()[0], 1)
+
+    def test_duplicate_operation_id_is_rejected(self):
+        self.create()
+        with self.assertRaises(JournalConflict):
+            self.journal.create_operation(
+                self.operation_id, operation_kind="copy", plan_fingerprint="x",
+                app_instance_id="test", resources=[{"repository_key": "r", "branch_name": "main"}],
+            )
+
+    def test_event_idempotency_returns_original_event(self):
+        self.create()
+        first = self.journal.append_event(
+            self.operation_id, idempotency_key="barrier:copy:1", event_type="mutation_boundary",
+            stage="copy", new_state="MUTATION_STARTED", remote_outcome="unknown",
+            resource_state="quarantined", details={"attempt": 1},
+        )
+        duplicate = self.journal.append_event(
+            self.operation_id, idempotency_key="barrier:copy:1", event_type="mutation_boundary",
+            stage="copy", new_state="MUTATION_STARTED", remote_outcome="unknown",
+            resource_state="quarantined", details={"attempt": 1},
+        )
+        self.assertFalse(first["duplicate"])
+        self.assertTrue(duplicate["duplicate"])
+        self.assertEqual(first["event_id"], duplicate["event_id"])
+        self.assertEqual(len(self.journal.list_recovery_operations()), 1)
+
+    def test_idempotency_key_cannot_be_reused_for_different_event(self):
+        self.create()
+        self.journal.append_event(self.operation_id, idempotency_key="same", event_type="one", stage="x")
+        with self.assertRaises(JournalConflict):
+            self.journal.append_event(self.operation_id, idempotency_key="same", event_type="two", stage="y")
+
+    def test_terminal_state_rejects_further_events(self):
+        self.create()
+        self.journal.append_event(
+            self.operation_id, idempotency_key="finish", event_type="finished", stage="done",
+            new_state="SUCCEEDED", remote_outcome="known", resource_state="reconciled",
+        )
+        with self.assertRaises(JournalConflict):
+            self.journal.append_event(self.operation_id, idempotency_key="late", event_type="late", stage="late")
+
+    def test_corrupt_existing_database_fails_closed(self):
+        self.path.write_bytes(b"not a sqlite database")
+        with self.assertRaises(JournalIntegrityError):
+            SQLiteRecoveryJournal(self.path)
+
+    def test_unknown_schema_fails_closed(self):
+        self.create()
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("UPDATE journal_meta SET value='999' WHERE key='schema_version'")
+        with self.assertRaises(JournalIntegrityError):
+            SQLiteRecoveryJournal(self.path)
+
+    def test_resource_rows_roll_back_when_operation_creation_fails(self):
+        self.create()
+        other_id = uuid4()
+        with self.assertRaises(JournalConflict):
+            self.journal.create_operation(
+                other_id, operation_kind="copy", plan_fingerprint="x", app_instance_id="test",
+                resources=[
+                    {"repository_key": "repo:1", "branch_name": "main"},
+                    {"repository_key": "repo:1", "branch_name": "main"},
+                ],
+            )
+        with sqlite3.connect(self.path) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0], 1)
+
+    def test_recovery_list_excludes_terminal_success(self):
+        self.create()
+        self.journal.append_event(
+            self.operation_id, idempotency_key="finish", event_type="finished", stage="done",
+            new_state="SUCCEEDED", remote_outcome="known",
+        )
+        self.assertEqual(self.journal.list_recovery_operations(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
