@@ -31,11 +31,13 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
     def test_database_uses_wal_full_and_foreign_keys(self):
         with sqlite3.connect(self.path) as conn:
             self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
+        # Journal-owned connections explicitly enable FULL and foreign keys.
+        conn = self.journal._connect()
+        try:
             self.assertEqual(conn.execute("PRAGMA synchronous").fetchone()[0], 2)
-            self.assertEqual(conn.execute("PRAGMA foreign_keys").fetchone()[0], 0)
-        # Every journal connection enables FK enforcement; SQLite's default connection does not.
-        self.assertEqual(self.journal.get_operation if callable(self.journal.get_operation) else None,
-                         self.journal.get_operation)
+            self.assertEqual(conn.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+        finally:
+            conn.close()
 
     def test_create_operation_is_atomic_and_records_resources_and_event(self):
         record = self.create()
