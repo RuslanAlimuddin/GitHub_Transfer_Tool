@@ -186,6 +186,12 @@ class MockTransferWorkflowAdapter:
             )
 
         self.backend.reach_stage("before_copy")
+        if job.cancel_requested and not job.mutation_started:
+            return self._finalize_job(job, OperationResult(
+                OperationStatus.CANCELLED, plan.operation_id,
+                "Transfer dibatalkan sebelum copy; tidak ada perubahan yang dilakukan.",
+                remaining_steps=("Tinjau ulang rencana sebelum menjalankan kembali.",),
+            ))
         # Copy is the first mutation; coordinator callback must mark the lease first.
         # Mark the job first: cancellation must observe the mutation boundary
         # before the coordinator callback can expose a releasable-lease race.
@@ -239,6 +245,8 @@ class MockTransferWorkflowAdapter:
 
         job.update_progress(65, "Refresh sumber")
         self.backend.reach_stage("before_source_refresh")
+        if job.cancel_requested:
+            return self._finalize_job(job, finish_transfer(plan, destination_commit, verified_destination))
         try:
             latest_source_snapshot, latest_source_shas = self.backend.refresh_source(plan)
         except Exception:
@@ -275,6 +283,11 @@ class MockTransferWorkflowAdapter:
 
         job.update_progress(85, "Delete sumber")
         self.backend.reach_stage("before_source_delete")
+        if job.cancel_requested:
+            return self._finalize_job(job, finish_transfer(
+                plan, destination_commit, verified_destination,
+                latest_source_snapshot, latest_source_shas,
+            ))
         # Copy and delete are separate remote mutation stages in a move.
         if on_mutation_started is not None:
             on_mutation_started("delete")
