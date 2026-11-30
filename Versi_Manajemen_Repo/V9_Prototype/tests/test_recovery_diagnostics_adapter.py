@@ -212,6 +212,39 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         self.assertEqual(self.host.state, HostState.STOPPED)
         self.assertFalse(guard.is_held)
 
+    def test_orchestrator_passes_the_exact_same_absolute_deadline_to_host(self):
+        service = self.make_service()
+        service.start()
+        client = RecoveryDiagnosticsClient(service)
+        orchestrator = RecoveryCenterShutdownOrchestrator(client, self.host)
+        original_shutdown = self.host.shutdown
+        observed = []
+
+        def capture_deadline(*args, **kwargs):
+            observed.append(kwargs.get("deadline"))
+            return original_shutdown(*args, **kwargs)
+
+        self.host.shutdown = capture_deadline
+        deadline = ShutdownDeadline.after(2)
+        orchestrator.shutdown(deadline)
+        self.assertEqual(len(observed), 1)
+        self.assertIs(observed[0], deadline)
+        self.assertEqual(self.host.state, HostState.STOPPED)
+
+    def test_expired_absolute_deadline_keeps_guard_and_retry_can_finish(self):
+        guard = self.host.guard
+        journal = self.host.journal
+        expired = ShutdownDeadline(time.monotonic() - 1)
+        with self.assertRaises(TimeoutError):
+            self.host.shutdown(deadline=expired)
+        self.assertEqual(self.host.state, HostState.STOPPING)
+        self.assertIs(self.host.guard, guard)
+        self.assertTrue(guard.is_held)
+        self.assertIs(self.host.journal, journal)
+        self.host.shutdown(deadline=ShutdownDeadline.after(2))
+        self.assertEqual(self.host.state, HostState.STOPPED)
+        self.assertFalse(guard.is_held)
+
     def test_client_shutdown_is_idempotent_after_service_stopped(self):
         service = self.make_service()
         service.start()
