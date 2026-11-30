@@ -50,13 +50,16 @@ class RecoveryCenterShutdownOrchestrator:
         self._diagnostics = diagnostics
         self._host = host
 
+    def begin_shutdown(self) -> None:
+        """Synchronously close host admission without blocking on worker joins."""
+        self._host.coordinator.begin_shutdown()
+
     def shutdown(self, deadline: ShutdownDeadline) -> None:
         if not isinstance(deadline, ShutdownDeadline):
             raise TypeError("deadline harus ShutdownDeadline.")
-        # Close admission before waiting for diagnostics. If its worker times out,
-        # the host remains open with its journal and guard, but is no longer READY
-        # and cannot admit new jobs while shutdown is pending.
-        self._host.coordinator.begin_shutdown()
+        # Idempotently close admission before waiting for diagnostics. The
+        # composition root may call begin_shutdown on the Tk main thread first.
+        self.begin_shutdown()
         self._diagnostics.shutdown(deadline)
         if deadline.expired:
             # Never enter ApplicationHost shutdown with an exhausted budget.
