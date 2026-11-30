@@ -65,10 +65,8 @@ class PathPrecondition:
     expected_sha: Optional[str] = None
 
     def __post_init__(self) -> None:
-        if not self.path or self.path.startswith("/") or "\\" in self.path:
-            raise ContractError("Path harus relatif dan menggunakan slash POSIX.")
-        if any(part in ("", ".", "..") for part in self.path.split("/")):
-            raise ContractError("Path mengandung segmen yang tidak diizinkan.")
+        from .validation import validate_repository_path
+        validate_repository_path(self.path)
         if self.expected_state not in {"absent", "present"}:
             raise ContractError("expected_state harus absent atau present.")
         if self.expected_state == "present" and not self.expected_sha:
