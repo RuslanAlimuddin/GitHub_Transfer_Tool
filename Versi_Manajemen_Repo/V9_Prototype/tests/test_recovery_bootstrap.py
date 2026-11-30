@@ -92,6 +92,16 @@ class RecoveryBootstrapTests(unittest.TestCase):
         with self.assertRaises(CoordinatorSafeMode):
             self.coordinator.acquire(uuid4(), [BranchResource("unrelated:repo", "main")])
 
+    def test_corrupt_database_on_open_enters_safe_mode_immediately(self):
+        broken_path = Path(self.temp.name) / "broken.sqlite3"
+        broken_path.write_bytes(b"not sqlite")
+        coordinator = ConcurrencyCoordinator()
+        with self.assertRaises(RecoveryStartupError):
+            RecoveryBootstrap.from_path(broken_path, coordinator)
+        self.assertTrue(coordinator.snapshot()["safe_mode"])
+        with self.assertRaises(CoordinatorSafeMode):
+            coordinator.acquire(uuid4(), [BranchResource("any:repo", "main")])
+
     def test_invalid_resource_metadata_enters_safe_mode_before_any_quarantine(self):
         operation_id = self.make_unresolved()
         with self.journal._transaction() as tx:
