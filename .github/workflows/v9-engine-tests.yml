@@ -5,13 +5,15 @@ on:
     branches:
       - v9-engine-foundation
     paths:
-      - "Versi_Manajemen_Repo/V9_Prototype/**"
+      - "Versi_Manajemen_Repo/V9_Prototype/engine_v9/**"
+      - "Versi_Manajemen_Repo/V9_Prototype/tests/**"
       - ".github/workflows/v9-engine-tests.yml"
   pull_request:
     branches:
       - main
     paths:
-      - "Versi_Manajemen_Repo/V9_Prototype/**"
+      - "Versi_Manajemen_Repo/V9_Prototype/engine_v9/**"
+      - "Versi_Manajemen_Repo/V9_Prototype/tests/**"
       - ".github/workflows/v9-engine-tests.yml"
 
 permissions:
