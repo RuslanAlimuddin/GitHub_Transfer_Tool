@@ -19,8 +19,8 @@ python -m unittest discover -s tests -v
 
 ## Hasil pengujian lokal
 
-- 24 unit test lulus, 0 gagal.
-- Cakupan tambahan membuktikan POST timeout/503 tidak diulang buta; GET timeout dapat retry terbatas; pembatalan sebelum mutasi aman; pembatalan setelah mutasi menjadi uncertain; hasil partial/uncertain dapat direpresentasikan; validasi path/branch menolak contoh tidak aman.
+- 25 unit test lulus, 0 gagal.
+- Cakupan tambahan membuktikan POST timeout/503 tidak diulang buta; GET timeout dapat retry terbatas; pembatalan sebelum mutasi aman; pembatalan setelah mutasi menjadi uncertain; hasil partial/uncertain dapat direpresentasikan; validasi path/branch menolak contoh tidak aman, termasuk karakter kontrol.
 - Uji ini dijalankan pada salinan kerja lokal dari source branch. Ini bukan integrasi GitHub atau uji GUI.
 
 ## Batas
