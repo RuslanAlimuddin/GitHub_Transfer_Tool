@@ -114,6 +114,18 @@ class SQLiteRecoveryJournal:
         # Any pre-existing file, including a zero-byte file, must validate;
         # never silently replace a damaged journal with a fresh empty schema.
         existed = self.path.exists()
+        if existed:
+            try:
+                with self.path.open("rb") as database_file:
+                    header = database_file.read(16)
+            except OSError as exc:
+                raise JournalIntegrityError(
+                    "File journal tidak dapat dibaca; SAFE_MODE global wajib diaktifkan."
+                ) from exc
+            if header != b"SQLite format 3\\x00":
+                raise JournalIntegrityError(
+                    "Header database bukan SQLite; file lama tidak boleh ditimpa."
+                )
         try:
             conn = self._connect()
             try:
