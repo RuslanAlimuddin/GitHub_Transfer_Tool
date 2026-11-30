@@ -218,3 +218,34 @@ Batas:
 - Belum ada startup recovery yang memuat unresolved journal ke coordinator saat aplikasi dibuka ulang.
 - Belum ada single-instance OS guard, backup API, retention/archiving, migration runner, atau child-process crash tests.
 - SAFE_MODE masih berupa exception/sinyal fail-closed di repository, belum menjadi pengunci global seluruh aplikasi.
+
+
+## 16. Implementasi Tahap 3 — startup recovery dan hard-crash harness
+
+Status: IMPLEMENTASI INTI MOCK-ONLY; CI run `46366282125`, commit `b7814c5ae5bf2eaf83f8f2967a9b1946445d465c`, **144/144 tests passed**.
+
+Komponen baru `engine_v9/recovery_bootstrap.py`:
+- `RecoveryBootstrap.from_path(...)` membuka database secara fail-closed; kegagalan konstruksi mengaktifkan SAFE_MODE global pada coordinator.
+- `initialize()` memvalidasi database, membaca seluruh operation unresolved dan semua resource terlebih dahulu, baru memulihkan quarantine. Tidak ada mutasi selama bootstrap.
+- Operation unresolved memulihkan seluruh resource terkait menjadi quarantine.
+- Klaim resource unresolved yang saling tumpang tindih dianggap inkonsistensi dan mengaktifkan SAFE_MODE global sebelum restore parsial.
+- Jika metadata branch/repository tidak valid atau journal rusak/tidak dapat dibaca, coordinator masuk SAFE_MODE dan menolak acquire untuk resource mana pun.
+- Tidak ada auto retry dan tidak ada inferensi bahwa operasi aman hanya berdasarkan state yang belum lengkap.
+
+`ConcurrencyCoordinator` mendapat:
+- global SAFE_MODE gate pada acquire dan waiter;
+- `restore_quarantine()` untuk membangun quarantine dari journal setelah restart;
+- indikator SAFE_MODE dan alasan pada snapshot.
+
+Child-process crash harness memakai `subprocess` dan `os._exit(77)` (hard exit tanpa finalizer/cleanup Python) untuk mensimulasikan crash:
+1. sesudah lease durable tetapi sebelum mutation barrier;
+2. sesudah mutation barrier durable tetapi sebelum mock side effect;
+3. sesudah mock side effect marker dibuat.
+
+Ketiga skenario harus pulih dengan resource tetap dikarantina. Pengujian tambahan mencakup database corrupt pada saat dibuka, metadata resource tidak valid, overlapping unresolved claims, dan operasi terminal yang tidak perlu dikarantina.
+
+Batas:
+- Bootstrap adalah komponen startup yang siap dipanggil, belum dihubungkan ke entrypoint/UI aplikasi karena host aplikasi V9 belum dibangun.
+- Tidak ada transport nyata; side effect crash test hanya marker mock lokal.
+- Belum ada SQLite Backup API, retensi 90 hari, migration runner, single-instance OS guard, atau UI keputusan rekonsiliasi.
+- SAFE_MODE global coordinator tersedia; integrasi ke seluruh aplikasi tetap menunggu application host.
