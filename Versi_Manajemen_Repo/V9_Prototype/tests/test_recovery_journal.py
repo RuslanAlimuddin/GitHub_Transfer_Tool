@@ -1,5 +1,6 @@
 """Safety tests for the SQLite recovery journal foundation."""
 import sqlite3
+from contextlib import contextmanager
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,17 @@ from uuid import uuid4
 from engine_v9.recovery_journal import (
     JournalConflict, JournalIntegrityError, SQLiteRecoveryJournal,
 )
+
+
+
+@contextmanager
+def _sqlite_connection(path):
+    connection = sqlite3.connect(path)
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 
 class SQLiteRecoveryJournalTests(unittest.TestCase):
@@ -31,7 +43,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
         )
 
     def test_database_uses_wal_full_and_foreign_keys(self):
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0].lower(), "wal")
         # Journal-owned connections explicitly enable FULL and foreign keys.
         conn = self.journal._connect()
@@ -46,7 +58,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
         self.assertEqual(record["state"], "PENDING")
         self.assertEqual(len(record["resources"]), 2)
         self.assertEqual(record["remote_outcome"], "not_started")
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM operation_events").fetchone()[0], 1)
 
     def test_duplicate_operation_id_is_rejected(self):
@@ -126,7 +138,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
 
     def test_unknown_schema_fails_closed(self):
         self.create()
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             conn.execute("UPDATE journal_meta SET value='999' WHERE key='schema_version'")
         with self.assertRaises(JournalIntegrityError):
             SQLiteRecoveryJournal(self.path)
@@ -134,7 +146,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
     def test_resource_rows_roll_back_when_operation_creation_fails(self):
         self.create()
         other_id = uuid4()
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             conn.execute("""
                 CREATE TRIGGER reject_test_resource BEFORE INSERT ON operation_resources
                 WHEN NEW.branch_name = 'force-failure'
@@ -148,7 +160,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
                     {"repository_key": "repo:2", "branch_name": "force-failure"},
                 ],
             )
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0], 1)
             self.assertEqual(conn.execute(
                 "SELECT COUNT(*) FROM operation_resources WHERE operation_id=?", (str(other_id),)
@@ -178,14 +190,14 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
     def test_schema_v1_migrates_transactionally_and_preserves_records(self):
         self.create()
         original = self.journal.get_operation(self.operation_id)
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             conn.execute("DROP INDEX idx_operations_retention")
             conn.execute("UPDATE journal_meta SET value='1' WHERE key='schema_version'")
             conn.commit()
 
         migrated = SQLiteRecoveryJournal(self.path)
         self.assertEqual(migrated.get_operation(self.operation_id)["operation_id"], original["operation_id"])
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             self.assertEqual(conn.execute(
                 "SELECT value FROM journal_meta WHERE key='schema_version'"
             ).fetchone()[0], "3")
@@ -195,7 +207,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM operation_events").fetchone()[0], 1)
 
     def test_schema_migration_is_idempotent(self):
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             SQLiteRecoveryJournal._run_migrations(conn)
             SQLiteRecoveryJournal._run_migrations(conn)
             self.assertEqual(conn.execute(
@@ -203,18 +215,18 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
             ).fetchone()[0], "3")
 
     def test_newer_schema_is_rejected_without_downgrade(self):
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             conn.execute("UPDATE journal_meta SET value='999' WHERE key='schema_version'")
             conn.commit()
         with self.assertRaises(JournalIntegrityError):
             SQLiteRecoveryJournal(self.path)
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             self.assertEqual(conn.execute(
                 "SELECT value FROM journal_meta WHERE key='schema_version'"
             ).fetchone()[0], "999")
 
     def test_failed_schema_migration_rolls_back_all_changes(self):
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             conn.execute("DROP INDEX idx_operations_retention")
             conn.execute("UPDATE journal_meta SET value='1' WHERE key='schema_version'")
             conn.execute("""
@@ -223,7 +235,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
                 BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END
             """)
             conn.commit()
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             with self.assertRaises(JournalIntegrityError):
                 SQLiteRecoveryJournal._run_migrations(conn)
             self.assertEqual(conn.execute(
@@ -256,7 +268,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
                 app_instance_id="retention-test",
                 resources=[{"repository_key": "repo:" + str(op_id), "branch_name": "main"}],
             )
-            with sqlite3.connect(self.path) as conn:
+            with _sqlite_connection(self.path) as conn:
                 conn.execute(
                     "UPDATE operations SET state=?, created_at_utc=?, updated_at_utc=? WHERE operation_id=?",
                     (state,
@@ -268,7 +280,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
 
         deleted = self.journal.prune_terminal_history(now=now, batch_size=1)
         self.assertEqual(deleted, 1)
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             remaining = {row[0] for row in conn.execute("SELECT operation_id FROM operations")}
             self.assertEqual(remaining, {str(cases[1][0]), str(cases[2][0]), str(cases[3][0])})
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM operation_events").fetchone()[0], 3)
@@ -286,7 +298,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
 
 
     def test_schema_v2_migrates_retention_index_to_terminal_timestamp(self):
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             conn.execute("DROP INDEX idx_operations_retention")
             conn.execute(
                 "CREATE INDEX idx_operations_retention ON operations(state, created_at_utc)"
@@ -294,7 +306,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
             conn.execute("UPDATE journal_meta SET value='2' WHERE key='schema_version'")
             conn.commit()
         SQLiteRecoveryJournal(self.path)
-        with sqlite3.connect(self.path) as conn:
+        with _sqlite_connection(self.path) as conn:
             version = conn.execute(
                 "SELECT value FROM journal_meta WHERE key='schema_version'"
             ).fetchone()[0]
