@@ -73,6 +73,14 @@ class TkinterRootLifecycleAdapterTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.adapter.after(1, lambda: None)
 
+    def test_already_queued_after_callback_becomes_noop_after_destroy(self):
+        calls = []
+        token = self.adapter.after(10, lambda: calls.append("ran"))
+        scheduled_callback = self.root.callbacks[token][1]
+        self.adapter.destroy()
+        scheduled_callback()
+        self.assertEqual(calls, [])
+
     def test_after_cancel_after_destroy_is_safe_noop(self):
         self.adapter.destroy()
         self.adapter.after_cancel("stale-token")
