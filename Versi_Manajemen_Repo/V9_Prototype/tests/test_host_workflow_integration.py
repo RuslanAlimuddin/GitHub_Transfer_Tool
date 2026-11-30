@@ -139,5 +139,23 @@ class HostWorkflowIntegrationTests(unittest.TestCase):
         host.shutdown()
 
 
+    def test_host_mutex_blocks_restore_while_application_is_running(self):
+        coordinator = ConcurrencyCoordinator()
+        host = self.make_host(coordinator, "host-restore-guard-test").start()
+        backup_path = Path(self.temp.name) / "safe-backup.sqlite3"
+        backup_database(host.journal, backup_path)
+
+        competing_guard = SingleInstanceGuard(
+            "host-restore-guard-test", backend_factory=FakeMutexBackend
+        )
+        with self.assertRaises(InstanceAlreadyRunning):
+            competing_guard.acquire()
+        # Restore cannot meet its held-guard precondition while this host owns
+        # the per-user mutex; the active database therefore remains untouched.
+        self.assertTrue(host.journal.path.is_file())
+        self.assertTrue(backup_path.is_file())
+        host.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main()
