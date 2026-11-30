@@ -704,3 +704,48 @@ Batas:
 Tugas berikutnya: Checkpoint 31 — definisikan worker executor yang mengonsumsi queue dan mengelola thread; tentukan shutdown deadline, grace period, cancellation, join, dan penanganan worker yang gagal berhenti; uji shutdown saat pre-mutation, copy, verifikasi, dan move/delete mock. Pertahankan semua tes mock-only.
 
 Frasa untuk melanjutkan di percakapan baru: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 30.”**
+
+
+
+## Titik lanjut terbaru — Checkpoint 31 (30 November 2026)
+
+Branch aktif: `v9-engine-foundation`.
+
+Baca:
+- `STATUS_AUDIT_TERKINI.md` bagian Checkpoint 31.
+- `engine_v9/application_host.py`
+- `engine_v9/worker_executor.py`
+- `engine_v9/worker_queue.py`
+- `engine_v9/jobs.py`
+- `engine_v9/coordinated_workflow.py`
+- `tests/test_worker_executor.py`
+- `tests/test_worker_queue.py`
+- `tests/test_host_workflow_integration.py`
+- `.github/workflows/v9-engine-tests.yml`
+
+Checkpoint 31:
+- WorkerExecutor bounded thread pool mengonsumsi HostWorkerQueue melalui `QueuedJob.run()`.
+- ShutdownDeadline adalah absolute monotonic deadline yang dibagi untuk semua join.
+- Host menutup admission/queue, meminta cooperative cancellation, menunggu worker, lalu checkpoint journal dan melepas guard hanya setelah worker berhenti.
+- Jika deadline terlewati, host tetap STOPPING dan mempertahankan single-instance guard + journal; worker aktif tidak dipaksa mati.
+- Setelah worker akhirnya berhenti, shutdown dapat dipanggil kembali untuk menyelesaikan cleanup.
+- Deadline non-finite ditolak.
+- Semua tetap local/mock-only.
+
+CI:
+- Run [46407157077](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46407157077).
+- Commit diuji: `8f133a652d9612252bf930c39286cf1d0d99c445`.
+- Ubuntu: **181 tests, 180 passed, 1 skipped** (native Windows mutex).
+- Windows: **181 tests, 181 passed**, termasuk native mutex.
+- Compileall SUCCESS di kedua platform.
+
+Catatan keselamatan:
+- Thread Python tidak dapat dihentikan paksa dengan aman. Shutdown deadline membatasi waktu tunggu, bukan menjamin thread dapat dibunuh.
+- Jika worker masih hidup setelah deadline, jangan melepas guard atau membuka journal untuk proses lain.
+- Matriks blocking test di tiap tahap workflow masih perlu diperluas pada Checkpoint 32.
+
+Tugas berikutnya: Checkpoint 32 — mock blocking hooks untuk preflight/copy/verification/source-refresh/delete, pengujian shutdown pada semua titik, multi-worker shared deadline, serta recovery setelah worker berhenti atau hard crash.
+
+Batas keras: jangan mengubah V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+Frasa untuk melanjutkan di percakapan baru: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 31. Lanjutkan pengujian shutdown di setiap tahap workflow untuk Checkpoint 32.”**
