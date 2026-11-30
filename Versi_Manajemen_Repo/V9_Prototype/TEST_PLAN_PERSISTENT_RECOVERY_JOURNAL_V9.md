@@ -372,3 +372,31 @@ Target Checkpoint 33:
 - Kill sebelum barrier, setelah barrier, setelah mock effect, sebelum/selepas verification, serta sebelum/selepas source-delete effect.
 - Restart dengan journal yang sama dan verifikasi quarantine/SAFE_MODE.
 - Pastikan tidak ada auto-retry terhadap mutasi yang hasilnya tidak pasti.
+
+
+## Hasil Checkpoint 33 — hard-crash recovery melalui worker workflow
+
+CI run [46518335857](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46518335857), commit `027403f78b9bd15d3c86cf40c5a44477dfecb33f`:
+- Compileall SUCCESS pada Ubuntu dan Windows.
+- Ubuntu: **197 tests, 196 passed, 1 skipped**.
+- Windows: **197 tests, 197 passed**.
+- Kedua job SUCCESS.
+
+Hard-crash test harness:
+- Menjalankan child process yang memulai ApplicationHost, WorkerExecutor, HostWorkerQueue, coordinated workflow, dan mock backend.
+- `os._exit(77)` mematikan proses dari worker hook tanpa graceful cleanup.
+- Sembilan titik crash mencakup pre-mutation barrier, copy barrier/effect, destination verification, source refresh, delete barrier/effect.
+- Proses pemulihan membuka journal yang sama melalui ApplicationHost dan memulihkan quarantine sebelum UI/worker aktif.
+- Resource unresolved tetap terkunci; queue tidak menjadwalkan ulang pekerjaan lama.
+- Windows runner menguji reacquire native named mutex sesudah child process mati.
+
+Hasil yang diharapkan dan terverifikasi:
+- Sebelum copy barrier: durable state LEASED; kedua resource tetap dikarantina.
+- Setelah copy barrier: MUTATION_STARTED pada stage copy; kedua resource tetap dikarantina.
+- Setelah delete barrier: MUTATION_STARTED pada stage delete; kedua resource tetap dikarantina.
+- Crash setelah mock effect tetap tidak mengubah kebijakan recovery: tidak ada auto-retry dan tidak ada pelepasan quarantine.
+
+Batas:
+- Mock effect marker adalah bukti titik eksekusi lokal, bukan verifikasi remote.
+- Recovery tidak otomatis menyimpulkan bahwa operasi aman diulang hanya karena crash terjadi sebelum mutation barrier; ia tetap mengarantina unresolved operation.
+- Kegagalan disk/permission/WAL dan fault injection pada journal transaction menjadi target lanjutan.
