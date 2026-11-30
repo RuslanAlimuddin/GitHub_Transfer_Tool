@@ -162,6 +162,16 @@ class RecoveryCenterTkController:
         if self._state is RecoveryCenterControllerState.CLOSING:
             return
         self._state = RecoveryCenterControllerState.CLOSING
+        try:
+            # Close admission synchronously before cancelling timers or starting
+            # the shutdown worker. This call is non-blocking and touches no Tk.
+            self._orchestrator.begin_shutdown()
+        except BaseException:
+            self._state = RecoveryCenterControllerState.CLOSE_BLOCKED
+            self._on_shutdown_blocked(
+                "Penutupan belum aman. Resources dan guard dipertahankan; coba tutup kembali."
+            )
+            return
         self.cancel_polling()
         deadline = ShutdownDeadline.after(timeout_seconds)
         self._shutdown_results = Queue(maxsize=1)
