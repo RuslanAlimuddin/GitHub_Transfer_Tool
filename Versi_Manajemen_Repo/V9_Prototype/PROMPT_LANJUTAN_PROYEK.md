@@ -499,3 +499,27 @@ Tugas selanjutnya:
 5. Tambahkan integration tests untuk transfer, cancellation, exception, PARTIAL, UNCERTAIN, dan shutdown.
 
 Jangan ubah V8, jangan aktifkan GitHub API nyata, dan jangan merge ke main tanpa izin eksplisit.
+
+
+## Checkpoint 20 — coordinator terintegrasi ke mock workflow
+
+Baca:
+- engine_v9/coordinated_workflow.py
+- engine_v9/concurrency.py
+- engine_v9/identity.py
+- engine_v9/workflow_adapter.py
+- tests/test_coordinated_workflow.py
+- bagian Checkpoint 20 di STATUS_AUDIT_TERKINI.md
+
+Status terverifikasi: GitHub Actions run 46360892831, commit 3c392511ac216e5e2be556a78959f1e9f4e19b2a, compileall sukses dan 112/112 unittest lulus.
+
+CoordinatedMockTransferWorkflow mengunci branch sumber+tujuan secara atomik, membaca snapshot/path SHA backend mock setelah lock didapat, menjalankan adapter mock, menandai mutation boundary, lalu melepaskan atau mengarantina lease sesuai hasil. Alias repository ID/name yang sama ditolak. Tidak ada HTTP/GitHub API nyata.
+
+Batas: worker/UI lifecycle belum ada; recovery record hanya RAM; adapter satu-eksekusi; shutdown worker nyata belum ada. Jangan menganggap mock sebagai bukti remote integration.
+
+Tugas berikutnya:
+1. Audit pembatalan dari UI/worker dan lock ordering.
+2. Tambahkan tes contention dua workflow paralel, transfer reverse direction, FIFO multi-job, dan shutdown saat job aktif.
+3. Audit exception/cleanup dan pastikan tidak ada lease bocor.
+4. Rancang persistent recovery journal sebagai desain saja.
+5. Jangan ubah V8, jangan aktifkan GitHub API nyata, jangan merge ke main.
