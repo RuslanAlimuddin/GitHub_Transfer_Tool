@@ -152,8 +152,8 @@ class WorkerExecutor:
         alive = tuple(thread.name for thread in threads if thread.is_alive())
         if alive:
             active = tuple(
-                str(item.job.job_id)
-                for item in tuple(self.queue._running)
+                str(job_id)
+                for job_id in self.queue.active_job_ids
             )
             raise ShutdownDeadlineExceeded(alive, active)
         return alive
