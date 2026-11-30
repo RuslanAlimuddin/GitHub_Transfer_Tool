@@ -1,5 +1,6 @@
 """Deterministic SQLite commit-fault and hard-crash tests for mutation barriers."""
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -70,15 +71,23 @@ class JournalFaultInjectionTests(unittest.TestCase):
     def test_failure_before_barrier_commit_rolls_back_and_never_calls_backend(self):
         journal = self.run_faulted_workflow("before")
         record = journal.get_operation(self.operation_id)
-        self.assertEqual(record["state"], "LEASED")
-        self.assertEqual(record["last_stage"], "lease")
+        self.assertEqual(record["state"], "QUARANTINED")
+        with sqlite3.connect(self.path) as conn:
+            barrier_count = conn.execute(
+                "SELECT COUNT(*) FROM operation_events WHERE idempotency_key='mutation-boundary:copy'"
+            ).fetchone()[0]
+        self.assertEqual(barrier_count, 0, "Barrier yang gagal commit tidak boleh terlihat.")
         self.assertEqual(len(journal.list_recovery_operations()), 1)
 
     def test_failure_after_barrier_commit_is_durable_but_backend_still_not_called(self):
         journal = self.run_faulted_workflow("after")
         record = journal.get_operation(self.operation_id)
-        self.assertEqual(record["state"], "MUTATION_STARTED")
-        self.assertEqual(record["last_stage"], "copy")
+        self.assertEqual(record["state"], "QUARANTINED")
+        with sqlite3.connect(self.path) as conn:
+            barrier_count = conn.execute(
+                "SELECT COUNT(*) FROM operation_events WHERE idempotency_key='mutation-boundary:copy'"
+            ).fetchone()[0]
+        self.assertEqual(barrier_count, 1, "Commit barrier tetap durable meski acknowledgement gagal.")
         self.assertEqual(len(journal.list_recovery_operations()), 1)
 
     def _hard_crash_in_transaction(self, crash_point):
