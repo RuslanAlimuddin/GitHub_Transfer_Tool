@@ -1,6 +1,6 @@
 # Desain Persistent Recovery Journal V9
 
-Status: DOKUMEN DESAIN — belum diimplementasikan. Tidak ada database/journal yang dibuat oleh Engine V9 saat ini. Dokumen ini bukan izin mengaktifkan transport GitHub.
+Status: DESAIN DISETUJUI; fondasi repository SQLite Tahap 1 sudah diimplementasikan dan diuji. Mutation barrier durable, startup recovery, migrasi, backup/restore, single-instance guard, dan integrasi coordinator belum diimplementasikan. Dokumen ini bukan izin mengaktifkan transport GitHub.
 
 ## 1. Tujuan dan batas
 
@@ -196,3 +196,4 @@ Sebelum implementasi:
 - Tidak ada transport, GitHub API, credential, jaringan, worker UI, atau mutasi repository nyata.
 - Jangan menganggap journal lokal sebagai distributed lock atau jaminan remote exactly-once.
 - Implementasi baru hanya setelah desain direview dan persetujuan eksplisit diberikan.
+\n\n## 14. Status implementasi Tahap 1\n\n`SQLiteRecoveryJournal` menyediakan create/read operation, atomic resource registration, append event, unique idempotency, stable event sequence, recovery list, integrity/schema/foreign-key validation, dan SAFE_MODE signal melalui `JournalIntegrityError`. Pengujian mencakup WAL/FULL/FK configuration, atomic rollback, duplicate operation, duplicate event idempotency, payload mismatch, terminal-state guard, corrupt/empty/unknown-schema database, dan recovery query.\n\nTahap 1 tidak menyatakan startup recovery atau mutation barrier sudah aman; dua hal tersebut belum tersedia.
