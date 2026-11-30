@@ -1326,3 +1326,40 @@ Perbaiki deadline absolut end-to-end dan uji shutdown/retry. Setelah itu bangun 
 
 Kalimat pemanggil:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 42. Perbaiki shutdown deadline agar satu ShutdownDeadline absolut digunakan end-to-end, lalu bangun dan uji controller polling/shutdown Tkinter secara terisolasi pada Checkpoint 43. Jangan integrasikan halaman Recovery Center ke shell dulu.”**
+
+
+## Checkpoint 43 — absolute shutdown deadline dan isolated Tk lifecycle controller (1 Desember 2026)
+
+Dokumen:
+- `DESAIN_LIFECYCLE_TKINTER_RECOVERY_CENTER_V9.md`
+- `AUDIT_COMPOSITION_ROOT_RECOVERY_CENTER_V9.md`
+
+Commit kode yang diuji: `c60763f60b88e4fe899f235c34fa3acb7802e7eb`  
+CI: https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46528944403
+
+Hasil CI:
+- Ubuntu 250 tests, 249 passed, 1 skipped.
+- Windows 250/250 passed.
+- Compileall engine/tests sukses di kedua OS.
+- Kedua job SUCCESS.
+
+Implementasi:
+- ApplicationHost menerima objek ShutdownDeadline absolut yang sama dari orchestrator; tidak membuat deadline relatif baru.
+- Expired deadline mempertahankan guard/journal dan host STOPPING; retry memakai deadline baru.
+- Orchestrator punya begin_shutdown() non-blocking untuk menutup admission sinkron.
+- recovery_center_tk_controller.py mengatur satu polling timer, request ID, generation token, stale timer callback, shutdown worker dan bounded result queue.
+- UI callbacks/destroy hanya pada main thread. Worker hanya memanggil orchestrator dan mengirim hasil ke queue.
+- Shutdown gagal/timeout tidak menghancurkan root; state CLOSE_BLOCKED dan retry dimungkinkan.
+- Controller diuji tanpa Tk display melalui FakeScheduler.
+
+Batas:
+- Belum terhubung ke Tk root atau UI prototype.
+- Tidak ada halaman Recovery Center.
+- Tidak ada manual UI test.
+- V8, main, dan GitHub transport nyata tidak disentuh.
+
+### Tugas berikutnya — Checkpoint 44
+Audit composition root/dependency injection final dan bangun fake-root lifecycle integration harness yang membuktikan urutan close admission → cancel polling → diagnostics stop → host checkpoint/guard release → root destroy. Uji race shutdown, stale callback, retry service timeout, host checkpoint failure, startup failure/partial construction. Jangan integrasikan halaman Recovery Center ke shell.
+
+Kalimat pemanggil:
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 43. Audit composition root dan bangun fake-root lifecycle integration harness yang membuktikan urutan startup, polling, shutdown, timeout, retry, dan partial-startup cleanup pada Checkpoint 44. Jangan integrasikan halaman Recovery Center ke shell dulu.”**
