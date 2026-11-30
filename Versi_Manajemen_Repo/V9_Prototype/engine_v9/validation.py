@@ -27,6 +27,7 @@ def validate_repository_path(path: str) -> str:
     if not isinstance(path, str) or not path or path.startswith("/") or path.endswith("/"):
         raise ContractError("Path harus berupa path relatif yang tidak kosong.")
     if "\\" in path or _CONTROL.search(path):
+        raise ContractError("Path mengandung backslash atau karakter kontrol.")
     parts = path.split("/")
     for part in parts:
         if part in {"", ".", ".."}:
