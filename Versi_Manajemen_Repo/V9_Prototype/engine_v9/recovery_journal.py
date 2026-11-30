@@ -98,50 +98,40 @@ class SQLiteRecoveryJournal:
                     raise JournalIntegrityError("SQLite WAL tidak tersedia; journal tidak dibuka.")
                 if not existed:
                     with self._transaction() as tx:
-                        tx.executescript("""
-                            CREATE TABLE journal_meta (
-                                key TEXT PRIMARY KEY,
-                                value TEXT NOT NULL
-                            );
-                            CREATE TABLE operations (
-                                operation_id TEXT PRIMARY KEY,
-                                schema_version INTEGER NOT NULL,
-                                created_at_utc TEXT NOT NULL,
-                                updated_at_utc TEXT NOT NULL,
-                                state TEXT NOT NULL,
-                                operation_kind TEXT NOT NULL,
-                                last_stage TEXT NOT NULL,
-                                source_identity_json TEXT,
-                                destination_identity_json TEXT,
-                                plan_fingerprint TEXT NOT NULL,
-                                remote_outcome TEXT NOT NULL,
-                                recovery_note TEXT NOT NULL,
+                        statements = [
+                            """CREATE TABLE journal_meta (
+                                key TEXT PRIMARY KEY, value TEXT NOT NULL
+                            )""",
+                            """CREATE TABLE operations (
+                                operation_id TEXT PRIMARY KEY, schema_version INTEGER NOT NULL,
+                                created_at_utc TEXT NOT NULL, updated_at_utc TEXT NOT NULL,
+                                state TEXT NOT NULL, operation_kind TEXT NOT NULL,
+                                last_stage TEXT NOT NULL, source_identity_json TEXT,
+                                destination_identity_json TEXT, plan_fingerprint TEXT NOT NULL,
+                                remote_outcome TEXT NOT NULL, recovery_note TEXT NOT NULL,
                                 app_instance_id TEXT NOT NULL
-                            );
-                            CREATE TABLE operation_resources (
+                            )""",
+                            """CREATE TABLE operation_resources (
                                 operation_id TEXT NOT NULL REFERENCES operations(operation_id),
-                                repository_key TEXT NOT NULL,
-                                branch_name TEXT NOT NULL,
-                                resource_role TEXT NOT NULL,
-                                recovery_state TEXT NOT NULL,
+                                repository_key TEXT NOT NULL, branch_name TEXT NOT NULL,
+                                resource_role TEXT NOT NULL, recovery_state TEXT NOT NULL,
                                 PRIMARY KEY(operation_id, repository_key, branch_name)
-                            );
-                            CREATE INDEX idx_resources_recovery
-                                ON operation_resources(repository_key, branch_name, recovery_state);
-                            CREATE TABLE operation_events (
+                            )""",
+                            """CREATE INDEX idx_resources_recovery
+                                ON operation_resources(repository_key, branch_name, recovery_state)""",
+                            """CREATE TABLE operation_events (
                                 event_id INTEGER PRIMARY KEY AUTOINCREMENT,
                                 operation_id TEXT NOT NULL REFERENCES operations(operation_id),
-                                sequence_no INTEGER NOT NULL,
-                                idempotency_key TEXT NOT NULL,
-                                event_type TEXT NOT NULL,
-                                stage TEXT NOT NULL,
-                                created_at_utc TEXT NOT NULL,
-                                details_json TEXT NOT NULL,
+                                sequence_no INTEGER NOT NULL, idempotency_key TEXT NOT NULL,
+                                event_type TEXT NOT NULL, stage TEXT NOT NULL,
+                                created_at_utc TEXT NOT NULL, details_json TEXT NOT NULL,
                                 UNIQUE(operation_id, sequence_no),
                                 UNIQUE(operation_id, idempotency_key)
-                            );
-                            INSERT INTO journal_meta(key, value) VALUES ('schema_version', '1');
-                        """)
+                            )""",
+                            "INSERT INTO journal_meta(key, value) VALUES ('schema_version', '1')",
+                        ]
+                        for statement in statements:
+                            tx.execute(statement)
                 self._validate_connection(conn)
             finally:
                 conn.close()
