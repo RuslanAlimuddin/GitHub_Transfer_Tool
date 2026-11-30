@@ -130,6 +130,11 @@ class RecoveryCenterApplication:
         )
         self._state = RecoveryCenterApplicationState.RUNNING
 
+    def mark_ui_attachment_failed(self) -> None:
+        """Allow ordered background cleanup if main-thread UI binding fails."""
+        if self._controller is None and self._state is RecoveryCenterApplicationState.STARTING:
+            self._state = RecoveryCenterApplicationState.STARTUP_BLOCKED
+
     def _cleanup_partial_startup(self, *, notify_ui: bool) -> None:
         deadline = ShutdownDeadline.after(self._shutdown_timeout_seconds)
         errors = []
