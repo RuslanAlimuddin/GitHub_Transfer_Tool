@@ -1,5 +1,6 @@
 """Fail-closed application host startup and shutdown lifecycle tests."""
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from uuid import uuid4
@@ -247,6 +248,68 @@ class ApplicationHostTests(unittest.TestCase):
         self.assertTrue(coordinator.snapshot()["safe_mode"])
         with self.assertRaises(CoordinatorSafeMode):
             coordinator.acquire(uuid4(), [BranchResource("repo:migration", "main")])
+
+
+    def test_shutdown_waits_for_in_progress_job_handoff_then_closes_gate(self):
+        events = []
+        host_ref = {}
+        handoff_entered = threading.Event()
+        allow_handoff_return = threading.Event()
+        shutdown_started = threading.Event()
+        submit_results = []
+        submit_errors = []
+
+        def worker_stop():
+            events.append(("worker_stop", host_ref["host"].state))
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-submit-shutdown-race"),
+            worker_stop=worker_stop,
+        )
+        host_ref["host"] = host
+        host.start()
+
+        def handoff():
+            handoff_entered.set()
+            if not allow_handoff_return.wait(2):
+                raise TimeoutError("handoff test timed out")
+            return "enqueued"
+
+        def submit_thread():
+            try:
+                submit_results.append(host.submit_job(handoff))
+            except Exception as exc:
+                submit_errors.append(exc)
+
+        def shutdown_thread():
+            shutdown_started.set()
+            host.shutdown()
+
+        submitter = threading.Thread(target=submit_thread)
+        submitter.start()
+        self.assertTrue(handoff_entered.wait(2))
+
+        stopper = threading.Thread(target=shutdown_thread)
+        stopper.start()
+        self.assertTrue(shutdown_started.wait(2))
+        # submit_job owns the lifecycle lock until handoff returns, so the
+        # STOPPING transition cannot overtake a submission already in progress.
+        self.assertEqual(host.state, HostState.READY)
+
+        allow_handoff_return.set()
+        submitter.join(2)
+        stopper.join(2)
+        self.assertFalse(submitter.is_alive())
+        self.assertFalse(stopper.is_alive())
+        self.assertEqual(submit_errors, [])
+        self.assertEqual(submit_results, ["enqueued"])
+        self.assertEqual(events[-2][0], "worker_stop")
+        self.assertEqual(events[-2][1], HostState.STOPPING)
+        self.assertEqual(host.state, HostState.STOPPED)
+        with self.assertRaises(HostJobRejected):
+            host.submit_job(lambda: None)
+
 
 
 if __name__ == "__main__":
