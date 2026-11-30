@@ -218,8 +218,13 @@ class V9DataPathTests(unittest.TestCase):
             self.assertFalse(expected.exists())
 
     def test_linux_respects_xdg_data_home(self):
-        path = default_v9_data_directory(environ={"XDG_DATA_HOME": "/tmp/user-data"}, home="/home/tester", platform="linux")
-        self.assertEqual(path, Path("/tmp/user-data") / "GitHubTransferTool" / "V9")
+        with tempfile.TemporaryDirectory() as xdg_data_home:
+            path = default_v9_data_directory(
+                environ={"XDG_DATA_HOME": xdg_data_home},
+                home=xdg_data_home,
+                platform="linux",
+            )
+            self.assertEqual(path, Path(xdg_data_home) / "GitHubTransferTool" / "V9")
 
     def test_relative_xdg_data_home_fails_closed(self):
         with self.assertRaises(RuntimeError):
