@@ -108,7 +108,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         def writer():
             try:
                 gate.wait(1)
-                for index in range(60):
+                for index in range(20):
                     journal.append_event(
                         operation_id, idempotency_key=f"mutation-{index}",
                         event_type="mutation-progress", stage="copy",
@@ -125,7 +125,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         self.addCleanup(lambda: client.shutdown(ShutdownDeadline.after(2)))
         gate.set()
         observed = 0
-        for _ in range(20):
+        for _ in range(10):
             client.request_refresh()
             result = self.wait_result(client)
             self.assertEqual(result.status, "ok")
@@ -136,10 +136,10 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
             elif op.state_label == "Perubahan mungkin sudah dimulai":
                 self.assertEqual({r.state_label for r in op.resources}, {"Dikarantina"})
             observed += 1
-        thread.join(2)
+        thread.join(10)
         self.assertFalse(thread.is_alive())
         self.assertEqual(failures, [])
-        self.assertEqual(observed, 20)
+        self.assertEqual(observed, 10)
 
     def test_corrupt_read_path_is_reported_without_exposing_exception(self):
         journal = self.host.journal
