@@ -34,6 +34,8 @@ class JobLifecycleTests(unittest.TestCase):
         job.start()
         job.mark_mutation_started()
         self.assertFalse(job.request_cancel())
+        self.assertEqual(job.state, JobState.CANCELLING)
+        job.finish(JobState.UNCERTAIN)
         self.assertEqual(job.state, JobState.UNCERTAIN)
 
     def test_progress_is_monotonic(self):
