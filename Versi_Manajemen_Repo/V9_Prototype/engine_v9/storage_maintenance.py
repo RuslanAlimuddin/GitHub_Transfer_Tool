@@ -1,0 +1,108 @@
+"""SQLite Backup API and guarded restore helpers for V9 local recovery data."""
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+from uuid import uuid4
+
+from .recovery_journal import JournalIntegrityError, SQLiteRecoveryJournal
+
+
+def _validate_database(conn: sqlite3.Connection) -> None:
+    check = conn.execute("PRAGMA integrity_check").fetchone()
+    if not check or check[0] != "ok":
+        raise JournalIntegrityError("Backup gagal integrity_check.")
+    if conn.execute("PRAGMA foreign_key_check").fetchall():
+        raise JournalIntegrityError("Backup memiliki foreign-key violation.")
+    SQLiteRecoveryJournal._validate_connection(conn)
+
+
+def backup_database(journal: SQLiteRecoveryJournal, backup_path: str | Path) -> Path:
+    """Create a consistent backup using SQLite's online Backup API, including WAL data."""
+    target = Path(backup_path).expanduser().resolve()
+    if target == journal.path:
+        raise ValueError("Lokasi backup tidak boleh sama dengan database aktif.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    staged = target.with_name("." + target.name + "." + uuid4().hex + ".tmp")
+    source = destination = None
+    try:
+        source = journal._connect()
+        destination = sqlite3.connect(str(staged), isolation_level=None)
+        source.backup(destination)
+        _validate_database(destination)
+        destination.close()
+        destination = None
+        source.close()
+        source = None
+        os.replace(staged, target)
+        return target
+    except JournalIntegrityError:
+        raise
+    except (OSError, sqlite3.DatabaseError) as exc:
+        raise JournalIntegrityError("Backup SQLite gagal; file backup tidak diterbitkan.") from exc
+    finally:
+        if destination is not None:
+            destination.close()
+        if source is not None:
+            source.close()
+        try:
+            staged.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def restore_database(
+    journal: SQLiteRecoveryJournal, backup_path: str | Path, *, instance_guard,
+) -> None:
+    """Restore a validated backup atomically; caller must hold the app mutex."""
+    if instance_guard is None or not getattr(instance_guard, "is_held", False):
+        raise RuntimeError("Restore wajib memegang SingleInstanceGuard.")
+    source_path = Path(backup_path).expanduser().resolve()
+    if source_path == journal.path:
+        raise ValueError("File backup tidak boleh sama dengan database aktif.")
+    if not source_path.is_file():
+        raise JournalIntegrityError("File backup tidak ditemukan.")
+
+    staged = journal.path.with_name("." + journal.path.name + "." + uuid4().hex + ".restore")
+    source = destination = current = None
+    try:
+        source = sqlite3.connect(str(source_path), timeout=journal.busy_timeout_ms / 1000)
+        destination = sqlite3.connect(str(staged), isolation_level=None)
+        source.backup(destination)
+        _validate_database(destination)
+        destination.close()
+        destination = None
+        source.close()
+        source = None
+
+        # The process mutex prevents a second V9 instance. A successful truncate
+        # checkpoint is also required before replacing the active WAL database.
+        current = journal._connect()
+        checkpoint = current.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        if not checkpoint or checkpoint[0] != 0:
+            raise JournalIntegrityError("Database aktif sedang busy; restore dibatalkan.")
+        current.close()
+        current = None
+
+        for suffix in ("-wal", "-shm"):
+            sidecar = Path(str(journal.path) + suffix)
+            if sidecar.exists():
+                sidecar.unlink()
+        os.replace(staged, journal.path)
+        journal._initialize_or_validate()
+    except (JournalIntegrityError, RuntimeError, ValueError):
+        raise
+    except (OSError, sqlite3.DatabaseError) as exc:
+        raise JournalIntegrityError("Restore gagal; database tidak boleh digunakan sebelum validasi.") from exc
+    finally:
+        if current is not None:
+            current.close()
+        if destination is not None:
+            destination.close()
+        if source is not None:
+            source.close()
+        try:
+            staged.unlink(missing_ok=True)
+        except OSError:
+            pass
