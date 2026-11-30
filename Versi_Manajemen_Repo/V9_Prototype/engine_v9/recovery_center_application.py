@@ -108,7 +108,7 @@ class RecoveryCenterApplication:
                 self._root,
                 on_result=self._on_result,
                 on_shutdown_blocked=self._on_shutdown_blocked,
-                on_destroy=self._destroy_root,
+                on_destroy=self._controller_destroy,
             )
             self._state = RecoveryCenterApplicationState.RUNNING
             return self
@@ -145,9 +145,13 @@ class RecoveryCenterApplication:
             )
 
     def _destroy_root(self) -> None:
-        # Called by the controller on the Tk main thread, or synchronously
-        # during startup cleanup on the thread that created the root.
+        # Called synchronously during startup cleanup on the thread that
+        # created the root, or by the controller on the Tk main thread.
         self._root.destroy()
+
+    def _controller_destroy(self) -> None:
+        self._state = RecoveryCenterApplicationState.CLOSED
+        self._destroy_root()
 
     def begin_shutdown(self, timeout_seconds: float | None = None) -> None:
         if self._state is RecoveryCenterApplicationState.CLOSED:
