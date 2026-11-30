@@ -1712,3 +1712,56 @@ Checkpoint 35 **LULUS** pada CI Ubuntu dan Windows. Kegagalan durable journal ki
 5. Tetap mock-only; jangan menghubungkan UI desktop atau transport/API GitHub pada checkpoint ini tanpa audit dan persetujuan terpisah.
 
 Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+## 13. Checkpoint 36 — API RecoveryDiagnostics read-only (1 Desember 2026)
+
+### Tujuan
+Menyediakan kontrak diagnostik stabil untuk calon halaman Recovery Center, tanpa memberi kemampuan mengubah status operasi, melepas karantina, mengulang pekerjaan, atau mengakses GitHub.
+
+### Implementasi
+File baru:
+- `engine_v9/recovery_diagnostics.py`
+- `tests/test_recovery_diagnostics.py`
+
+API:
+- `RecoveryDiagnostics(host).snapshot()` menghasilkan `RecoveryDiagnosticReport` immutable.
+- `RecoveryDiagnosticReport.to_dict()` menghasilkan struktur serializable dengan `contract_version=1`.
+- Snapshot menggabungkan lifecycle host, status SAFE_MODE, status ketersediaan journal, operasi unresolved, resource terkait, tahap terakhir, hasil remote yang dikenal, serta kode tindakan manual berikutnya.
+- Data diagnostik hanya dibaca melalui API validasi/list/get journal dan snapshot coordinator. Tidak ada write, checkpoint, retry, reconciliation, pelepasan lease, atau perubahan lifecycle.
+
+### Allowlist dan redaksi
+Field laporan:
+- `contract_version`, `host_state`, `safe_mode`, `safe_reason_code`
+- `journal_available`, `journal_error_code`
+- `unresolved_operations`: operation ID, state, last stage, remote outcome, resource repository/branch, next action
+- `quarantined_resources`
+- `next_action`
+
+Nilai state, remote outcome, stage, dan resource state divalidasi terhadap daftar yang diizinkan. Alasan SAFE_MODE hanya disajikan sebagai kode umum; exception text mentah tidak pernah diteruskan. API tidak membaca atau menyalin `details_json`, plan fingerprint, recovery note bebas, token, credential, isi file, path lokal, atau payload backend.
+
+### Pengujian
+Tiga pengujian baru mencakup:
+1. Operasi LEASED, MUTATION_STARTED, dan QUARANTINED; allowlist serialisasi; fake secret pada detail event; kesamaan snapshot berulang; dan perbandingan state journal/coordinator sebelum-sesudah untuk membuktikan read-only.
+2. Dua operasi unresolved yang mengklaim resource branch sama bersama SAFE_MODE global; snapshot tidak mengubah coordinator dan tidak membocorkan alasan internal.
+3. File journal rusak setelah host berhenti; API melaporkan `JOURNAL_READ_OR_INTEGRITY_FAILURE`, tidak membuat ulang database, dan tidak menimpa byte file yang rusak.
+
+### CI final
+- Run: [46522975223](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46522975223)
+- Commit diuji: `5c2199003445dba365468bbbdc12106f6148fb94`
+- Ubuntu: **215 tests, 214 passed, 1 skipped** (uji native Windows mutex).
+- Windows: **215 tests, 215 passed**.
+- Compileall: SUCCESS pada Ubuntu dan Windows.
+- Kedua job: SUCCESS.
+
+### Batasan
+- Ini API diagnostik read-only untuk engine lokal/mock, belum UI Recovery Center.
+- Jika journal tidak tersedia saat snapshot, laporan memberi kode error aman dan tindakan manual; API tidak memperbaiki journal atau mengubah SAFE_MODE karena sifatnya read-only.
+- Identitas repository/branch ditampilkan hanya dari resource metadata canonical yang telah tersimpan; tidak ada credential atau data isi repository.
+- Belum ada integrasi desktop UI, transport/API GitHub, credential, atau remote mutation.
+
+### Kesimpulan
+Checkpoint 36 **LULUS** pada CI Ubuntu dan Windows. Kontrak RecoveryDiagnostics sudah tersedia dan diuji read-only serta redaksi data. Tidak ada perubahan aturan mutasi journal/coordinator, tidak ada perubahan implementasi V8, dan tidak ada merge ke `main`.
+
+### Langkah berikutnya — Checkpoint 37
+Rancang kontrak presentasi Recovery Center pada lapisan UI terpisah: pemetaan kode tindakan ke teks sederhana, tampilan operasi dan resource yang dikarantina, status journal tidak tersedia, serta peringatan SAFE_MODE. Tetap gunakan data mock/diagnostik; jangan menambahkan tombol reconciliation, retry, release, atau operasi GitHub nyata sebelum alur manual recovery diaudit dan disetujui.
