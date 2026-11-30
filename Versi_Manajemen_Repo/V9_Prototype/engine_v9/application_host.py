@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from enum import Enum
 from pathlib import Path
+from threading import RLock
 from typing import Callable
 
 from .concurrency import ConcurrencyCoordinator
@@ -22,6 +23,10 @@ class HostState(str, Enum):
 
 class ApplicationStartupError(RuntimeError):
     """The host could not complete its fail-closed startup sequence."""
+
+
+class HostJobRejected(RuntimeError):
+    """A job submission was attempted outside the host READY window."""
 
 
 class ApplicationHost:
@@ -70,10 +75,29 @@ class ApplicationHost:
         self.ui_active = False
         self.worker_active = False
         self.failure_reason: str | None = None
+        self._lifecycle_lock = RLock()
+        self._accepting_jobs = False
 
     @property
     def is_ready(self) -> bool:
         return self.state is HostState.READY and self.ui_active and self.worker_active
+
+    def submit_job(self, submitter: Callable, *args, **kwargs):
+        """Atomically admit a worker submission only while the host is READY.
+
+        The submitter should enqueue/hand off work and return promptly; it must
+        not be used as a long-running execution wrapper.
+        """
+        if not callable(submitter):
+            raise TypeError("submitter harus callable.")
+        with self._lifecycle_lock:
+            if not self._accepting_jobs or not self.is_ready:
+                raise HostJobRejected(
+                    "Pekerjaan ditolak: ApplicationHost belum READY atau sedang shutdown."
+                )
+            # Keep admission and the STOPPING transition serialized. A shutdown
+            # cannot close the gate between this check and the submitter call.
+            return submitter(*args, **kwargs)
 
     def start(self) -> "ApplicationHost":
         if self.state is not HostState.NEW:
@@ -98,9 +122,13 @@ class ApplicationHost:
             self._ui_start()
             self.worker_active = True
             self._worker_start()
-            self.state = HostState.READY
+            with self._lifecycle_lock:
+                self.state = HostState.READY
+                self._accepting_jobs = True
             return self
         except Exception as exc:
+            with self._lifecycle_lock:
+                self._accepting_jobs = False
             self.failure_reason = type(exc).__name__ + ": " + str(exc)
             self.coordinator.enter_safe_mode("Application startup gagal: " + type(exc).__name__)
             try:
@@ -111,7 +139,8 @@ class ApplicationHost:
                 self._release_guard()
             except Exception:
                 pass
-            self.state = HostState.FAILED
+            with self._lifecycle_lock:
+                self.state = HostState.FAILED
             raise ApplicationStartupError(
                 "Startup V9 gagal; UI/worker mutasi tidak diizinkan."
             ) from exc
@@ -147,7 +176,9 @@ class ApplicationHost:
         if self.state is HostState.NEW:
             self.state = HostState.STOPPED
             return
-        self.state = HostState.STOPPING
+        with self._lifecycle_lock:
+            self._accepting_jobs = False
+            self.state = HostState.STOPPING
         errors = []
         try:
             self.coordinator.begin_shutdown()
