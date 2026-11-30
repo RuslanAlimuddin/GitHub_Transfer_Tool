@@ -149,7 +149,7 @@ class RecoveryCenterApplicationLifecycleTests(unittest.TestCase):
             return original_checkpoint()
 
         self.host.journal.checkpoint = checkpoint
-        app.diagnostics_port.request_refresh()
+        app.controller.request_refresh()
         app.controller.start_polling()
         self.pump_until(lambda: "result" in self.events)
         app.begin_shutdown()
