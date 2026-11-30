@@ -96,7 +96,7 @@ class JournalFaultInjectionTests(unittest.TestCase):
         journal = self.run_faulted_workflow("after")
         record = journal.get_operation(self.operation_id)
         self.assertEqual(record["state"], "QUARANTINED")
-        with sqlite3.connect(self.path) as conn:
+        with closing(sqlite3.connect(self.path)) as conn:
             barrier_count = conn.execute(
                 "SELECT COUNT(*) FROM operation_events WHERE idempotency_key='mutation-boundary:copy'"
             ).fetchone()[0]
