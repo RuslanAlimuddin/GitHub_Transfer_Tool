@@ -36,8 +36,9 @@ class TransferPlan:
             raise ContractError("Transfer minimal harus memiliki satu item.")
         src = [item.source_path for item in self.items]
         dst = [item.destination_path for item in self.items]
-        if len(src) != len(set(src)) or len(dst) != len(set(dst)):
-            raise ContractError("Path sumber/tujuan duplikat tidak diizinkan.")
+        from .validation import validate_path_set_no_collisions
+        validate_path_set_no_collisions(src, "Path sumber")
+        validate_path_set_no_collisions(dst, "Path tujuan")
 
 def validate_transfer_plan(
     plan: TransferPlan,
