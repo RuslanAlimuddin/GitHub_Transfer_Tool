@@ -245,3 +245,20 @@ Dokumen lengkap: `KONTRAK_ENGINE_V9.md`.
 
 ### Batas status kesetaraan
 Tabel ini hanya bukti fondasi keselamatan. Ini **tidak** mengubah status fitur V8 F01–F60 menjadi selesai/tersedia di V9. Fitur aplikasi belum terhubung ke GitHub dan seluruh operasi tetap belum operasional.
+
+
+## 13. Bukti kontrak transfer lintas repository — Checkpoint 11
+
+| Skenario | Pengamanan V9 saat ini | Bukti uji |
+|---|---|---|
+| Snapshot sumber/tujuan basi | Tolak sebelum copy | Unit test |
+| Path tujuan sudah ada | Tolak, tanpa overwrite | Unit test |
+| SHA sumber berubah sejak preview | Tolak transfer | Unit test |
+| Tree truncated untuk folder | Tolak transfer folder | Unit test |
+| Tujuan tidak memiliki blob identik | PARTIAL; sumber tetap dipertahankan | Unit test |
+| Sumber berubah setelah copy | Jangan hapus sumber | Unit test |
+| Copy sukses, delete sumber gagal | PARTIAL; tujuan tetap ada | Unit test |
+| Delete sumber timeout/tidak pasti | UNCERTAIN; jangan retry buta | Unit test |
+| Copy-only | SUCCESS setelah tujuan diverifikasi | Unit test |
+
+Catatan: yang diuji adalah kontrak dan klasifikasi hasil lokal, bukan operasi GitHub nyata. Fitur transfer V8 belum dianggap sudah tersedia di V9. Implementasi adapter/API tetap belum dimulai.
