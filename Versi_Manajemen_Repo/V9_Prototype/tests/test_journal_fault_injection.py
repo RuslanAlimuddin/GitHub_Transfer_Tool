@@ -27,7 +27,11 @@ class CommitFaultJournal(SQLiteRecoveryJournal):
     def _before_transaction_commit(self):
         self.transaction_number += 1
         if self.transaction_number == 3 and self.fault == "before":
-            raise OSError("injected journal write failure (disk full / permission denied)")
+            raise OSError("injected journal write failure")
+        if self.transaction_number == 3 and self.fault == "disk_full":
+            raise sqlite3.OperationalError("database or disk is full")
+        if self.transaction_number == 3 and self.fault == "readonly":
+            raise sqlite3.OperationalError("attempt to write a readonly database")
 
     def _after_transaction_commit(self):
         if self.transaction_number == 3 and self.fault == "after":
@@ -60,7 +64,7 @@ class JournalFaultInjectionTests(unittest.TestCase):
             self.source_snapshot, self.destination_snapshot,
             {"docs/a.txt": "blob-A"}, {"archive/a.txt": None},
         )
-        with self.assertRaises(OSError):
+        with self.assertRaises((OSError, sqlite3.OperationalError)):
             workflow.execute(MockTransferWorkflowAdapter(backend), self.plan)
         self.assertEqual(backend.calls, [], "Backend tidak boleh dipanggil bila barrier gagal.")
         # Quarantine deliberately retains the lease until explicit recovery.
@@ -78,6 +82,14 @@ class JournalFaultInjectionTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(barrier_count, 0, "Barrier yang gagal commit tidak boleh terlihat.")
         self.assertEqual(len(journal.list_recovery_operations()), 1)
+
+    def test_disk_full_at_barrier_is_fail_closed(self):
+        journal = self.run_faulted_workflow("disk_full")
+        self.assertEqual(journal.get_operation(self.operation_id)["state"], "QUARANTINED")
+
+    def test_readonly_database_at_barrier_is_fail_closed(self):
+        journal = self.run_faulted_workflow("readonly")
+        self.assertEqual(journal.get_operation(self.operation_id)["state"], "QUARANTINED")
 
     def test_failure_after_barrier_commit_is_durable_but_backend_still_not_called(self):
         journal = self.run_faulted_workflow("after")
