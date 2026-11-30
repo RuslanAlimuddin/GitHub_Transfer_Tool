@@ -38,9 +38,14 @@ class TkinterRootLifecycleAdapterTests(unittest.TestCase):
         self.adapter = TkinterRootLifecycleAdapter(self.root)
 
     def test_scheduler_methods_delegate_to_single_root(self):
-        callback = lambda: None
+        calls = []
+        callback = lambda: calls.append("ran")
         token = self.adapter.after(25, callback)
-        self.assertEqual(self.root.callbacks[token], (25, callback))
+        scheduled_delay, scheduled_callback = self.root.callbacks[token]
+        self.assertEqual(scheduled_delay, 25)
+        self.assertIsNot(scheduled_callback, callback)
+        scheduled_callback()
+        self.assertEqual(calls, ["ran"])
         self.adapter.after_cancel(token)
         self.assertEqual(self.root.cancelled, [token])
 
