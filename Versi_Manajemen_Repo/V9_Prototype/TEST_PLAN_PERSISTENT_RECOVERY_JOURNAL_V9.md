@@ -251,3 +251,24 @@ Validasi lanjutan yang masih diperlukan:
 - uji restore dengan database aktif yang sedang memiliki koneksi/busy reader;
 - uji disk penuh/permission denied saat backup dan restore;
 - integrasikan startup lifecycle dengan application host mock-only.
+
+ 
+## Hasil Checkpoint 28 — Application Host lifecycle
+
+CI run `46395901790`:
+- Compileall SUCCESS.
+- 165 tests ditemukan.
+- 164 passed.
+- 1 skipped (native Windows mutex test; CI runner Ubuntu).
+
+Kasus baru pada `tests/test_application_host.py`:
+- guard diperoleh sebelum bootstrap;
+- unresolved quarantine pulih sebelum UI/worker start;
+- UI/worker tidak dipanggil saat journal corrupt;
+- guard dilepas saat startup gagal;
+- guard contention mencegah database/UI dibuat;
+- worker startup failure menghentikan UI dan melepas guard;
+- shutdown masuk closing, mengarantina active lease, dan mencegah job baru;
+- shutdown sebelum start aman dan idempotent.
+
+Catatan: ApplicationHost masih engine-level; belum ada desktop GUI/entrypoint. Lanjutkan dengan integration harness coordinated mock workflow dan startup host pada Checkpoint 29.
