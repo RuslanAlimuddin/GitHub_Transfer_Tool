@@ -92,10 +92,12 @@ class ApplicationHost:
             # Retention is deliberately after integrity validation and recovery.
             self.journal.prune_terminal_history(older_than_days=self.retention_days)
 
-            self._ui_start()
+            # Mark activation as attempted before invoking callbacks so a
+            # partially-started component still receives its stop callback.
             self.ui_active = True
-            self._worker_start()
+            self._ui_start()
             self.worker_active = True
+            self._worker_start()
             self.state = HostState.READY
             return self
         except Exception as exc:
