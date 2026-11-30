@@ -161,3 +161,28 @@ Batas keras:
 - Tidak ada GitHub transport/API, HTTP, credentials, atau remote mutation.
 - Tidak ada merge ke `main`.
 - Tidak ada halaman Recovery Center atau wiring GUI.
+
+
+## 12. Resolusi temuan pada Checkpoint 43
+
+Temuan R1 (deadline relatif dibuat ulang) sudah ditangani:
+- `ApplicationHost.shutdown(..., deadline=...)` menerima deadline absolut.
+- Orchestrator meneruskan objek deadline yang sama ke diagnostics dan host.
+- Tes identitas objek membuktikan host menerima instance deadline yang persis sama.
+- Tes deadline yang telah habis membuktikan guard/journal tetap dipertahankan dan retry dengan deadline baru dapat menyelesaikan shutdown.
+
+Temuan R2–R4 ditangani pada tingkat controller terisolasi:
+- Controller lifecycle tidak mengimpor Tkinter; scheduler di-inject.
+- Admission ditutup sinkron pada main thread melalui `begin_shutdown()` sebelum polling dibatalkan dan shutdown worker dimulai.
+- Polling dan shutdown menggunakan timer terpisah; shutdown worker tidak menyentuh Tk.
+- Generation dan timer token mencegah hasil/callback stale merusak widget/timer generasi baru.
+- Root destroy hanya dilakukan dari main thread setelah orchestrator berhasil.
+- Timeout/error mempertahankan root dan menyediakan retry dengan deadline baru.
+
+Bukti tes final Checkpoint 43:
+- Ubuntu 250 tests, 249 pass, 1 skip.
+- Windows 250 pass.
+- Compileall sukses di kedua OS.
+- CI run [46528944403](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46528944403).
+
+Batas yang tetap belum diuji: tidak ada Tk root/display sungguhan, karena controller belum di-wire ke shell. Checkpoint 44 harus menambahkan fake-root composition harness dan mengaudit startup/partial-construction cleanup sebelum integrasi halaman.
