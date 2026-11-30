@@ -1,3 +1,4 @@
+import threading
 import unittest
 from uuid import uuid4
 
@@ -125,6 +126,59 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(result.status, OperationStatus.SUCCESS)
         self.assertEqual(observed, [True])
+
+    def test_cancel_racing_with_mutation_callback_cannot_release_lease(self):
+        backend = self.backend()
+        adapter = MockTransferWorkflowAdapter(backend)
+        job = JobLifecycle(self.plan.operation_id)
+        boundary_reached = threading.Event()
+        continue_mutation = threading.Event()
+        captured_leases = []
+        results = []
+        errors = []
+
+        original_acquire = self.coordinator.acquire
+        def capture_lease(*args, **kwargs):
+            lease = original_acquire(*args, **kwargs)
+            captured_leases.append(lease)
+            return lease
+        self.coordinator.acquire = capture_lease
+
+        original_execute = adapter.execute
+        def pause_at_boundary(*args, **kwargs):
+            callback = kwargs["on_mutation_started"]
+            def delayed_callback():
+                boundary_reached.set()
+                if not continue_mutation.wait(2):
+                    raise TimeoutError("test boundary release timed out")
+                callback()
+            kwargs["on_mutation_started"] = delayed_callback
+            return original_execute(*args, **kwargs)
+        adapter.execute = pause_at_boundary
+
+        def run_workflow():
+            try:
+                results.append(self.orchestrator.execute(adapter, self.plan, job=job))
+            except Exception as exc:
+                errors.append(exc)
+
+        worker = threading.Thread(target=run_workflow)
+        worker.start()
+        self.assertTrue(boundary_reached.wait(2))
+        self.assertEqual(len(captured_leases), 1)
+        self.assertTrue(job.mutation_started)
+
+        # Cancellation is now too late to release the lease, even though the
+        # coordinator callback has not yet been invoked.
+        self.assertFalse(self.coordinator.request_cancel(captured_leases[0], job))
+        continue_mutation.set()
+        worker.join(2)
+
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(results[0].status, OperationStatus.PARTIAL)
+        self.assertEqual(self.coordinator.snapshot()["active_leases"], 0)
+        self.assertEqual(self.coordinator.snapshot()["quarantined_resources"], ())
 
     def test_exception_after_mutation_quarantines_all_resources(self):
         backend = self.backend()
