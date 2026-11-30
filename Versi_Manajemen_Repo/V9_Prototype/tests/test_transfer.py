@@ -81,6 +81,19 @@ class TransferContractTests(unittest.TestCase):
         self.assertEqual(result.status, OperationStatus.PARTIAL)
         self.assertIn("jangan hapus", result.remaining_steps[0])
 
+
+    def test_same_repository_transfer_is_rejected(self):
+        same = TransferPlan(uuid4(), self.src_snap, self.src_snap, self.items)
+        with self.assertRaisesRegex(ContractError, "differ"):
+            validate_transfer_plan(same, self.src_snap, self.src_snap,
+                                   {"docs/a.txt": "blob-A"}, {"archive/a.txt": None})
+
+    def test_unknown_delete_outcome_is_uncertain(self):
+        newer = SnapshotState(self.src, "main", "src-head-2", True)
+        result = finish_transfer(self.plan, "dest-commit-1", {"archive/a.txt": "blob-A"},
+                                 newer, {"docs/a.txt": "blob-A"}, "unexpected")
+        self.assertEqual(result.status, OperationStatus.UNCERTAIN)
+
     def test_copy_only_does_not_need_source_delete(self):
         copy_plan = TransferPlan(uuid4(), self.src_snap, self.dst_snap, self.items, move=False)
         result = finish_transfer(copy_plan, "dest-commit-1", {"archive/a.txt": "blob-A"})
