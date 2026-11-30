@@ -484,3 +484,40 @@ Urutan delete hanya dapat dicapai setelah copy memiliki commit, seluruh tujuan c
 3. Periksa diff branch untuk memastikan hanya artefak V9 yang berubah.
 4. Jika regresi penuh lulus, lanjutkan review kontrak untuk folder/multi-item dan interaksi job cancellation.
 5. Tetap jangan mengaktifkan GitHub API nyata, mengubah V8, atau merge ke `main` tanpa persetujuan.
+
+## 19. Checkpoint 13 — audit multi-file dan portable path (30 November 2026)
+
+### Perubahan implementasi
+- `engine_v9/validation.py`:
+  - `repository_path_collision_key()` membuat kunci collision menggunakan Unicode NFC dan `casefold()`.
+  - `validate_path_set_no_collisions()` menolak path yang ekuivalen setelah normalisasi Unicode/case-insensitive.
+  - Menolak konflik file-vs-folder, misalnya `laporan` dan `laporan/data.txt`.
+- `engine_v9/transfer.py`:
+  - `TransferPlan` sekarang menerapkan pemeriksaan collision pada kumpulan path sumber dan tujuan secara terpisah.
+- Tes baru:
+  - 3 tes validasi portable path.
+  - 2 tes penolakan collision di TransferPlan.
+  - 3 tes workflow multi-file: semua blob tujuan diverifikasi sebelum delete; satu blob tujuan salah menahan seluruh delete; satu source SHA berubah menahan seluruh delete.
+- Jumlah suite yang diharapkan berdasarkan test methods: 56 (48 sebelumnya + 8 baru).
+
+### CI regresi
+- Ditambahkan `.github/workflows/v9-engine-tests.yml`.
+- Workflow hanya berjalan pada push branch `v9-engine-foundation` atau pull request ke `main` yang menyentuh V9 Prototype/workflow.
+- Permission workflow dibatasi `contents: read`.
+- Langkah: compileall dan `python -m unittest discover -s tests -v`.
+- Pada saat checkpoint ditulis, GitHub Actions belum menampilkan workflow run untuk commit terbaru; status commit juga belum memuat check. Karena itu 56 tes **belum dinyatakan lulus**.
+- Eksekusi lokal lengkap belum tersedia dalam sesi ini; clone melalui jaringan tidak berhasil. Tidak ada hasil uji yang dikarang.
+
+### Temuan dan batas
+- Collision case-insensitive/Unicode dan file-vs-folder kini ditolak saat membentuk TransferPlan.
+- Workflow multi-item menggunakan satu gate keseluruhan: satu mismatch destination atau source akan menahan penghapusan semua sumber.
+- Perubahan ini belum diuji pada Windows/macOS filesystem nyata; kunci NFC + casefold adalah kebijakan konservatif di level kontrak.
+- Belum ada integrasi JobLifecycle dengan workflow adapter.
+- Tidak ada GitHub API client atau mutasi GitHub nyata di engine.
+- V8 tidak diubah dan tidak ada merge ke main.
+
+### Langkah berikutnya
+1. Periksa apakah GitHub Actions menjalankan workflow baru; jika run muncul, baca semua job/log dan perbaiki kegagalan.
+2. Jika Actions tetap tidak menjalankan, jalankan suite 56 tes dari clone lokal.
+3. Setelah regresi lulus, integrasikan JobLifecycle/cancellation ke orkestrator mock dan uji pembatalan di setiap batas tahap.
+4. Tetap nonaktifkan operasi GitHub nyata sampai seluruh safety gate direview.
