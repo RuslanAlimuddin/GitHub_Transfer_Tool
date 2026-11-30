@@ -177,9 +177,11 @@ class MockTransferWorkflowAdapter:
             )
 
         # Copy is the first mutation; coordinator callback must mark the lease first.
+        # Mark the job first: cancellation must observe the mutation boundary
+        # before the coordinator callback can expose a releasable-lease race.
+        job.mark_mutation_started()
         if on_mutation_started is not None:
             on_mutation_started()
-        job.mark_mutation_started()
         job.update_progress(20, "Copy tujuan")
         try:
             destination_commit = self.backend.copy_to_destination(plan)
