@@ -1,0 +1,35 @@
+name: V9 Engine Safety Tests
+
+on:
+  push:
+    branches:
+      - v9-engine-foundation
+    paths:
+      - "Versi_Manajemen_Repo/V9_Prototype/**"
+      - ".github/workflows/v9-engine-tests.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "Versi_Manajemen_Repo/V9_Prototype/**"
+      - ".github/workflows/v9-engine-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  engine-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile V9 engine and tests
+        working-directory: Versi_Manajemen_Repo/V9_Prototype
+        run: python -m compileall -q engine_v9 tests
+      - name: Run complete V9 test suite
+        working-directory: Versi_Manajemen_Repo/V9_Prototype
+        run: python -m unittest discover -s tests -v
