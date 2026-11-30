@@ -576,3 +576,38 @@ Urutan delete hanya dapat dicapai setelah copy memiliki commit, seluruh tujuan c
 2. Audit konsistensi progress dan status pada semua jalur error.
 3. Review batas concurrency/locking untuk operasi yang kelak menyentuh repository/branch sama.
 4. Tetap jangan membuat GitHubClient live sampai safety gates dan persetujuan pengguna tersedia.
+
+
+## 21. Checkpoint 15 — timeout/exception reconciliation pada workflow mock (30 November 2026)
+
+### Implementasi
+- `MockTransferBackend.raise_at` menambahkan injeksi exception/timeout deterministik:
+  - `copy_before`, `copy_after`
+  - `verify_destination`
+  - `refresh_source`
+  - `delete_before`, `delete_after`
+- Adapter menangkap exception pada setiap tahap dan menyelesaikan JobLifecycle ke status terminal:
+  - Copy exception: UNCERTAIN; jangan ulangi copy sebelum rekonsiliasi tujuan.
+  - Destination verification exception: PARTIAL; sumber tidak disentuh.
+  - Source refresh exception: PARTIAL; delete tidak dijalankan.
+  - Delete exception: UNCERTAIN; jangan ulangi delete sebelum pemeriksaan sumber.
+- Delete-after exception mensimulasikan kondisi respons hilang setelah sumber mungkin sudah terhapus; hasil tetap UNCERTAIN, tanpa retry.
+- Job tidak boleh tertinggal RUNNING/CANCELLING pada jalur exception yang diuji.
+
+### Hasil CI
+- Commit yang diuji: `61d7f6df3320e5761a063e372005e0ec1de9171f`.
+- GitHub Actions run: [46357610113](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46357610113).
+- Compileall: SUCCESS.
+- Unittest: **69 tes, 69 lulus, 0 gagal**.
+- Runner: Ubuntu / Python 3.11.
+
+### Batas
+- Timeout adalah simulasi deterministik, bukan jaringan/HTTP sungguhan.
+- Belum ada thread race, shutdown coordinator, atau concurrency lock lintas job.
+- Tidak ada GitHub API nyata, token, atau operasi remote. V8 tidak diubah dan main tidak menerima merge.
+
+### Langkah berikutnya
+1. Tambah pengujian job cancellation bersamaan dengan timeout/exception di setiap tahap.
+2. Audit progress monotonic dan status terminal pada semua error path.
+3. Rancang coordinator/lock per repository+branch sebelum ada implementasi live.
+4. Review safety gates yang tersisa sebelum merancang read-only GitHub client.
