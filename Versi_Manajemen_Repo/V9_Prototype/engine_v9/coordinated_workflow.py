@@ -143,14 +143,38 @@ class CoordinatedMockTransferWorkflow:
             return result
 
         except BaseException as exc:
-            # If a durable record exists but cannot be advanced, keep resources blocked.
-            if mutation_marked or job.mutation_started or durable_created:
+            if mutation_marked or job.mutation_started:
+                # A mutation may have happened. Persist uncertainty if possible,
+                # then keep every resource quarantined regardless of journal outcome.
+                if durable_created:
+                    try:
+                        persist("exception:post-mutation", "workflow_exception",
+                                job.current_step or "unknown", state="QUARANTINED",
+                                remote_outcome="unknown", resource_state="quarantined",
+                                details={"exception_type": type(exc).__name__})
+                    except Exception:
+                        pass
                 try:
                     self.coordinator.quarantine(
                         lease, "Workflow/journal exception: " + type(exc).__name__,
                         job.current_step or "unknown")
                 except Exception:
                     pass
+            elif durable_created:
+                # Known pre-mutation failure may release only after FAILED is durable.
+                try:
+                    persist("exception:pre-mutation", "workflow_exception",
+                            job.current_step or "preflight", state="FAILED",
+                            remote_outcome="not_started", resource_state="reconciled",
+                            details={"exception_type": type(exc).__name__})
+                    self.coordinator.release(lease, OperationStatus.FAILED)
+                except Exception:
+                    try:
+                        self.coordinator.quarantine(
+                            lease, "Journal could not record pre-mutation failure",
+                            job.current_step or "preflight")
+                    except Exception:
+                        pass
             else:
                 self.coordinator.release(lease, OperationStatus.FAILED)
             raise
