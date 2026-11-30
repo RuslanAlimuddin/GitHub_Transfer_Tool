@@ -89,3 +89,14 @@ Cancellation policy:
 - Late cancellation after a verified copy-only operation does not falsely report CANCELLED.
 
 CI run 46357501688 passed compileall and **63/63 tests** on Ubuntu/Python 3.11. No real GitHub API, HTTP transport, or token is present.
+
+
+## Exception and timeout reconciliation — Checkpoint 15
+
+The mock backend can inject timeout exceptions before/after copy, during destination verification, source refresh, and before/after delete. The adapter maps these to safe terminal job states:
+- Copy uncertainty: UNCERTAIN, reconcile destination before retry.
+- Destination verification failure: PARTIAL, retain source.
+- Source refresh failure: PARTIAL, do not delete.
+- Delete uncertainty: UNCERTAIN, reconcile source before any retry.
+
+CI run 46357610113 passed compileall and **69/69 tests** on Ubuntu/Python 3.11. These are deterministic in-memory simulations, not real HTTP/network tests.
