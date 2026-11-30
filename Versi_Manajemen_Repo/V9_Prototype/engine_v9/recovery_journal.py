@@ -14,7 +14,7 @@ from typing import Iterable
 from uuid import UUID
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_BUSY_TIMEOUT_MS = 2500
 _OPERATION_STATES = {
     "PENDING", "LEASED", "MUTATION_STARTED", "SUCCEEDED", "FAILED",
@@ -148,7 +148,7 @@ class SQLiteRecoveryJournal:
                                 UNIQUE(operation_id, sequence_no),
                                 UNIQUE(operation_id, idempotency_key)
                             )""",
-                            "CREATE INDEX idx_operations_retention ON operations(state, created_at_utc)",
+                            "CREATE INDEX idx_operations_retention ON operations(state, updated_at_utc)",
                             "INSERT INTO journal_meta(key, value) VALUES ('schema_version', '2')",
                         ]
                         for statement in statements:
@@ -198,6 +198,18 @@ class SQLiteRecoveryJournal:
                             "UPDATE journal_meta SET value='2' WHERE key='schema_version'"
                         )
                         version = 2
+                    elif version == 2:
+                        # Retention age must start when an operation becomes terminal,
+                        # not when a potentially long-running operation was created.
+                        conn.execute("DROP INDEX IF EXISTS idx_operations_retention")
+                        conn.execute(
+                            "CREATE INDEX idx_operations_retention "
+                            "ON operations(state, updated_at_utc)"
+                        )
+                        conn.execute(
+                            "UPDATE journal_meta SET value='3' WHERE key='schema_version'"
+                        )
+                        version = 3
                     else:
                         raise JournalIntegrityError(
                             "Tidak ada jalur migrasi untuk schema %s." % version
@@ -396,7 +408,7 @@ class SQLiteRecoveryJournal:
             while True:
                 rows = tx.execute(
                     "SELECT operation_id FROM operations "
-                    f"WHERE state IN ({placeholders}) AND created_at_utc < ? "
+                    f"WHERE state IN ({placeholders}) AND updated_at_utc < ? "
                     "ORDER BY created_at_utc LIMIT ?",
                     (*states, cutoff_text, batch_size),
                 ).fetchall()
