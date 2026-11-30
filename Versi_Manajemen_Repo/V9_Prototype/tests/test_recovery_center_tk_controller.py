@@ -63,6 +63,10 @@ class FakeOrchestrator:
         self.gate = gate
         self.calls = []
         self.deadlines = []
+        self.admission_closed_thread = None
+
+    def begin_shutdown(self):
+        self.admission_closed_thread = threading.get_ident()
 
     def shutdown(self, deadline):
         self.calls.append(threading.get_ident())
@@ -158,6 +162,7 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         self.assertEqual(controller.state, RecoveryCenterControllerState.CLOSING)
         self.assertIn(poll_token, scheduler.cancelled)
         self.assertFalse(any(event[0] == "destroy" for event in events))
+        self.assertEqual(orchestrator.admission_closed_thread, main_id)
         gate.set()
         self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSED)
         self.assertEqual(events[-1], ("destroy", main_id))
