@@ -62,7 +62,8 @@ class JournalFaultInjectionTests(unittest.TestCase):
         with self.assertRaises(OSError):
             workflow.execute(MockTransferWorkflowAdapter(backend), self.plan)
         self.assertEqual(backend.calls, [], "Backend tidak boleh dipanggil bila barrier gagal.")
-        self.assertEqual(coordinator.snapshot()["active_leases"], 0)
+        # Quarantine deliberately retains the lease until explicit recovery.
+        self.assertEqual(coordinator.snapshot()["active_leases"], 1)
         self.assertEqual(len(coordinator.snapshot()["quarantined_resources"]), 2)
         return journal
 
