@@ -397,7 +397,7 @@ class SQLiteRecoveryJournal:
     def get_operation(self, operation_id: UUID) -> dict:
         op = str(operation_id)
         try:
-            with self._connect() as conn:
+            with self._reader() as conn:
                 row = conn.execute("SELECT * FROM operations WHERE operation_id=?", (op,)).fetchone()
                 if row is None:
                     raise JournalConflict("Operation tidak ditemukan.")
