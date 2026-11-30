@@ -152,9 +152,10 @@ class RecoveryCenterApplicationLifecycleTests(unittest.TestCase):
         app.controller.request_refresh()
         app.controller.start_polling()
         self.pump_until(lambda: "result" in self.events)
+        active_poll_token = app.controller.poll_after_id
         app.begin_shutdown()
         self.pump_until(lambda: self.root.destroyed)
-        self.assertIn(("after_cancel", "root-after-1"), self.events)
+        self.assertIn(("after_cancel", active_poll_token), self.events)
         ordered = [
             "admission_close", "diagnostics_stop", "worker_stop",
             "ui_stop", "journal_checkpoint", "guard_release", "root_destroy",
