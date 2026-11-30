@@ -33,3 +33,30 @@ python -m compileall -q engine_v9 tests
 - Belum ada GitHubClient, ConfigStore, DownloadManager, JobManager/thread coordinator, atau integrasi UI.
 - Belum seluruh 15 safety gate dilaksanakan.
 - Tidak ada operasi GitHub nyata dan tidak ada file V8 yang diubah.
+
+## Mock Workflow Adapter — Checkpoint 12
+
+Modul baru:
+- `engine_v9/workflow_adapter.py`: `MockTransferBackend` dan `MockTransferWorkflowAdapter`.
+- `tests/test_workflow_adapter.py`: 10 tes urutan workflow.
+
+Urutan move yang diwajibkan:
+1. Preflight snapshot/sha/collision.
+2. Copy ke tujuan.
+3. Verifikasi blob tujuan.
+4. Refresh snapshot dan SHA sumber.
+5. Verifikasi ulang bahwa SHA sumber masih sama.
+6. Delete sumber dengan `expected_head_sha` dari snapshot hasil refresh.
+
+Pengamanan:
+- Adapter hanya menerima `MockTransferBackend`; tidak ada HTTP, GitHub SDK, token, atau koneksi jaringan.
+- Conflict berhenti sebelum copy.
+- Copy gagal atau verifikasi tujuan gagal tidak melanjutkan ke refresh/delete.
+- Perubahan SHA sumber setelah copy mencegah delete.
+- Delete failure menjadi PARTIAL; delete uncertain menjadi UNCERTAIN; keduanya tidak diulang.
+- Tujuan tidak dihapus otomatis saat delete sumber gagal.
+- Satu instance adapter hanya menjalankan satu workflow.
+
+Hasil uji khusus adapter di harness lokal terisolasi: 10/10 lulus dan compileall berhasil. Regresi gabungan terhadap seluruh file branch harus dijalankan kembali pada salinan kerja lengkap sebelum hasil ini dianggap sebagai kelulusan suite V9 keseluruhan.
+
+Belum ada operasi GitHub nyata.
