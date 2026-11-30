@@ -105,9 +105,10 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
             SQLiteRecoveryJournal(self.path)
 
     def test_zero_byte_existing_database_fails_closed(self):
-        self.path.touch()
+        empty_path = Path(self.temp.name) / "empty.sqlite3"
+        empty_path.touch()
         with self.assertRaises(JournalIntegrityError):
-            SQLiteRecoveryJournal(self.path)
+            SQLiteRecoveryJournal(empty_path)
 
     def test_unknown_schema_fails_closed(self):
         self.create()
