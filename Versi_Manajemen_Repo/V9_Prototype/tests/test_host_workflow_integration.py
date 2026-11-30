@@ -14,6 +14,7 @@ from engine_v9.storage_maintenance import backup_database, restore_database
 from engine_v9.transfer import TransferItem, TransferPlan
 from engine_v9.workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
 from engine_v9.worker_queue import HostWorkerQueue
+from engine_v9.worker_executor import ShutdownDeadlineExceeded, WorkerExecutor
 
 
 _ACTIVE_GUARDS = set()
@@ -128,6 +129,54 @@ class HostWorkflowIntegrationTests(unittest.TestCase):
             len(second_coordinator.snapshot()["quarantined_resources"]), 2
         )
         second_host.shutdown()
+
+    def test_shutdown_deadline_during_pre_copy_hook_retains_guard_then_finishes(self):
+        import threading
+        import time
+        coordinator = ConcurrencyCoordinator()
+        queue = HostWorkerQueue()
+        executor = WorkerExecutor(queue, max_workers=1)
+        host = self.make_host(
+            coordinator, "host-precopy-deadline-test",
+            job_queue=queue, worker_executor=executor,
+        ).start()
+        entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+        backend = self.make_backend()
+
+        def hook(stage):
+            if stage == "before_copy":
+                entered.set()
+                if not release.wait(3):
+                    raise TimeoutError("test release timeout")
+
+        backend.stage_hook = hook
+        workflow = CoordinatedMockTransferWorkflow(
+            coordinator, CanonicalRepositoryIdentityResolver(),
+            journal=host.journal, app_instance_id="deadline-precopy",
+        )
+        plan = self.make_plan()
+        observed = []
+
+        def task(*, job):
+            observed.append(workflow.execute(MockTransferWorkflowAdapter(backend), plan, job=job))
+            finished.set()
+
+        queue.submit(host, task, operation_id=plan.operation_id)
+        self.assertTrue(entered.wait(2))
+        with self.assertRaises(ShutdownDeadlineExceeded):
+            host.shutdown(timeout_seconds=0.05)
+        self.assertEqual(host.state.value, "stopping")
+        self.assertTrue(executor.alive_workers)
+        release.set()
+        self.assertTrue(finished.wait(2))
+        limit = time.monotonic() + 2
+        while executor.alive_workers and time.monotonic() < limit:
+            time.sleep(0.005)
+        self.assertEqual(backend.calls, [])
+        self.assertEqual(observed[0].status, OperationStatus.CANCELLED)
+        host.shutdown(timeout_seconds=2)
+        self.assertEqual(host.state.value, "stopped")
+        self.assertEqual(executor.alive_workers, ())
 
     def test_worker_start_callback_cannot_submit_before_host_ready(self):
         coordinator = ConcurrencyCoordinator()
