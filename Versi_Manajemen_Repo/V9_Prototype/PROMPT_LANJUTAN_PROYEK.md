@@ -1094,3 +1094,68 @@ Kalimat pemanggil percakapan berikutnya:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 37. Audit kesiapan integrasi halaman Recovery Center read-only pada Checkpoint 38.”**
 
 Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+## Titik lanjut terbaru — Checkpoint 38 (1 Desember 2026)
+
+Branch aktif: `v9-engine-foundation`. Jangan ubah `main`, jangan merge, dan jangan sentuh implementasi V8 tanpa persetujuan eksplisit.
+
+### Hasil Checkpoint 38
+Audit kesiapan Recovery Center selesai. Kesimpulan: **belum integrasikan GUI** karena ada prasyarat konsistensi snapshot dan lifecycle background reader.
+
+File yang diperiksa:
+- `GitHub_Transfer_Tool_V9_UI_Prototype.py`
+- `DESAIN_RECOVERY_CENTER_V9.md`
+- `engine_v9/recovery_diagnostics.py`
+- `engine_v9/recovery_center_presentation.py`
+- `engine_v9/application_host.py`
+- `engine_v9/worker_executor.py`
+- `engine_v9/worker_queue.py`
+- `engine_v9/recovery_journal.py`
+
+Dokumen baru:
+- `DESAIN_INTEGRASI_RECOVERY_CENTER_V9.md`
+
+### Temuan penting
+1. Shell UI mempunyai 3 skin; Modern Dark dan Winamp Classic memakai sidebar, Cyber Neon memakai navigasi horizontal. Semua halaman menggunakan satu router `show_page(name)`.
+2. Winamp menu bar sekarang hanya label dekoratif, bukan menu navigasi.
+3. UI prototype belum punya queue/polling/background worker atau engine integration.
+4. `RecoveryDiagnostics.snapshot()` menjalankan journal.validate(), list unresolved, dan get_operation per record; ini tidak boleh dilakukan di thread Tkinter dan berpotensi berat.
+5. Tiap pembacaan journal membuka koneksi terpisah. Ringkasan operasi dan detail resource bisa berasal dari transaksi berbeda ketika worker sedang menulis.
+6. Diagnostics reader harus selesai sebelum ApplicationHost shutdown melakukan journal checkpoint. Jika reader timeout, journal dan guard tidak boleh ditutup/dilepas.
+
+### Rancangan yang disetujui untuk diteruskan sebagai desain
+- Recovery Center satu page controller bersama untuk semua skin.
+- Dedicated single diagnostics worker, terpisah dari WorkerExecutor/HostWorkerQueue.
+- UI hanya menerima immutable RecoveryCenterView melalui adapter tipis; UI tidak menerima host/coordinator/journal.
+- Satu refresh aktif; permintaan refresh tambahan digabung (coalesced).
+- Hasil melalui queue terbatas dan request ID; worker tidak menyentuh widget/Tkinter.
+- Tkinter `root.after` hanya polling hasil non-blocking pada main thread.
+- Stop diagnostics service harus selesai sebelum ApplicationHost shutdown/checkpoint.
+- Tidak ada retry, reconciliation, release, restore, GitHub transport/API, atau credentials.
+
+### Tidak dilakukan pada Checkpoint 38
+- Tidak ada perubahan kode engine/UI.
+- Tidak ada test suite atau GUI test dijalankan.
+- Tidak ada klaim CI lulus untuk checkpoint audit ini.
+- Tidak ada V8 change dan tidak ada merge ke `main`.
+
+### Tugas berikutnya — Checkpoint 39
+**Perbaiki konsistensi read-only snapshot sebelum integrasi UI.**
+
+1. Baca ulang `recovery_journal.py`, `recovery_diagnostics.py`, test journal dan fault injection.
+2. Tambahkan API journal read-only untuk mengambil semua unresolved operations beserta resource dalam satu SQLite read transaction.
+3. Refactor RecoveryDiagnostics agar refresh normal tidak menjalankan full integrity validation setiap kali; full validation tetap di startup/bootstrap. Query gagal harus tetap menghasilkan kode error generik dan fail-closed.
+4. Uji reader/writer bersamaan: snapshot tidak boleh mencampur state summary dan resources dari transaksi berbeda.
+5. Buktikan tidak ada write/checkpoint/recovery mutation selama diagnostics read.
+6. Uji journal corrupt/unreadable tanpa membuat ulang atau menimpa file.
+7. Jalankan CI Ubuntu dan Windows, periksa log exact test counts.
+8. Update status dan test plan setelah tes lulus.
+
+Jangan buat DiagnosticsService atau integrasi GUI sebelum Checkpoint 39 lulus. Jangan gunakan WorkerExecutor/HostWorkerQueue untuk diagnostics read. Jangan mengubah V8 atau merge ke `main`.
+
+Kalimat pemanggil percakapan berikutnya:
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 38. Implementasikan konsistensi snapshot read-only journal dan RecoveryDiagnostics pada Checkpoint 39.”**
+
+Batas keras tetap: jangan ubah implementasi V8, jangan aktifkan GitHub transport/API atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
