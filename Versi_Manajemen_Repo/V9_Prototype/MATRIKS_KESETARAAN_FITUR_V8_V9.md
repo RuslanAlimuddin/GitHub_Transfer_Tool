@@ -134,3 +134,20 @@ Tidak ada integrasi yang boleh dimulai sebelum kontrak data dan pengujian untuk 
 - Pengguna melaporkan lima pemeriksaan UI pada tiga skin berhasil dan menyatakan menyukai hasilnya.
 - Belum ada pengujian otomatis/runtime independen setelah perubahan skin.
 - V8 hanya dibaca sebagai referensi; jangan ubah file V8.
+
+
+## 8. Audit teknis fondasi V8 — temuan awal
+
+| Area | Perilaku V8 yang ditemukan | Risiko/kekurangan yang harus ditangani V9 | Kontrak desain V9 |
+|---|---|---|---|
+| Konfigurasi | JSON lokal terpisah; default theme/sort/geometry/repo/branch/protection | Error baca/tulis ditelan; validasi tipe terbatas; tulis tidak atomik | File konfigurasi V9 terpisah, validasi schema, pesan error, simpan atomik |
+| Token | Entry disamarkan; token hanya berada di memori sesi dan objek GH; tidak disimpan ke JSON | Belum ada pengelolaan kredensial lintas sesi | Jangan simpan token default; opsi kredensial kelak harus eksplisit dan memakai penyimpanan OS |
+| REST client | urllib, Bearer, API version 2022-11-28, timeout 60 detik, pagination 100 | Retry default berlaku juga untuk POST; 403 izin/rate-limit belum dibedakan dengan kebijakan khusus | Retry sesuai metode; mutasi POST tidak boleh diulang buta; rekonsiliasi hasil tak pasti; hormati Retry-After/rate limit |
+| Error | Mapping 401/403/404/409/422 dan error jaringan | Diagnostik internal ringkas; beberapa status lain generik | Error terstruktur: kategori, status HTTP, operasi, retryable, pesan ramah, detail diagnostik |
+| Background job | Thread daemon, queue.Queue, UI polling setiap 80 ms, dua slot job | Penutupan aplikasi tidak mengoordinasikan worker; batas kepemilikan job masih implisit | Job manager terpusat, status/lifecycle jelas, shutdown aman, callback UI hanya pada thread Tkinter |
+| Progres/batal | threading.Event, pembatalan kooperatif, progress callback | Tidak semua operasi dapat dibatalkan; status setelah mutasi remote perlu dibedakan dari rollback | Titik batal per tahap; status sukses/gagal/batal/parsial/tidak pasti; operasi berisiko tidak dihentikan sembarang |
+| ZIP | Unduh streaming ke .part lalu os.replace; token tidak ikut ke URL redirect | Perlu uji kegagalan disk, respons tanpa Content-Length, dan shutdown | Pertahankan pola file sementara, validasi hasil, bersihkan file sementara, shutdown terkoordinasi |
+| Perlindungan repo | Guard App berdasarkan nama repo; tujuan transfer juga dicek | Nama repo bukan identitas unik lintas pemilik; guard hanya kontrol aplikasi | Simpan berdasarkan repository ID atau owner/name; pusatkan guard untuk semua mutasi; migrasi aman |
+| Rename/hapus repo | Rename konfirmasi; hapus dua konfirmasi + ketik owner/name; delete tidak bisa dibatalkan | Proteksi bukan larangan delete; perlu penjelasan eksplisit dan hasil remote tak pasti | Pertahankan pengamanan berlapis; jelaskan bahwa read-only bukan proteksi penghapusan; rekonsiliasi setelah timeout |
+
+Catatan: ini temuan statis tahap awal, bukan hasil uji runtime. Tidak ada perubahan pada file V8.
