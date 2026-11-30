@@ -991,3 +991,57 @@ Kalimat pemanggil percakapan berikutnya:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 35. Rancang API RecoveryDiagnostics yang read-only dan aman pada Checkpoint 36.”**
 
 Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+## Titik lanjut terbaru — Checkpoint 36 (1 Desember 2026)
+
+Branch aktif: `v9-engine-foundation`. Jangan ubah `main`, jangan merge, dan jangan sentuh implementasi V8 tanpa persetujuan eksplisit.
+
+Checkpoint 36 CI final:
+- Run: [46522975223](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46522975223)
+- Commit diuji: `5c2199003445dba365468bbbdc12106f6148fb94`
+- Ubuntu: **215 tests, 214 passed, 1 skipped**.
+- Windows: **215 tests, 215 passed**.
+- Compileall SUCCESS pada kedua platform.
+
+### Hasil Checkpoint 36
+- API read-only `RecoveryDiagnostics(host).snapshot()` tersedia di `engine_v9/recovery_diagnostics.py`.
+- Report immutable, serializable, dan berversi kontrak 1.
+- Menggabungkan host lifecycle, SAFE_MODE, ketersediaan journal, operasi unresolved, resource repository/branch, last stage, remote outcome, dan tindakan manual.
+- Allowlist memblokir raw exception, alasan internal bebas, token, credential, isi file, path lokal, plan fingerprint, recovery note bebas, dan event details.
+- Tes membuktikan snapshot tidak mengubah journal/coordinator, stabil pada pemanggilan berulang, melaporkan LEASED/MUTATION_STARTED/QUARANTINED, menandai SAFE_MODE, serta menangani journal corrupt tanpa membuat ulang/menimpa file.
+- Belum ada UI Recovery Center dan tidak ada tombol recovery yang mengubah state.
+
+### File yang berubah
+- `engine_v9/recovery_diagnostics.py` (baru)
+- `tests/test_recovery_diagnostics.py` (baru)
+- `STATUS_AUDIT_TERKINI.md`
+- `PROMPT_LANJUTAN_PROYEK.md`
+- `TEST_PLAN_PERSISTENT_RECOVERY_JOURNAL_V9.md`
+
+### Batas yang diketahui
+- Diagnostik hanya membaca; ia tidak memperbaiki journal atau mengaktifkan SAFE_MODE.
+- Jika journal corrupt/unreadable, report memberi `journal_available=false`, kode error generik, dan tindakan manual.
+- Belum terhubung ke desktop UI, GitHub transport/API, credentials, atau remote mutation.
+- V8 tidak diubah dan tidak ada merge ke `main`.
+
+### Tugas berikutnya — Checkpoint 37
+Rancang kontrak presentasi Recovery Center pada lapisan UI terpisah:
+1. Pemetaan kode tindakan ke teks Indonesia yang mudah dipahami.
+2. Daftar operasi unresolved dan resource yang dikarantina.
+3. Tampilan SAFE_MODE dan journal unavailable.
+4. Peringatan bahwa operasi yang hasil remote-nya unknown tidak boleh diulang otomatis.
+5. Tidak menambahkan tombol reconciliation, retry, release, atau operasi GitHub nyata. Semua tetap mock/read-only sampai alur manual recovery diaudit dan disetujui.
+
+File awal:
+- `engine_v9/recovery_diagnostics.py`
+- `engine_v9/application_host.py`
+- `engine_v9/concurrency.py`
+- `tests/test_recovery_diagnostics.py`
+- `GitHub_Transfer_Tool_V9_UI_Prototype.py` hanya boleh diperiksa sebagai referensi tampilan; jangan hubungkan UI ke engine dalam checkpoint ini.
+
+Kalimat pemanggil percakapan berikutnya:
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 36. Rancang kontrak tampilan Recovery Center read-only untuk Checkpoint 37.”**
+
+Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
