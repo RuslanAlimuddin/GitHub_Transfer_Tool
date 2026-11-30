@@ -272,3 +272,26 @@ Kasus baru pada `tests/test_application_host.py`:
 - shutdown sebelum start aman dan idempotent.
 
 Catatan: ApplicationHost masih engine-level; belum ada desktop GUI/entrypoint. Lanjutkan dengan integration harness coordinated mock workflow dan startup host pada Checkpoint 29.
+
+
+ 
+## Hasil tambahan Checkpoint 29 — Host integration
+
+Verifikasi pada CI run `46400818860`:
+- `ApplicationHost.submit_job` menolak job saat worker_start masih berjalan (host belum READY).
+- Job diterima ketika host READY.
+- Worker stop callback tidak dapat menerima job baru setelah shutdown memulai STOPPING.
+- Bootstrap/migration failure tidak mengaktifkan UI/worker, mengaktifkan SAFE_MODE, dan melepaskan guard.
+- Mock workflow menghasilkan QUARANTINED setelah timeout copy pasca-efek.
+- Host restart memulihkan seluruh resource unresolved sebelum UI/worker aktif.
+- Submission ulang ke resource yang dikarantina ditolak sebelum backend mock dipanggil.
+- Mutex host mencegah proses kedua memperoleh guard restore selama host aktif.
+
+Hasil:
+- **170 tests, 169 passed, 1 skipped**.
+- Compileall SUCCESS.
+- Satu skip adalah native Windows mutex pada runner Ubuntu.
+
+Batas interpretasi:
+- Test restore memeriksa eksklusivitas guard; restore tidak dicoba ketika host aktif.
+- Job submitter harus melakukan enqueue/handoff cepat. Pengujian ini tidak membuktikan implementasi worker pool atau GUI karena keduanya belum dibuat.
