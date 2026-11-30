@@ -499,6 +499,61 @@ class SQLiteRecoveryJournal:
                 deleted += len(operation_ids)
         return deleted
 
+    def list_unresolved_operations_snapshot(self) -> list[dict]:
+        """Read unresolved operation summaries and resources from one SQLite snapshot.
+
+        The explicit deferred transaction pins one WAL read snapshot at the first
+        SELECT. A single joined query then returns each operation and its resource
+        rows from that same database version. This method performs no writes,
+        integrity-check PRAGMAs, checkpoint, migration, or recovery action.
+        """
+        try:
+            with self._reader() as conn:
+                conn.execute("BEGIN")
+                rows = conn.execute(
+                    """SELECT
+                        o.operation_id, o.state, o.operation_kind, o.last_stage,
+                        o.remote_outcome, o.created_at_utc, o.updated_at_utc,
+                        r.repository_key, r.branch_name, r.resource_role, r.recovery_state
+                    FROM operations AS o
+                    LEFT JOIN operation_resources AS r
+                        ON r.operation_id = o.operation_id
+                    WHERE o.state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED', 'RECONCILED')
+                    ORDER BY o.created_at_utc, o.operation_id,
+                        r.repository_key, r.branch_name"""
+                ).fetchall()
+                result: list[dict] = []
+                by_id: dict[str, dict] = {}
+                for row in rows:
+                    operation_id = row["operation_id"]
+                    operation = by_id.get(operation_id)
+                    if operation is None:
+                        operation = {
+                            "operation_id": operation_id,
+                            "state": row["state"],
+                            "operation_kind": row["operation_kind"],
+                            "last_stage": row["last_stage"],
+                            "remote_outcome": row["remote_outcome"],
+                            "created_at_utc": row["created_at_utc"],
+                            "updated_at_utc": row["updated_at_utc"],
+                            "resources": [],
+                        }
+                        by_id[operation_id] = operation
+                        result.append(operation)
+                    if row["repository_key"] is not None:
+                        operation["resources"].append({
+                            "repository_key": row["repository_key"],
+                            "branch_name": row["branch_name"],
+                            "resource_role": row["resource_role"],
+                            "recovery_state": row["recovery_state"],
+                        })
+                conn.commit()
+                return result
+        except sqlite3.DatabaseError as exc:
+            raise JournalIntegrityError(
+                "Recovery snapshot tidak dapat dibaca; SAFE_MODE global wajib diaktifkan."
+            ) from exc
+
     def list_recovery_operations(self) -> list[dict]:
         try:
             with self._reader() as conn:
