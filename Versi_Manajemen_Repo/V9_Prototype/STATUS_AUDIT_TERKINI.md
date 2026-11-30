@@ -2175,3 +2175,86 @@ Orchestrator saat ini mengirim `deadline.remaining()` sebagai float ke `Applicat
 3. Rancang/implementasikan controller Tkinter polling + shutdown dengan scheduler/queue yang dapat diuji tanpa GUI.
 4. Buktikan timer dibatalkan pada close/skin rebuild dan callback stale tidak menyentuh widget.
 5. Jangan integrasikan halaman Recovery Center ke shell sebelum tes lifecycle lulus.
+
+
+## 20. Checkpoint 43 — deadline absolut end-to-end dan controller lifecycle Tkinter terisolasi
+
+Status: **IMPLEMENTASI + CI LULUS**  
+Dokumen desain: `DESAIN_LIFECYCLE_TKINTER_RECOVERY_CENTER_V9.md`  
+Commit kode yang diuji: `c60763f60b88e4fe899f235c34fa3acb7802e7eb`  
+CI run: [46528944403](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46528944403)
+
+### A. Deadline absolut end-to-end
+
+Perubahan:
+- `ApplicationHost.shutdown(timeout_seconds=None, *, deadline=None)` menerima deadline absolut yang dibuat pemanggil.
+- `timeout_seconds` tetap tersedia untuk kompatibilitas pemanggil lama.
+- Jika `deadline` diberikan bersamaan dengan `timeout_seconds`, host menolak argumen ambigu.
+- `RecoveryCenterShutdownOrchestrator` meneruskan objek `ShutdownDeadline` yang sama ke diagnostics dan ApplicationHost. Tidak ada deadline relatif baru yang dibuat.
+- Host memeriksa deadline sebelum penghentian komponen, sebelum checkpoint, dan sebelum melepas guard.
+- Jika deadline habis, host berada di STOPPING dan guard/journal dipertahankan; retry dapat memakai deadline baru.
+- Orchestrator menyediakan `begin_shutdown()` non-blocking untuk menutup admission secara sinkron sebelum controller membatalkan timer dan memulai shutdown worker.
+
+Catatan: pemanggilan sinkron seperti SQLite checkpoint tidak dapat dihentikan paksa di tengah panggilan. Host memeriksa deadline setelah fase tersebut dan tidak melepas guard bila batas waktu telah terlewati.
+
+### B. Controller polling/shutdown terisolasi
+
+File baru:
+- `engine_v9/recovery_center_tk_controller.py`
+- `tests/test_recovery_center_tk_controller.py`
+
+Controller:
+- Tidak mengimpor Tkinter; menerima scheduler port dengan `after()` dan `after_cancel()`.
+- Memiliki state RUNNING, CLOSING, CLOSE_BLOCKED, CLOSED.
+- Hanya satu diagnostics polling timer aktif.
+- Memfilter hasil dengan request ID terbaru dan generation halaman/skin.
+- Mengidentifikasi token timer; callback lama yang sudah dibatalkan tidak dapat menghapus timer baru.
+- Menutup admission melalui `orchestrator.begin_shutdown()` secara sinkron pada main thread.
+- Membatalkan diagnostics polling sebelum menjalankan shutdown worker.
+- Shutdown worker menggunakan satu deadline absolut dan bounded `Queue(maxsize=1)`; worker tidak menyentuh Tkinter.
+- Hasil shutdown dibaca pada main thread. `on_destroy` hanya dipanggil setelah orchestrator sukses.
+- Jika timeout/error, root tidak dihancurkan, pesan aman generik ditampilkan, dan retry dapat dilakukan dengan deadline baru.
+- Panggilan controller UI dari thread selain main thread ditolak.
+
+### C. Tes baru
+
+Dua tes deadline:
+1. Orchestrator meneruskan objek deadline yang identik ke ApplicationHost.
+2. Deadline yang sudah habis mempertahankan guard/journal dan retry dengan deadline baru berhasil.
+
+Delapan tes controller:
+1. Polling dan callback hasil hanya pada main thread.
+2. Hasil stale ditolak setelah generation berubah.
+3. Timer dibatalkan dan callback stale tidak menghapus timer baru.
+4. Shutdown membatalkan polling dan destroy hanya setelah sukses.
+5. Shutdown gagal mempertahankan root; retry berhasil dengan deadline baru.
+6. Tidak ada diagnostics polling baru setelah closing.
+7. Panggilan UI dari non-main thread ditolak.
+8. Admission ditutup pada main thread sebelum shutdown worker berjalan.
+
+### D. Hasil CI final
+
+Run [46528944403](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46528944403), commit `c60763f60b88e4fe899f235c34fa3acb7802e7eb`:
+- Ubuntu: **250 tests, 249 passed, 1 skipped**.
+- Windows: **250 tests, 250 passed**.
+- `python -m compileall -q engine_v9 tests` berhasil pada kedua OS.
+- Kedua job SUCCESS.
+- Satu skip Ubuntu adalah tes native Windows mutex yang berjalan pada Windows.
+
+### E. Batas
+
+- Tidak mengubah `GitHub_Transfer_Tool_V9_UI_Prototype.py`.
+- Tidak membuat halaman Recovery Center atau composition root final.
+- Tidak ada GUI/display test atau manual test.
+- Controller belum terhubung ke Tk root; integrasi hanya dilakukan setelah audit lifecycle selesai.
+- V8 tidak diubah.
+- Tidak ada GitHub transport/API, HTTP, credentials, atau remote mutation.
+- Tidak ada merge ke `main`.
+
+### Langkah berikutnya — Checkpoint 44
+
+1. Audit kontrak composition root dan dependency injection final.
+2. Buat fake root/scheduler integration harness untuk membuktikan urutan close admission → cancel polling → diagnostics stop → host checkpoint/guard release → root destroy.
+3. Tambahkan tes untuk race shutdown, timer callback yang sudah masuk event loop, retry setelah service timeout, dan host checkpoint failure.
+4. Audit apakah startup failure dan partial construction membersihkan resources dengan fail-closed.
+5. Tetap jangan menambahkan halaman Recovery Center ke shell sebelum harness lifecycle lengkap lulus.
