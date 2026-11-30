@@ -9,14 +9,16 @@ from engine_v9.concurrency import (
     CoordinatorTimeout, LeaseOwnershipError, ReconciliationError,
 )
 from engine_v9.jobs import JobLifecycle, JobState
+from engine_v9.identity import CanonicalRepositoryIdentityResolver
 
 
 class ConcurrencyCoordinatorTests(unittest.TestCase):
     def setUp(self):
         self.coordinator = ConcurrencyCoordinator(max_active=4)
-        self.a = BranchResource.from_identity(RepositoryIdentity("Alice", "RepoA", 101), "main")
-        self.b = BranchResource.from_identity(RepositoryIdentity("Bob", "RepoB", 202), "main")
-        self.other = BranchResource.from_identity(RepositoryIdentity("Alice", "RepoA", 101), "dev")
+        self.resolver = CanonicalRepositoryIdentityResolver()
+        self.a = BranchResource.from_identity(RepositoryIdentity("Alice", "RepoA", 101), "main", self.resolver)
+        self.b = BranchResource.from_identity(RepositoryIdentity("Bob", "RepoB", 202), "main", self.resolver)
+        self.other = BranchResource.from_identity(RepositoryIdentity("Alice", "RepoA", 101), "dev", self.resolver)
 
     def test_same_resource_is_exclusive(self):
         lease = self.coordinator.acquire(uuid4(), [self.a])
