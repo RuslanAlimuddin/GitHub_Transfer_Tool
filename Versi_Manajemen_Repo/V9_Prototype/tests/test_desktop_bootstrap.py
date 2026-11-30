@@ -211,7 +211,7 @@ class V9DataPathTests(unittest.TestCase):
                 platform="win32",
                 host_options={"guard_factory": PortableGuard},
             )
-            expected = Path(local_data) / "GitHubTransferTool" / "V9" / "recovery.sqlite3"
+            expected = (Path(local_data) / "GitHubTransferTool" / "V9" / "recovery.sqlite3").resolve()
             self.assertEqual(app._host.database_path, expected)
             self.assertFalse(expected.exists())
 
