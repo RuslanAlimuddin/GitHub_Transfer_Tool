@@ -160,10 +160,10 @@ class RecoveryCenterApplication:
             # Partial startup has no UI controller; retry ordered cleanup.
             self._cleanup_partial_startup()
             return
-        if self._state not in {
-            RecoveryCenterApplicationState.RUNNING,
-            RecoveryCenterApplicationState.CLOSE_BLOCKED,
-        }:
+        controller_state = self._controller.state.value
+        if controller_state == "closing":
+            return
+        if controller_state not in {"running", "close_blocked"}:
             return
         self._state = RecoveryCenterApplicationState.CLOSING
         self._controller.begin_shutdown(
