@@ -188,3 +188,27 @@ Audit statis tambahan pada source V8, melanjutkan Checkpoint 06. Ruang lingkup: 
 - Audit bersifat statis berdasarkan source V8 pada branch main.
 - Tidak menjalankan operasi GitHub nyata dan tidak mengubah file V8.
 - Temuan merupakan risiko desain yang perlu dikonfirmasi melalui pengujian terkontrol sebelum implementasi final.
+
+
+## 10. Kontrak engine V9 — rancangan tahap 08
+
+Dokumen lengkap: `KONTRAK_ENGINE_V9.md`.
+
+| Kelompok | Kontrak minimum V9 | Keterkaitan matriks |
+|---|---|---|
+| Identitas/snapshot | RepositoryIdentity, BranchSnapshot immutable, TreeEntry, tree_complete/truncation_reason | F01–F18, F33–F42 |
+| Mutasi aman | MutationPlan, expected_head_sha, expected path state/SHA, preview fingerprint, non-force ref update | F19–F32, F41, F44 |
+| GitHub client | Error terstruktur, timeout, pagination, rate-limit, retry berdasar idempotensi; no blind POST retry | F01–F04, F19–F25, F45, F49 |
+| Config/token | Config V9 terpisah, schema validation, atomic write, token memory-only default | F55–F56, F49 |
+| Background job | Lifecycle/status, queue event immutable, progress, cooperative cancel, shutdown coordinator | F46–F48 |
+| Protection | repository_id atau owner/name; semua mutasi melalui guard; admin policy terpisah | F50–F51, F05–F12 |
+| Download | Collision policy, .part staging, validasi stream, atomic replace | F23–F25, F45 |
+| Transfer | Snapshot dua repo, verifikasi tujuan, verifikasi ulang source SHA sebelum delete, partial outcome | F28–F32 |
+| Validasi | Path portable per-segment; branch setara aturan Git ref | F13–F18, F19–F22 |
+| Skin/UI | Ketiga skin memanggil application services sama; tidak ada akses API langsung dari skin | F55–F60 dan seluruh F01–F54 |
+
+### Gate sebelum implementasi
+- Semua 15 tes keselamatan pada bagian 14 `KONTRAK_ENGINE_V9.md` harus direncanakan dan kemudian lulus pada unit/mock test yang relevan.
+- Tidak ada operasi mutasi live sampai mock test precondition, retry, partial/uncertain outcome, protection, dan shutdown lulus.
+- Status semua F01–F60 tetap belum operasional sampai fitur masing-masing benar-benar diimplementasikan dan diuji.
+- Dokumen kontrak merupakan rancangan; belum ada kode engine baru.
