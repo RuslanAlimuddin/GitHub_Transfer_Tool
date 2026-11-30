@@ -66,6 +66,23 @@ class RecoveryBootstrapTests(unittest.TestCase):
         lease = self.coordinator.acquire(uuid4(), [BranchResource("repo:source", "main")])
         self.coordinator.release(lease, __import__("engine_v9.contracts", fromlist=["OperationStatus"]).OperationStatus.SUCCESS)
 
+    def test_overlapping_unresolved_resource_claims_enter_global_safe_mode(self):
+        self.make_unresolved()
+        second = uuid4()
+        self.journal.create_operation(
+            second, operation_kind="copy", plan_fingerprint="sha256:overlap",
+            app_instance_id="test-process",
+            resources=[{"repository_key": "repo:source", "branch_name": "main"}],
+        )
+        self.journal.append_event(
+            second, idempotency_key="lease", event_type="lease_acquired", stage="lease",
+            new_state="LEASED", remote_outcome="not_started", resource_state="locked",
+        )
+        with self.assertRaises(RecoveryStartupError):
+            RecoveryBootstrap(self.journal, self.coordinator).initialize()
+        self.assertTrue(self.coordinator.snapshot()["safe_mode"])
+        self.assertEqual(self.coordinator.snapshot()["quarantined_resources"], ())
+
     def test_corrupt_journal_enters_global_safe_mode(self):
         self.path.write_bytes(b"corrupt journal bytes")
         bootstrap = RecoveryBootstrap(self.journal, self.coordinator)
@@ -108,11 +125,14 @@ journal.append_event(
     op, idempotency_key="lease", event_type="lease_acquired", stage="lease",
     new_state="LEASED", remote_outcome="not_started", resource_state="locked",
 )
-if stage == "after_barrier":
+if stage in ("after_barrier", "after_mock_mutation"):
     journal.append_event(
         op, idempotency_key="barrier:copy", event_type="mutation_boundary", stage="copy",
         new_state="MUTATION_STARTED", remote_outcome="unknown", resource_state="quarantined",
     )
+if stage == "after_mock_mutation":
+    with open(path + ".effect", "w", encoding="utf-8") as marker:
+        marker.write("mock mutation committed")
 os._exit(77)
 '''
         completed = subprocess.run(
@@ -131,6 +151,11 @@ os._exit(77)
 
     def test_child_process_hard_crash_after_lease_is_recovered(self):
         self._hard_crash_child("after_lease")
+
+    def test_child_process_hard_crash_after_mock_mutation_is_quarantined(self):
+        self._hard_crash_child("after_mock_mutation")
+        self.assertEqual(Path(str(self.path) + ".effect").read_text(encoding="utf-8"),
+                         "mock mutation committed")
 
     def test_child_process_hard_crash_after_mutation_barrier_is_recovered(self):
         self._hard_crash_child("after_barrier")
