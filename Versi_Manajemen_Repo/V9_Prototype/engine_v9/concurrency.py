@@ -289,6 +289,10 @@ class ConcurrencyCoordinator:
                     "resources": tuple((r.repository_key, r.branch_name) for r in lease.resources),
                     "last_stage": last_stage, "state": "quarantined",
                     "instruction": "Reconcile remote state before another mutation."})
+                # Shutdown is final for this process: preserve the quarantine,
+                # but release in-memory lease ownership so no active lease leaks.
+                self._drop(lease)
+            self._cv.notify_all()
             return tuple(records)
 
     def snapshot(self):
