@@ -231,3 +231,17 @@ Dokumen lengkap: `KONTRAK_ENGINE_V9.md`.
 | Operasi GitHub nyata | Nonaktif | Tidak ada koneksi jaringan dalam prototipe |
 
 13 unit test awal lulus pada salinan kerja lokal. Status tersebut tidak boleh ditafsirkan sebagai fitur F01–F60 sudah selesai; kesetaraan fitur tetap belum dibuktikan sampai implementasi dan regresi lengkap.
+
+## 12. Bukti implementasi fondasi keselamatan V9 — Checkpoint 10
+
+| Area kontrak | Implementasi prototipe | Bukti uji | Status |
+|---|---|---|---|
+| Validasi branch | `engine_v9/validation.py`, dipakai oleh SnapshotState dan MutationPlan | Nama valid dan pola ref terlarang | Unit-tested awal |
+| Validasi path | `engine_v9/validation.py`, dipakai PathPrecondition | Traversal, reserved Windows names, trailing dot, backslash, karakter terlarang | Unit-tested awal |
+| Retry aman | `engine_v9/policies.py` + `transport.py` | GET timeout retry; POST timeout/503 tidak retry buta | Mock-tested |
+| Job lifecycle | `engine_v9/jobs.py` | Progress monoton, cancel sebelum mutasi, uncertain sesudah mutasi | Unit-tested awal |
+| Partial/uncertain | `OperationStatus` dan `JobState` | Representasi status partial/uncertain | Unit-tested model; workflow transfer belum diuji |
+| Transport | Protocol + ScriptedMockTransport | Respons skrip deterministik; tidak ada jaringan | Mock-tested |
+
+### Batas status kesetaraan
+Tabel ini hanya bukti fondasi keselamatan. Ini **tidak** mengubah status fitur V8 F01–F60 menjadi selesai/tersedia di V9. Fitur aplikasi belum terhubung ke GitHub dan seluruh operasi tetap belum operasional.
