@@ -633,17 +633,17 @@ Baca terlebih dahulu:
 - `tests/test_storage_maintenance.py`
 
 Checkpoint 27 selesai pada lapisan storage lokal/mock-only:
-- Migration runner schema v1 → v2, transaksional dan fail-closed.
+- Migration runner schema v1 → v3 (melalui v2), transaksional dan fail-closed.
 - SQLite Backup API, integrity verification, dan restore atomik dengan syarat single-instance guard dipegang.
 - Windows named mutex per-user/session melalui `SingleInstanceGuard`.
 - Retensi 90 hari hanya untuk state terminal; unresolved tidak boleh dihapus.
 - Helper diekspor melalui `engine_v9/__init__.py`.
 
 Verifikasi CI:
-- Run: `46393844284`
-- Commit: `30f4f2277d9f68ca564a5496afcae69f6709b231`
+- Run: `46394402881`
+- Commit: `4b41929b825637cebd4925db6c5617976d7bc598`
 - Compileall SUCCESS.
-- **158 tests: 157 passed, 1 skipped** (tes native mutex Windows dilewati di runner Ubuntu).
+- **159 tests: 158 passed, 1 skipped** (tes native mutex Windows dilewati di runner Ubuntu).
 
 Batas:
 - Native mutex Windows belum diverifikasi pada runner Windows.
