@@ -249,3 +249,44 @@ Batas:
 - Tidak ada transport nyata; side effect crash test hanya marker mock lokal.
 - Belum ada SQLite Backup API, retensi 90 hari, migration runner, single-instance OS guard, atau UI keputusan rekonsiliasi.
 - SAFE_MODE global coordinator tersedia; integrasi ke seluruh aplikasi tetap menunggu application host.
+
+ 
+## 17. Implementasi Tahap 4 — storage reliability
+
+Status: implementasi lokal/mock-only, CI run `46393844284`, **158 tests: 157 passed, 1 skipped**.
+
+### Schema migration
+
+- Journal schema saat ini versi 2.
+- Migrasi v1 → v2 menambahkan index retensi terminal.
+- Migration runner membaca `journal_meta.schema_version`, menolak versi lebih tinggi, dan menjalankan setiap migrasi dalam `BEGIN IMMEDIATE` transaction.
+- Kegagalan migrasi melakukan rollback; tidak ada penggantian database rusak dengan database kosong.
+- Data operasi dan event yang sudah ada dipertahankan.
+
+### Backup dan restore
+
+- Backup memakai SQLite Online Backup API melalui `Connection.backup()`, sehingga committed data dari WAL ikut disertakan secara konsisten.
+- File backup ditulis ke staging, divalidasi (`integrity_check`, `foreign_key_check`, schema), lalu dipindahkan secara atomik.
+- Restore mensyaratkan instance guard aktif, memvalidasi backup ke staging terlebih dahulu, meminta WAL checkpoint aktif berhasil, kemudian mengganti database dengan `os.replace`.
+- Backup corrupt atau tidak kompatibel gagal sebelum penggantian database aktif.
+- Restore tidak menjalankan ulang operation dan bukan alat untuk menyimpulkan status remote.
+
+### Single-instance guard
+
+- Named mutex Windows memakai namespace `Local\\` dan identitas username yang di-hash.
+- Duplikasi proses ditolak dengan `ERROR_ALREADY_EXISTS`.
+- Handle mutex harus dijaga sepanjang application host aktif dan dilepas saat shutdown.
+- `Local\\` membatasi mutex pada sesi logon Windows; ini bukan distributed lock lintas mesin/sesi.
+- CI Linux menguji kontrak guard dengan backend fake; tes native Windows disediakan sebagai tes khusus Windows dan dilewati di runner Ubuntu.
+
+### Retensi
+
+- Default retensi 90 hari.
+- Hanya SUCCEEDED, FAILED, CANCELLED, dan RECONCILED yang dapat dihapus.
+- PARTIAL, UNCERTAIN, QUARANTINED, dan semua nonterminal state selalu dipertahankan.
+- Operasi tepat pada cutoff 90 hari dipertahankan; hanya timestamp lebih lama yang dihapus.
+- Penghapusan child rows dan operation berlangsung atomik dengan batch terbatas.
+
+### Batas integrasi
+
+Fitur storage ini belum otomatis berjalan saat aplikasi dibuka karena V9 belum memiliki application host/entrypoint. Restore wajib dijalankan ketika proses memegang single-instance guard. Belum ada distributed lock, fencing remote, exactly-once, atau transport GitHub nyata. SAFE_MODE coordinator dan RecoveryBootstrap tersedia sebagai komponen, tetapi urutan startup seluruh aplikasi menjadi tugas tahap berikutnya.
