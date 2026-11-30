@@ -1,0 +1,61 @@
+"""Narrow UI-facing port and shutdown orchestration for Recovery Center."""
+from __future__ import annotations
+
+from typing import Protocol, runtime_checkable
+
+from .application_host import ApplicationHost
+from .recovery_diagnostics_service import RecoveryDiagnosticsResult, RecoveryDiagnosticsService
+from .worker_executor import ShutdownDeadline
+
+
+@runtime_checkable
+class RecoveryDiagnosticsPort(Protocol):
+    """Only the three operations a UI adapter is permitted to use."""
+
+    def request_refresh(self) -> int: ...
+    def poll_result(self) -> RecoveryDiagnosticsResult | None: ...
+    def shutdown(self, deadline: ShutdownDeadline) -> None: ...
+
+
+class RecoveryDiagnosticsClient:
+    """Small facade; intentionally hides service lifecycle and engine references."""
+
+    def __init__(self, service: RecoveryDiagnosticsService):
+        if not isinstance(service, RecoveryDiagnosticsService):
+            raise TypeError("service harus RecoveryDiagnosticsService.")
+        self.__service = service
+
+    def request_refresh(self) -> int:
+        return self.__service.request_refresh()
+
+    def poll_result(self) -> RecoveryDiagnosticsResult | None:
+        return self.__service.poll_result()
+
+    def shutdown(self, deadline: ShutdownDeadline) -> None:
+        self.__service.shutdown(deadline)
+
+
+class RecoveryCenterShutdownOrchestrator:
+    """Stop diagnostics first, then let ApplicationHost close its journal/guard.
+
+    A single absolute monotonic deadline is created by the caller and shared
+    with both phases. A diagnostics timeout aborts before host shutdown begins.
+    """
+
+    def __init__(self, diagnostics: RecoveryDiagnosticsPort, host: ApplicationHost):
+        if not isinstance(diagnostics, RecoveryDiagnosticsPort):
+            raise TypeError("diagnostics harus memenuhi RecoveryDiagnosticsPort.")
+        if not isinstance(host, ApplicationHost):
+            raise TypeError("host harus ApplicationHost.")
+        self._diagnostics = diagnostics
+        self._host = host
+
+    def shutdown(self, deadline: ShutdownDeadline) -> None:
+        if not isinstance(deadline, ShutdownDeadline):
+            raise TypeError("deadline harus ShutdownDeadline.")
+        self._diagnostics.shutdown(deadline)
+        remaining = deadline.remaining()
+        if remaining <= 0:
+            # Never enter ApplicationHost shutdown with an exhausted budget.
+            raise TimeoutError("Shutdown deadline habis setelah diagnostics berhenti.")
+        self._host.shutdown(timeout_seconds=remaining)
