@@ -172,5 +172,40 @@ os._exit(77)
         self._hard_crash_child("after_barrier")
 
 
+    def test_multiple_unresolved_operations_restore_all_distinct_resources(self):
+        first_id = self.make_unresolved("MUTATION_STARTED")
+        second_id = uuid4()
+        self.journal.create_operation(
+            second_id, operation_kind="copy", plan_fingerprint="sha256:second-unresolved",
+            app_instance_id="another-prior-process",
+            resources=[
+                {"repository_key": "repo:other-source", "branch_name": "develop"},
+                {"repository_key": "repo:other-destination", "branch_name": "release"},
+            ],
+        )
+        self.journal.append_event(
+            second_id, idempotency_key="lease", event_type="lease_acquired",
+            stage="lease", new_state="LEASED", remote_outcome="not_started",
+            resource_state="locked",
+        )
+
+        restored = RecoveryBootstrap(self.journal, self.coordinator).initialize()
+        self.assertEqual(set(restored), {first_id, second_id})
+        snapshot = self.coordinator.snapshot()
+        self.assertFalse(snapshot["safe_mode"])
+        self.assertEqual(len(snapshot["quarantined_resources"]), 4)
+        for repository_key, branch_name in (
+            ("repo:source", "main"),
+            ("repo:destination", "main"),
+            ("repo:other-source", "develop"),
+            ("repo:other-destination", "release"),
+        ):
+            with self.assertRaises(CoordinatorBusy):
+                self.coordinator.acquire(
+                    uuid4(), [BranchResource(repository_key, branch_name)]
+                )
+
+
+
 if __name__ == "__main__":
     unittest.main()
