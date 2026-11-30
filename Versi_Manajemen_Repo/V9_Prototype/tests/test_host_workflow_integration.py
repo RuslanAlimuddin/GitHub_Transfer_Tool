@@ -202,7 +202,10 @@ class HostWorkflowIntegrationTests(unittest.TestCase):
             coordinator, CanonicalRepositoryIdentityResolver(),
             journal=host.journal, app_instance_id="deadline-aftercopy",
         )
-        plan = self.make_plan()
+        plan = TransferPlan(
+            uuid4(), self.source_snapshot, self.destination_snapshot,
+            (TransferItem("docs/a.txt", "archive/a.txt", "blob-A"),), move=True,
+        )
         observed, errors = [], []
 
         def task(*, job):
