@@ -173,6 +173,12 @@ class MockTransferWorkflowAdapter:
         except Exception:
             job.finish(JobState.FAILED)
             raise
+        if job.cancel_requested and not job.mutation_started:
+            return self._finalize_job(job, OperationResult(
+                OperationStatus.CANCELLED, plan.operation_id,
+                "Transfer dibatalkan saat preflight; tidak ada perubahan yang dilakukan.",
+                remaining_steps=("Tinjau ulang rencana sebelum menjalankan kembali.",),
+            ))
         job.update_progress(10, "Preflight selesai")
         self.backend.reach_stage("preflight_completed")
 
