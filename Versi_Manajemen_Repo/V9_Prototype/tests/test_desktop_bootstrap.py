@@ -219,6 +219,10 @@ class V9DataPathTests(unittest.TestCase):
         path = default_v9_data_directory(environ={"XDG_DATA_HOME": "/tmp/user-data"}, home="/home/tester", platform="linux")
         self.assertEqual(path, Path("/tmp/user-data") / "GitHubTransferTool" / "V9")
 
+    def test_relative_xdg_data_home_fails_closed(self):
+        with self.assertRaises(RuntimeError):
+            default_v9_data_directory(environ={"XDG_DATA_HOME": "relative-data"}, home="/home/tester", platform="linux")
+
     def test_linux_default_is_per_user_and_path_resolution_does_not_create_directory(self):
         with tempfile.TemporaryDirectory() as temp_home:
             home = Path(temp_home) / "home"
