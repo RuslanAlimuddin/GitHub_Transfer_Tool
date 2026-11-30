@@ -249,6 +249,17 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
         self.assertEqual(set(self.coordinator.snapshot()["quarantined_resources"]), set(self.resources()))
         self.assertEqual(journal.get_operation(self.plan.operation_id)["state"], "MUTATION_STARTED")
 
+
+    def test_durable_preflight_failure_is_recorded_before_lease_release(self):
+        journal, orchestrator = self.durable_setup()
+        backend = self.backend(destination_path_shas={"archive/a.txt": "occupied"})
+        with self.assertRaisesRegex(ValueError, "sudah ada"):
+            orchestrator.execute(MockTransferWorkflowAdapter(backend), self.plan)
+        self.assertEqual(backend.calls, [])
+        self.assertEqual(journal.get_operation(self.plan.operation_id)["state"], "FAILED")
+        self.assertEqual(self.coordinator.snapshot()["active_leases"], 0)
+        self.assertEqual(self.coordinator.snapshot()["quarantined_resources"], ())
+
     def test_journal_preflight_failure_prevents_backend_call(self):
         journal, orchestrator = self.durable_setup()
         backend = self.backend()
