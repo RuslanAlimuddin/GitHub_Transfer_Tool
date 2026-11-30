@@ -17,6 +17,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / "recovery.sqlite3"
         self.journal = SQLiteRecoveryJournal(self.path)
+        self.addCleanup(self.journal.close)
         self.operation_id = uuid4()
 
     def create(self):
