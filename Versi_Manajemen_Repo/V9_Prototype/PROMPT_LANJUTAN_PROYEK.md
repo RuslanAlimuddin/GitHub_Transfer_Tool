@@ -584,36 +584,34 @@ Tugas berikutnya:
 Batas keras: jangan mengubah V8, jangan aktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan eksplisit.
 
 
-## Titik lanjut terbaru — Checkpoint 25 (30 November 2026)
+## Titik lanjut terbaru — Checkpoint 26 (30 November 2026)
 
 Branch: `v9-engine-foundation`.
 
 Baca:
-- `STATUS_AUDIT_TERKINI.md` bagian Checkpoint 25
+- `STATUS_AUDIT_TERKINI.md` bagian Checkpoint 26
 - `DESAIN_PERSISTENT_RECOVERY_JOURNAL_V9.md`
 - `TEST_PLAN_PERSISTENT_RECOVERY_JOURNAL_V9.md`
 - `engine_v9/recovery_journal.py`
-- `engine_v9/coordinated_workflow.py`
-- `engine_v9/workflow_adapter.py`
-- `tests/test_recovery_journal.py`
-- `tests/test_coordinated_workflow.py`
+- `engine_v9/recovery_bootstrap.py`
+- `engine_v9/concurrency.py`
+- `tests/test_recovery_bootstrap.py`
 
-Checkpoint 25 mengintegrasikan SQLite journal ke mock coordinator:
-- operation/resources dan LEASED durable sebelum adapter/preflight;
-- mutation barrier copy commit sebelum backend copy;
-- mutation barrier delete terpisah commit sebelum backend delete pada move;
-- terminal journal commit sebelum in-memory lock release;
-- journal error pasca pencatatan operation memicu quarantine;
-- pre-mutation failure dicatat FAILED sebelum release;
-- transisi state divalidasi.
+Checkpoint 26 menyediakan:
+- startup recovery bootstrap;
+- fail-closed journal construction melalui `RecoveryBootstrap.from_path`;
+- restore quarantine untuk semua operation unresolved;
+- global SAFE_MODE pada coordinator;
+- deteksi invalid metadata dan overlapping unresolved resource claims;
+- child-process hard crash tests sesudah lease, sesudah barrier, dan sesudah mock side effect.
 
 CI:
-- run `46365699378`
-- commit `b44be14e56f180c4e4cd4da521c8b18b2f485caa`
-- **135/135 tests passed**.
+- run `46366282125`
+- commit `b7814c5ae5bf2eaf83f8f2967a9b1946445d465c`
+- **144/144 tests passed**.
 
-Belum tersedia: startup recovery, child-process crash tests, migration runner, SQLite Backup API, retention, single-instance OS guard, dan global SAFE_MODE wiring.
+Belum tersedia: application entrypoint/UI integration, SQLite Backup API, retention 90 hari, migration runner, single-instance OS guard, dan recovery UI.
 
-Tugas berikutnya: Tahap 3 startup recovery + child-process crash harness. Validasi journal pada startup, temukan semua unresolved operations, dan bangun quarantine resource sebelum mutasi lain diizinkan. Uji hard process termination di titik commit barrier dan mock mutation. Jangan auto-retry.
+Tugas berikutnya: Tahap 4 migration/schema compatibility, SQLite Backup API + restore verification, single-instance guard Windows, dan retention terminal 90 hari. Semua tetap local/mock-only.
 
 Batas keras: jangan mengubah V8, jangan aktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan eksplisit.
