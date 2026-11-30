@@ -72,5 +72,11 @@ class MockTransportTests(unittest.TestCase):
         self.assertEqual(result.status, "uncertain")
         self.assertEqual(result.attempts, 1)
 
+    def test_rejects_control_characters(self):
+        with self.assertRaises(ContractError):
+            validate_branch_name("bad\\x01name")
+        with self.assertRaises(ContractError):
+            validate_repository_path("bad\\x01name")
+
 if __name__ == "__main__":
     unittest.main()
