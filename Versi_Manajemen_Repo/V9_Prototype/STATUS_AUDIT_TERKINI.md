@@ -2258,3 +2258,70 @@ Run [46528944403](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/action
 3. Tambahkan tes untuk race shutdown, timer callback yang sudah masuk event loop, retry setelah service timeout, dan host checkpoint failure.
 4. Audit apakah startup failure dan partial construction membersihkan resources dengan fail-closed.
 5. Tetap jangan menambahkan halaman Recovery Center ke shell sebelum harness lifecycle lengkap lulus.
+
+
+## 21. Checkpoint 44 — composition root dan fake-root lifecycle integration harness
+
+Status: **IMPLEMENTASI + CI LULUS**  
+Desain: `DESAIN_COMPOSITION_ROOT_RECOVERY_CENTER_V9.md`  
+Commit kode diuji: `91286faf377d58b2bad0d71a5f26d1df9308a0fc`  
+CI: [46530496014](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46530496014)
+
+### A. Temuan audit startup cleanup dan perbaikan fail-closed
+
+Audit menemukan bahwa ApplicationHost startup cleanup sebelumnya menelan exception checkpoint journal. Karena guard release hanya melihat komponen/worker aktif, guard berpotensi dilepas walau checkpoint gagal.
+
+Perbaikan `engine_v9/application_host.py`:
+- Kegagalan close queue, worker stop, component stop, journal checkpoint, dan guard release dikumpulkan.
+- Guard hanya dilepas jika seluruh cleanup berhasil, komponen UI/worker tidak aktif, dan tidak ada worker hidup.
+- Error cleanup dicatat sebagai tuple nama kelas exception saja: `startup_cleanup_errors`.
+- Jika checkpoint startup cleanup gagal, guard tetap dipegang dan `host.shutdown()` dapat dicoba ulang.
+- Tes baru membuktikan guard dipertahankan sampai checkpoint retry sukses.
+
+### B. Composition root
+
+File baru `engine_v9/recovery_center_application.py`:
+- `RecoveryCenterApplication` memiliki root port, host, diagnostics, service, client, orchestrator, dan controller.
+- Startup host/recovery wajib selesai sebelum diagnostics service dimulai.
+- UI hanya mendapat `RecoveryDiagnosticsPort/Client` dan controller; tidak mendapat host/coordinator/journal/service/orchestrator.
+- Tidak ada import Tkinter. Root nyata kelak diinjeksi melalui scheduler port.
+- Startup partial failure menghentikan diagnostics dahulu; host shutdown hanya dilakukan setelah diagnostics berhenti.
+- Jika cleanup gagal, root/journal/guard tetap dipertahankan dan retry dimungkinkan.
+
+### C. Fake-root lifecycle integration harness
+
+File baru `tests/test_recovery_center_application.py`:
+1. Urutan startup host lalu diagnostics.
+2. Batas dependency UI.
+3. Polling dan result callback melalui fake root.
+4. Urutan admission close → cancel polling → diagnostics stop → worker/UI stop → journal checkpoint → guard release → root destroy.
+5. Snapshot aktif menyebabkan timeout; root/journal/guard tetap hidup sampai retry.
+6. Host checkpoint failure mempertahankan root/guard sampai retry.
+7. Partial startup setelah diagnostics worker start: service berhenti sebelum host dan root.
+8. Partial-startup cleanup timeout: host/journal/guard/root dipertahankan; retry menyelesaikan cleanup.
+
+### D. CI final
+
+Run [46530496014](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46530496014), commit `91286faf377d58b2bad0d71a5f26d1df9308a0fc`:
+- Ubuntu: **257 tests, 256 passed, 1 skipped**.
+- Windows: **257 tests, 257 passed**.
+- Compileall `engine_v9` dan `tests` sukses di kedua OS.
+- Kedua job SUCCESS.
+- Satu skip Ubuntu adalah native Windows mutex test, yang berjalan di Windows.
+
+### E. Batas
+
+- Belum di-wire ke `GitHub_Transfer_Tool_V9_UI_Prototype.py`.
+- Belum ada halaman Recovery Center atau GUI test/manual test.
+- Tidak ada Tkinter import pada engine.
+- V8 tidak diubah, tidak ada merge ke main, tidak ada GitHub API/HTTP/credential/remote mutation.
+
+### Langkah berikutnya — Checkpoint 45
+
+Audit integrasi composition root ke desktop shell:
+1. Petakan entrypoint, root ownership, dan mainloop tunggal.
+2. Rancang adapter Tkinter tipis untuk scheduler, WM_DELETE_WINDOW, dan close-blocked retry.
+3. Wire lifecycle hanya ke shell; jangan menambahkan Recovery Center page.
+4. Uji close window, retry timeout, callback after yang sudah antre, skin/page rebuild, shutdown saat startup.
+5. Hindari event loop kedua dan worker callback ke Tk.
+6. Jangan mengubah tampilan/skin atau menambahkan recovery actions.
