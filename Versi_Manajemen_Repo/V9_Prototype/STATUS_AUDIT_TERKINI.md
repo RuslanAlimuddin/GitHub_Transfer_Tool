@@ -1992,3 +1992,71 @@ Bangun `RecoveryDiagnosticsService` tanpa Tkinter:
 9. Belum integrasikan GUI sampai service lulus.
 
 Jangan mengubah V8, jangan aktifkan GitHub transport/API atau credentials, jangan merge ke `main`.
+
+
+## 17. Checkpoint 40 — RecoveryDiagnosticsService single-worker
+
+Status: **IMPLEMENTASI + CI LULUS**  
+Commit terakhir yang diuji: `32b3a3799cfddaab0295d11c9f2cde5bb67f51f4`  
+CI run: [46525921937](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46525921937)
+
+### Perubahan kode
+File baru:
+- `engine_v9/recovery_diagnostics_service.py`
+- `tests/test_recovery_diagnostics_service.py`
+
+Service menyediakan:
+- Satu dedicated thread bernama `V9RecoveryDiagnostics`, terpisah dari WorkerExecutor dan HostWorkerQueue.
+- Maksimal satu snapshot aktif.
+- Permintaan baru ketika snapshot aktif disimpan sebagai satu pending request terbaru; permintaan di tengah tidak menumpuk.
+- Request ID monotonik untuk membedakan hasil refresh.
+- Hasil lama dibuang ketika request baru masuk; hasil dari request yang bukan terbaru tidak dipublikasikan.
+- `Queue(maxsize=1)` untuk hasil; pengambilan melalui `poll_result()` non-blocking.
+- Hasil sukses berupa immutable `RecoveryDiagnosticsResult` yang memuat immutable `RecoveryCenterView`.
+- Error disajikan sebagai `DIAGNOSTICS_REFRESH_FAILED`; teks exception, path, SQL, dan detail internal tidak diteruskan.
+- Worker tidak memanggil Tkinter, widget, `root.after`, atau callback UI.
+- `stop(deadline)` dan `shutdown(deadline)` memakai `ShutdownDeadline` absolut yang sama dengan pola shutdown V9. Tidak ada penghentian thread paksa. Jika deadline terlewati, service melempar `RecoveryDiagnosticsShutdownTimeout`; pemanggil harus mempertahankan journal dan instance guard sampai worker selesai.
+
+### Pengujian baru
+Enam tes service:
+1. Menolak provider tanpa method `snapshot()`.
+2. Single-worker dan burst refresh: 25 permintaan tambahan digabung menjadi satu permintaan terbaru.
+3. Antrean hasil hanya menyimpan satu hasil terbaru dan stale result dibuang.
+4. Exception disanitasi dan worker tetap bisa melayani refresh berikutnya.
+5. Stop membuang pending request dan menolak refresh baru.
+6. Shutdown timeout dapat dicoba ulang setelah worker selesai; result dan view-model immutable.
+
+### Hasil CI
+- Ubuntu: **233 tests, 232 passed, 1 skipped**.
+- Windows: **233 tests, 233 passed**.
+- Compileall engine dan tests sukses pada kedua OS.
+- Kedua job SUCCESS.
+- Satu skip Ubuntu adalah pengujian native Windows mutex; pengujian tersebut lulus pada Windows.
+
+Catatan proses: CI awal mengungkap fixture tes yang tidak menggunakan tipe `RecoveryDiagnosticReport` resmi. Fixture diperbaiki; hasil di atas berasal dari commit terakhir dan run sukses, bukan dari percobaan yang gagal.
+
+### Batas dan lifecycle
+- Service sudah dibuat tetapi belum disuntikkan ke Tkinter atau ApplicationHost.
+- Composition root kelak wajib menghentikan service dengan deadline yang sama sebelum memanggil `ApplicationHost.shutdown()`. Jika service timeout, host tidak boleh checkpoint/menutup journal atau melepas guard.
+- Service sendiri tidak menutup journal, tidak mengubah coordinator, tidak mengaktifkan/menonaktifkan SAFE_MODE, dan tidak menjalankan operasi GitHub.
+- Tidak ada GUI/manual test karena integrasi UI belum dilakukan.
+
+### File yang berubah pada Checkpoint 40
+- `engine_v9/recovery_diagnostics_service.py` (baru)
+- `tests/test_recovery_diagnostics_service.py` (baru)
+
+### Batas keras
+- V8 tidak diubah.
+- Tidak ada GitHub transport/API, credentials, HTTP, atau remote mutation.
+- Tidak ada integrasi GUI.
+- Tidak ada merge ke `main`.
+
+### Langkah berikutnya — Checkpoint 41
+Audit kontrak adapter dan orchestration lifecycle sebelum GUI:
+1. Pastikan UI-facing interface hanya request refresh, non-blocking result retrieval, dan stop.
+2. Uji service dengan RecoveryDiagnostics nyata yang membaca SQLite journal, bukan hanya provider tiruan.
+3. Uji refresh bersamaan dengan append event dan journal corruption pada jalur service.
+4. Rancang shutdown orchestrator yang menghentikan diagnostics service sebelum ApplicationHost shutdown menggunakan satu deadline absolut.
+5. Pastikan timeout service mempertahankan host, journal, dan guard tetap hidup.
+6. Tetap jangan integrasikan halaman GUI sampai adapter dan shutdown orchestration lulus.
+
