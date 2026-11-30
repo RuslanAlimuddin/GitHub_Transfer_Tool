@@ -290,3 +290,26 @@ Status: implementasi lokal/mock-only, CI run `46394402881`, **159 tests: 158 pas
 ### Batas integrasi
 
 Fitur storage ini belum otomatis berjalan saat aplikasi dibuka karena V9 belum memiliki application host/entrypoint. Restore wajib dijalankan ketika proses memegang single-instance guard. Belum ada distributed lock, fencing remote, exactly-once, atau transport GitHub nyata. SAFE_MODE coordinator dan RecoveryBootstrap tersedia sebagai komponen, tetapi urutan startup seluruh aplikasi menjadi tugas tahap berikutnya.
+
+ 
+## 18. Application Host dan startup lifecycle — Checkpoint 28
+
+`ApplicationHost` merupakan pengendali lifecycle tingkat engine, bukan GUI desktop.
+
+Urutan yang wajib:
+1. Single-instance guard.
+2. Buka/migrasi SQLite journal melalui RecoveryBootstrap.
+3. Validasi dan pulihkan quarantine seluruh operation unresolved.
+4. Retensi terminal history (baru setelah integrity/recovery sukses).
+5. UI start.
+6. Worker start.
+
+Kegagalan pada tahap sebelum UI/worker harus menggagalkan startup. Kegagalan saat UI/worker mulai harus memicu cleanup dan global SAFE_MODE. Callback start dianggap mungkin mengaktifkan sebagian komponen; oleh sebab itu stop callback tetap dipanggil bila start callback melempar exception.
+
+Shutdown:
+- coordinator masuk closing terlebih dahulu;
+- worker dihentikan sebelum UI;
+- active lease yang belum selesai dikarantina, tetapi ownership lease tetap dipertahankan sebagai fail-safe;
+- single-instance guard dilepas setelah cleanup.
+
+Host tidak memulai retry operasi dan tidak melakukan operasi GitHub. UI/worker masih callback abstrak. Host belum dihubungkan ke entrypoint desktop; integrasi coordinated workflow menjadi langkah berikutnya.
