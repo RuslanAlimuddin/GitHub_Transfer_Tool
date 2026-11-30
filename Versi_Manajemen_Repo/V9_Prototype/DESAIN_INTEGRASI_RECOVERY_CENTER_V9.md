@@ -182,3 +182,31 @@ Checkpoint 39 yang direkomendasikan:
 5. Integrasikan halaman UI setelah service dan lifecycle lulus tes.
 
 Batas keras tetap: V8 tidak diubah; tidak ada GitHub transport/API atau credentials; tidak ada remote mutation; tidak ada merge ke `main`.
+
+
+## 11. Implementasi RecoveryDiagnosticsService — Checkpoint 40
+
+Implementasi yang disimpan pada branch `v9-engine-foundation`:
+- `engine_v9/recovery_diagnostics_service.py`
+- `tests/test_recovery_diagnostics_service.py`
+
+Kontrak runtime:
+- Service mempunyai satu thread diagnostik khusus.
+- Permintaan refresh diberi request ID; ketika worker aktif, hanya ID pending terbaru yang disimpan.
+- Queue hasil berkapasitas satu. Permintaan baru menghapus hasil lama yang belum dibaca.
+- Worker hanya memanggil provider `snapshot()` dan pure view-model builder; tidak pernah mengakses Tkinter.
+- Hasil sukses adalah `RecoveryDiagnosticsResult(status="ok", view=RecoveryCenterView)`; error menjadi `status="error"` dengan kode generik `DIAGNOSTICS_REFRESH_FAILED`.
+- Stop/shutdown menerima `ShutdownDeadline` absolut. Timeout tidak mematikan thread secara paksa dan harus menghentikan urutan penutupan host sampai reader selesai.
+
+Urutan komposisi wajib:
+1. Hentikan permintaan refresh baru.
+2. Batalkan polling Tkinter pada main thread (saat UI kelak diintegrasikan).
+3. Panggil `RecoveryDiagnosticsService.shutdown(shared_deadline)`.
+4. Jika timeout, pertahankan ApplicationHost, journal, dan SingleInstanceGuard; shutdown belum boleh berlanjut.
+5. Setelah diagnostics worker berhenti, panggil `ApplicationHost.shutdown(timeout_seconds=shared_deadline.remaining())` atau adapter host yang menerima deadline yang sama.
+6. Baru setelah host selesai aman, hancurkan root Tkinter.
+
+Batas: Checkpoint 40 belum mengimplementasikan urutan komposisi ini dan belum mengubah ApplicationHost/UI. Itu menjadi ruang lingkup Checkpoint 41.
+
+CI run [46525921937](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46525921937): Ubuntu 233 (232 passed, 1 skipped); Windows 233 passed. Kedua job sukses.
+
