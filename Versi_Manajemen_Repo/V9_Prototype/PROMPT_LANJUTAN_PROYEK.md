@@ -1204,3 +1204,52 @@ Jangan gunakan HostWorkerQueue/WorkerExecutor untuk diagnostics reader. Jangan m
 Kalimat pemanggil percakapan berikutnya:
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 39. Bangun RecoveryDiagnosticsService single-worker, coalescing, bounded result queue, dan shutdown deadline pada Checkpoint 40.”**
+
+
+## Titik lanjut terbaru — Checkpoint 40 (1 Desember 2026)
+
+Branch aktif: `v9-engine-foundation`. Sumber kebenaran adalah repository GitHub. Jangan mengubah `main`, jangan merge, dan jangan menyentuh implementasi V8.
+
+### Checkpoint 40 selesai — RecoveryDiagnosticsService
+File baru:
+- `engine_v9/recovery_diagnostics_service.py`
+- `tests/test_recovery_diagnostics_service.py`
+
+Kontrak service:
+- Satu worker thread khusus, tidak memakai WorkerExecutor/HostWorkerQueue.
+- Satu snapshot aktif; refresh tambahan saat aktif di-coalesce menjadi pending request terbaru.
+- Request ID monotonik; hasil stale tidak dipublikasikan.
+- Bounded result queue berkapasitas satu; `poll_result()` non-blocking.
+- Hasil immutable `RecoveryDiagnosticsResult` dan `RecoveryCenterView`.
+- Error hanya `DIAGNOSTICS_REFRESH_FAILED`, tanpa raw exception.
+- Worker tidak menyentuh Tkinter atau callback UI.
+- `stop(deadline)` / `shutdown(deadline)` memakai `ShutdownDeadline`; tidak ada force-kill. Timeout harus menghentikan urutan shutdown sebelum host menutup journal atau melepas guard.
+
+### CI yang terverifikasi
+Run [46525921937](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46525921937), commit `32b3a3799cfddaab0295d11c9f2cde5bb67f51f4`:
+- Ubuntu: 233 tests, 232 passed, 1 skipped.
+- Windows: 233 tests, 233 passed.
+- Compileall sukses di kedua OS.
+- Kedua job SUCCESS.
+
+CI awal sempat gagal karena dua fixture tes masih mengembalikan FakeReport yang tidak memenuhi tipe RecoveryDiagnosticReport. Fixture telah diperbaiki, dan run di atas menguji commit terakhir yang sukses.
+
+### Batas
+- Belum ada integrasi Tkinter.
+- Belum ada shutdown orchestrator yang menggabungkan deadline diagnostics dan ApplicationHost.
+- Service tidak menutup journal atau guard; komposisi aplikasi wajib memanggil service.shutdown(deadline) terlebih dahulu.
+- V8 tetap tidak diubah; tidak ada GitHub transport/API, credential, atau remote mutation; tidak ada merge ke main.
+
+### Tugas berikutnya — Checkpoint 41
+Audit UI-facing adapter dan shutdown orchestration:
+1. Uji service dengan RecoveryDiagnostics nyata dan SQLite journal.
+2. Tambahkan uji refresh service bersamaan dengan writer dan kondisi journal corrupt.
+3. Rancang interface port sempit untuk UI: request refresh, poll hasil non-blocking, stop.
+4. Rancang satu shutdown orchestrator dengan satu ShutdownDeadline absolut: diagnostics service berhenti dahulu, lalu ApplicationHost shutdown/checkpoint/guard release.
+5. Jika diagnostics service timeout, host/journal/guard harus tetap hidup dan shutdown dapat dicoba ulang.
+6. Jangan integrasikan GUI sampai semua kontrak dan pengujian tersebut lulus.
+
+Kalimat pemanggil berikutnya:
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 40. Audit UI-facing adapter dan shutdown orchestration RecoveryDiagnosticsService pada Checkpoint 41.”**
+
