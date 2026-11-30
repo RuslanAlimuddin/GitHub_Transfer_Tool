@@ -177,7 +177,10 @@ class ApplicationHostTests(unittest.TestCase):
         coordinator.acquire(uuid4(), [resource])
         host.shutdown()
         snapshot = coordinator.snapshot()
-        self.assertEqual(snapshot["active_leases"], 0)
+        # Keep the active lease ownership as an additional fail-safe while
+        # the coordinator is closing; the process is not allowed to grant work.
+        self.assertEqual(snapshot["active_leases"], 1)
+        self.assertTrue(snapshot["closing"])
         self.assertIn(resource, snapshot["quarantined_resources"])
         self.assertEqual(events[-1], "guard_release")
 
