@@ -102,7 +102,6 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
             stage="lease", new_state="LEASED", resource_state="locked",
         )
         journal = self.host.journal
-        original_snapshot = journal.list_unresolved_operations_snapshot
         gate = threading.Event()
         failures = []
 
@@ -110,20 +109,11 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
             try:
                 gate.wait(1)
                 for index in range(60):
-                    if index % 2 == 0:
-                        journal.append_event(
-                            operation_id, idempotency_key=f"mutation-{index}",
-                            event_type="mutation", stage="copy",
-                            new_state="MUTATION_STARTED", resource_state="quarantined",
-                        )
-                    else:
-                        # MUTATION_STARTED -> MUTATION_STARTED is allowed; keep
-                        # the operation quarantined while writing a new event.
-                        journal.append_event(
-                            operation_id, idempotency_key=f"mutation-{index}",
-                            event_type="mutation-progress", stage="copy",
-                            new_state="MUTATION_STARTED", resource_state="quarantined",
-                        )
+                    journal.append_event(
+                        operation_id, idempotency_key=f"mutation-{index}",
+                        event_type="mutation-progress", stage="copy",
+                        new_state="MUTATION_STARTED", resource_state="quarantined",
+                    )
             except BaseException as exc:
                 failures.append(type(exc).__name__)
 
@@ -135,22 +125,21 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         self.addCleanup(lambda: client.shutdown(ShutdownDeadline.after(2)))
         gate.set()
         observed = 0
-        end = time.monotonic() + 3
-        while time.monotonic() < end and (thread.is_alive() or observed < 8):
+        for _ in range(20):
             client.request_refresh()
-            result = client.poll_result()
-            if result is not None and result.status == "ok" and result.view.operations:
-                op = result.view.operations[0]
-                if op.state_label == "Resource sedang dikunci":
-                    self.assertEqual({r.state_label for r in op.resources}, {"Terkunci"})
-                elif op.state_label == "Perubahan mungkin sudah dimulai":
-                    self.assertEqual({r.state_label for r in op.resources}, {"Dikarantina"})
-                observed += 1
-            time.sleep(0.004)
+            result = self.wait_result(client)
+            self.assertEqual(result.status, "ok")
+            self.assertEqual(len(result.view.operations), 1)
+            op = result.view.operations[0]
+            if op.state_label == "Resource sedang dikunci":
+                self.assertEqual({r.state_label for r in op.resources}, {"Terkunci"})
+            elif op.state_label == "Perubahan mungkin sudah dimulai":
+                self.assertEqual({r.state_label for r in op.resources}, {"Dikarantina"})
+            observed += 1
         thread.join(2)
         self.assertFalse(thread.is_alive())
         self.assertEqual(failures, [])
-        self.assertGreater(observed, 0)
+        self.assertEqual(observed, 20)
 
     def test_corrupt_read_path_is_reported_without_exposing_exception(self):
         journal = self.host.journal
