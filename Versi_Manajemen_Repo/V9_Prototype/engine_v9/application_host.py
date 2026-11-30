@@ -72,8 +72,9 @@ class ApplicationHost:
         self._worker_stop = worker_stop or (lambda: None)
         if job_queue is not None and not callable(getattr(job_queue, "close", None)):
             raise TypeError("job_queue harus menyediakan close().")
-        if isinstance(shutdown_timeout_seconds, bool) or not isinstance(shutdown_timeout_seconds, (int, float)) or shutdown_timeout_seconds <= 0:
-            raise ValueError("shutdown_timeout_seconds harus positif.")
+        from math import isfinite
+        if isinstance(shutdown_timeout_seconds, bool) or not isinstance(shutdown_timeout_seconds, (int, float)) or not isfinite(float(shutdown_timeout_seconds)) or shutdown_timeout_seconds <= 0:
+            raise ValueError("shutdown_timeout_seconds harus finite dan positif.")
         if worker_executor is not None and worker_executor.queue is not job_queue:
             raise ValueError("worker_executor harus memakai job_queue yang sama dengan host.")
         self.job_queue = job_queue
@@ -247,6 +248,8 @@ class ApplicationHost:
                 except Exception as exc:
                     errors.append(exc)
                 self.state = HostState.STOPPED if not errors else HostState.STOPPING
+                if not errors:
+                    self.shutdown_deadline = None
         if errors:
             raise RuntimeError("Shutdown V9 selesai dengan error cleanup.") from errors[0]
     def __enter__(self) -> "ApplicationHost":
