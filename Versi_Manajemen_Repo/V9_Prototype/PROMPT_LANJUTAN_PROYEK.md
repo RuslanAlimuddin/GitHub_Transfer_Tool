@@ -177,3 +177,33 @@ Rincian dan kontrak V9 dicatat di bagian 12 STATUS_AUDIT_TERKINI.md dan bagian 8
 
 ### Langkah paling dekat
 Audit alur mutasi dan kontrak data secara rinci: validasi nama/path, batas ukuran, tree truncated, pembuatan commit, race pada ref, transfer lintas repository, kondisi parsial, rename/move/delete/undo. Setelah itu rancang adapter/engine V9 yang benar-benar terpisah dari V8.
+
+
+## Checkpoint 07 — audit alur mutasi selesai, lanjut desain kontrak engine V9 (30 November 2026)
+
+Audit statis tambahan telah memeriksa validasi path/branch, upload, commit multi-file, tree truncated, rename/move/delete, download, transfer lintas repository, sinkronisasi lokal, undo, dan administrasi repository.
+
+Temuan penting:
+- V8 tidak melakukan precondition terhadap SHA path pada semua mutasi. Operasi berbasis snapshot lama berpotensi menimpa/menghapus perubahan kolaborator.
+- Upload dan pembuatan folder belum sepenuhnya dibatasi saat tree recursive truncated.
+- Download menulis langsung ke file lokal dan belum menunjukkan collision/overwrite guard.
+- Transfer sudah copy dahulu lalu delete sumber dan melaporkan kondisi parsial, tetapi perlu verifikasi ulang source SHA sebelum penghapusan.
+- Pemeriksaan tanggal tambahan pada perbandingan lokal maksimum 60 file per putaran.
+- Perlu kebijakan konsisten apakah repository read-only juga melarang rename/delete repository.
+- Validasi path dan branch perlu diperketat.
+
+Rincian ada di bagian 13 STATUS_AUDIT_TERKINI.md dan bagian 9 MATRIKS_KESETARAAN_FITUR_V8_V9.md.
+
+Batas audit: statis saja; V8 tidak dijalankan, tidak ada API nyata, tidak ada pengujian destruktif, dan tidak ada file V8 atau kode aplikasi V9 yang diubah.
+
+### Langkah berikutnya
+Rancang spesifikasi kontrak adapter/engine V9 sebelum membuat kode:
+1. Repository/Branch/Tree Snapshot dengan owner/repo ID, branch, head SHA, dan entri path/SHA.
+2. Mutasi dengan expected head SHA serta expected path SHA; konflik snapshot harus menghentikan operasi dan meminta refresh.
+3. GitHub client dengan error terstruktur, rate-limit handling, timeout, dan retry aman berdasarkan idempotensi.
+4. Job Manager dengan lifecycle, progress, cooperative cancellation, partial/uncertain outcome, dan shutdown aman.
+5. Configuration Store tervalidasi dan atomik.
+6. Protection Service berbasis repository ID atau owner/name yang memeriksa semua jalur mutasi.
+7. Download Manager dengan collision policy dan penulisan sementara atomik.
+
+Jangan mengubah V8. Jangan menghubungkan operasi nyata sebelum kontrak dan pengujian keselamatan ditetapkan.
