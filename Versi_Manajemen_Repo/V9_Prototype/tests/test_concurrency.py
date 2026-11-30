@@ -193,6 +193,50 @@ class ConcurrencyCoordinatorTests(unittest.TestCase):
         self.coordinator.reconcile(self.b, "destination verified", "safe")
         self.assertEqual(self.coordinator.snapshot()["active_leases"], 0)
 
+
+    def test_failed_or_cancelled_cannot_release_after_mutation_boundary(self):
+        for status in (OperationStatus.FAILED, OperationStatus.CANCELLED):
+            coordinator = ConcurrencyCoordinator()
+            lease = coordinator.acquire(uuid4(), [self.a])
+            coordinator.mark_mutation_started(lease)
+            with self.assertRaises(Exception):
+                coordinator.release(lease, status)
+            with self.assertRaises(CoordinatorBusy):
+                coordinator.acquire(uuid4(), [self.a])
+            coordinator.release(lease, OperationStatus.UNCERTAIN)
+            coordinator.reconcile(self.a, "remote state checked", "safe")
+
+    def test_duplicate_operation_id_cannot_enter_wait_queue(self):
+        held = self.coordinator.acquire(uuid4(), [self.a])
+        operation_id = uuid4()
+        outcome = []
+        def waiter():
+            try:
+                self.coordinator.acquire(operation_id, [self.a], wait_timeout=1)
+            except Exception as exc:
+                outcome.append(exc)
+        thread = threading.Thread(target=waiter)
+        thread.start()
+        deadline = time.monotonic() + 1
+        while operation_id not in self.coordinator.snapshot()["queued_operations"] and time.monotonic() < deadline:
+            time.sleep(0.005)
+        with self.assertRaises(Exception):
+            self.coordinator.acquire(operation_id, [self.other])
+        self.coordinator.begin_shutdown()
+        thread.join(1)
+        self.coordinator.release(held, OperationStatus.SUCCESS)
+
+    def test_exception_after_mutation_must_quarantine_not_release(self):
+        lease = self.coordinator.acquire(uuid4(), [self.a])
+        self.coordinator.mark_mutation_started(lease)
+        try:
+            raise RuntimeError("transport response lost after mutation")
+        except RuntimeError:
+            self.coordinator.release(lease, OperationStatus.UNCERTAIN, last_stage="copy")
+        with self.assertRaises(CoordinatorBusy):
+            self.coordinator.acquire(uuid4(), [self.a])
+        self.coordinator.reconcile(self.a, "remote tree and commit checked", "safe")
+
     def test_max_active_bounds_concurrency(self):
         limited = ConcurrencyCoordinator(max_active=1)
         one = limited.acquire(uuid4(), [self.a])
