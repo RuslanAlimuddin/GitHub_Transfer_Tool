@@ -135,6 +135,11 @@ crash_journal.append_event(
     stage="copy", new_state="MUTATION_STARTED", remote_outcome="unknown",
     resource_state="quarantined",
 )
+crash_journal.append_event(
+    operation_id, idempotency_key="barrier:delete", event_type="mutation_boundary",
+    stage="delete", new_state="MUTATION_STARTED", remote_outcome="unknown",
+    resource_state="quarantined",
+)
 os._exit(88)
 '''
         completed = subprocess.run(
@@ -146,16 +151,16 @@ os._exit(88)
         reopened = SQLiteRecoveryJournal(self.path)
         return reopened.get_operation(operation_id), reopened
 
-    def test_hard_crash_before_commit_rolls_back_whole_barrier_transaction(self):
+    def test_hard_crash_before_delete_barrier_commit_keeps_copy_barrier_only(self):
         record, journal = self._hard_crash_in_transaction("before")
-        self.assertEqual(record["state"], "LEASED")
-        self.assertEqual(record["last_stage"], "lease")
-        self.assertEqual(len(journal.list_recovery_operations()), 1)
-
-    def test_hard_crash_after_commit_keeps_whole_barrier_transaction(self):
-        record, journal = self._hard_crash_in_transaction("after")
         self.assertEqual(record["state"], "MUTATION_STARTED")
         self.assertEqual(record["last_stage"], "copy")
+        self.assertEqual(len(journal.list_recovery_operations()), 1)
+
+    def test_hard_crash_after_delete_barrier_commit_keeps_whole_transaction(self):
+        record, journal = self._hard_crash_in_transaction("after")
+        self.assertEqual(record["state"], "MUTATION_STARTED")
+        self.assertEqual(record["last_stage"], "delete")
         self.assertEqual(len(journal.list_recovery_operations()), 1)
 
 
