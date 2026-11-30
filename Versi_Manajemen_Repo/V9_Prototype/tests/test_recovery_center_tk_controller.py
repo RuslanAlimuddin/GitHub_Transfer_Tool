@@ -1,0 +1,196 @@
+"""Isolated main-thread polling and asynchronous shutdown lifecycle tests."""
+import threading
+import time
+import unittest
+
+from engine_v9.recovery_center_tk_controller import (
+    RecoveryCenterControllerState,
+    RecoveryCenterTkController,
+)
+
+
+class FakeScheduler:
+    def __init__(self):
+        self.next_id = 0
+        self.callbacks = {}
+        self.cancelled = []
+
+    def after(self, milliseconds, callback):
+        self.next_id += 1
+        token = f"after-{self.next_id}"
+        self.callbacks[token] = callback
+        return token
+
+    def after_cancel(self, token):
+        self.cancelled.append(token)
+        self.callbacks.pop(token, None)
+
+    def fire_next(self):
+        token = next(iter(self.callbacks))
+        callback = self.callbacks.pop(token)
+        callback()
+        return token
+
+    def fire(self, token):
+        callback = self.callbacks.pop(token)
+        callback()
+
+
+class FakeDiagnostics:
+    def __init__(self):
+        self.next_id = 0
+        self.result = None
+        self.calls = []
+        self.thread_ids = []
+
+    def request_refresh(self):
+        self.next_id += 1
+        self.calls.append(("request", threading.get_ident()))
+        return self.next_id
+
+    def poll_result(self):
+        self.calls.append(("poll", threading.get_ident()))
+        result, self.result = self.result, None
+        return result
+
+    def shutdown(self, deadline):
+        self.calls.append(("shutdown", threading.get_ident()))
+
+
+class FakeOrchestrator:
+    def __init__(self, failures=0, gate=None):
+        self.failures = failures
+        self.gate = gate
+        self.calls = []
+        self.deadlines = []
+
+    def shutdown(self, deadline):
+        self.calls.append(threading.get_ident())
+        self.deadlines.append(deadline)
+        if self.gate is not None:
+            self.gate.wait(2)
+        if self.failures:
+            self.failures -= 1
+            raise TimeoutError("private exception detail")
+
+
+class RecoveryCenterTkControllerTests(unittest.TestCase):
+    def make_controller(self, orchestrator=None):
+        scheduler = FakeScheduler()
+        diagnostics = FakeDiagnostics()
+        events = []
+        main_id = threading.get_ident()
+        controller = RecoveryCenterTkController(
+            diagnostics,
+            orchestrator or FakeOrchestrator(),
+            scheduler,
+            on_result=lambda result: events.append(("result", result, threading.get_ident())),
+            on_shutdown_blocked=lambda message: events.append(("blocked", message, threading.get_ident())),
+            on_destroy=lambda: events.append(("destroy", threading.get_ident())),
+            poll_interval_ms=10,
+            shutdown_poll_interval_ms=5,
+        )
+        return controller, scheduler, diagnostics, events, main_id
+
+    def wait_for_callbacks(self, scheduler, controller, expected_state, timeout=1):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if scheduler.callbacks:
+                token = next(iter(scheduler.callbacks))
+                scheduler.fire(token)
+            if controller.state is expected_state:
+                return
+            time.sleep(0.002)
+        self.fail(f"Controller tidak mencapai state {expected_state}.")
+
+    def test_polling_runs_and_delivers_result_only_on_main_thread(self):
+        controller, scheduler, diagnostics, events, main_id = self.make_controller()
+        request_id = controller.request_refresh()
+        diagnostics.result = type("Result", (), {"request_id": request_id})()
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(events[0][0], "result")
+        self.assertEqual(events[0][2], main_id)
+        self.assertTrue(all(thread_id == main_id for _, thread_id in diagnostics.calls))
+        self.assertIsNotNone(controller.poll_after_id)
+
+    def test_skin_or_page_generation_invalidates_stale_callback_result(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        request_id = controller.request_refresh()
+        diagnostics.result = type("Result", (), {"request_id": request_id})()
+        controller.start_polling()
+        old_token = controller.poll_after_id
+        controller.invalidate_view()
+        scheduler.fire(old_token)
+        self.assertEqual(events, [])
+        self.assertIsNotNone(controller.poll_after_id)
+
+    def test_cancel_polling_cancels_after_token_and_late_callback_is_noop(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        controller.request_refresh()
+        controller.start_polling()
+        token = controller.poll_after_id
+        controller.cancel_polling()
+        self.assertIn(token, scheduler.cancelled)
+        self.assertIsNone(controller.poll_after_id)
+        self.assertEqual(scheduler.callbacks, {})
+
+    def test_shutdown_cancels_diagnostics_poll_and_destroys_only_after_success(self):
+        gate = threading.Event()
+        orchestrator = FakeOrchestrator(gate=gate)
+        controller, scheduler, diagnostics, events, main_id = self.make_controller(orchestrator)
+        controller.start_polling()
+        poll_token = controller.poll_after_id
+        controller.begin_shutdown(1)
+        self.assertEqual(controller.state, RecoveryCenterControllerState.CLOSING)
+        self.assertIn(poll_token, scheduler.cancelled)
+        self.assertFalse(any(event[0] == "destroy" for event in events))
+        gate.set()
+        self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSED)
+        self.assertEqual(events[-1], ("destroy", main_id))
+        self.assertNotEqual(orchestrator.calls[0], main_id)
+
+    def test_shutdown_failure_keeps_root_and_retry_uses_new_deadline(self):
+        orchestrator = FakeOrchestrator(failures=1)
+        controller, scheduler, diagnostics, events, main_id = self.make_controller(orchestrator)
+        controller.begin_shutdown(0.5)
+        self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSE_BLOCKED)
+        self.assertFalse(any(event[0] == "destroy" for event in events))
+        self.assertEqual(events[-1][0], "blocked")
+        self.assertNotIn("private exception", events[-1][1])
+        first_deadline = orchestrator.deadlines[0]
+        controller.begin_shutdown(1)
+        self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSED)
+        self.assertEqual(len(orchestrator.deadlines), 2)
+        self.assertIsNot(first_deadline, orchestrator.deadlines[1])
+        self.assertEqual(events[-1], ("destroy", main_id))
+
+    def test_no_diagnostics_poll_is_rescheduled_after_closing_starts(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        controller.start_polling()
+        controller.begin_shutdown(1)
+        self.assertIsNone(controller.poll_after_id)
+        self.assertFalse(any(token.startswith("after-") and token == controller.poll_after_id
+                             for token in scheduler.callbacks))
+        self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSED)
+        self.assertEqual(len([call for call in diagnostics.calls if call[0] == "poll"]), 0)
+
+    def test_ui_methods_reject_calls_from_non_main_thread(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        errors = []
+        thread = threading.Thread(target=lambda: self._capture(errors, controller.start_polling))
+        thread.start()
+        thread.join(1)
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], RuntimeError)
+
+    @staticmethod
+    def _capture(errors, callback):
+        try:
+            callback()
+        except BaseException as exc:
+            errors.append(exc)
+
+
+if __name__ == "__main__":
+    unittest.main()
