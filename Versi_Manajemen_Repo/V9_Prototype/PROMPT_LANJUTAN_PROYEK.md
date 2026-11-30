@@ -371,3 +371,25 @@ GitHub Actions run [46357361704](https://github.com/RuslanAlimuddin/GitHub_Trans
 Dua kegagalan awal pada integrasi collision guard ke TransferPlan telah diperbaiki pada commit `9396c5c73f79d2304793b56d8391534e453fe909`. Perubahan sesudah commit tersebut adalah dokumentasi dan path trigger CI; tidak mengubah kode yang diuji.
 
 Langkah berikutnya: integrasikan JobLifecycle/cancellation ke MockTransferWorkflowAdapter, tetap mock-only dan tanpa operasi GitHub nyata.
+
+
+## Checkpoint 14 — JobLifecycle dan cancellation mock (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+Adapter mock sekarang mengelola JobLifecycle:
+- Job ID harus sama dengan operation_id TransferPlan.
+- Progress mengikuti tahapan workflow.
+- Pembatalan dapat diinjeksi pada before_copy, after_copy, after_verify_destination, after_refresh_source, dan after_delete.
+- Sebelum copy: CANCELLED tanpa mutation.
+- Sesudah copy dimulai: CANCELLING, selesaikan verifikasi tahap berjalan; move berhenti sebelum delete dan menjadi PARTIAL.
+- Setelah delete dimulai: status akhir mengikuti hasil nyata yang diketahui (SUCCESS/PARTIAL/UNCERTAIN), bukan CANCELLED palsu.
+- Copy-only yang sudah terverifikasi dilaporkan SUCCESS walau cancellation terlambat.
+
+CI run `46357501688`: compileall SUCCESS dan **63/63 tes lulus** di Ubuntu/Python 3.11.
+
+Tugas berikutnya:
+1. Tambah exception/timeout injection pada tiap tahap dan pastikan lifecycle tidak macet.
+2. Audit progres/status untuk semua jalur error.
+3. Review concurrency/locking sebelum worker coordinator.
+4. Tetap mock-only; jangan aktifkan GitHub API nyata, jangan ubah V8, jangan merge ke main.
