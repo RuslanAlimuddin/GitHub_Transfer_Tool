@@ -2060,3 +2060,71 @@ Audit kontrak adapter dan orchestration lifecycle sebelum GUI:
 5. Pastikan timeout service mempertahankan host, journal, dan guard tetap hidup.
 6. Tetap jangan integrasikan halaman GUI sampai adapter dan shutdown orchestration lulus.
 
+
+
+## 18. Checkpoint 41 — UI-facing diagnostics port dan shutdown orchestration
+
+Status: IMPLEMENTASI + CI LULUS  
+Commit kode yang diuji: 4726ed20d646c8cca9cc49ce40458e10d8140236  
+CI: https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46527151619
+
+### File baru
+- engine_v9/recovery_diagnostics_adapter.py
+- tests/test_recovery_diagnostics_adapter.py
+
+### Kontrak adapter
+- RecoveryDiagnosticsPort adalah Protocol sempit yang hanya mengekspos request_refresh(), poll_result(), dan shutdown(deadline).
+- RecoveryDiagnosticsClient menjadi facade untuk UI. Objek ini tidak mengekspos journal, coordinator, host, executor, atau mutator.
+- UI tidak boleh mengakses engine atau SQLite secara langsung. Tidak ada Tkinter import/callback pada adapter atau service.
+
+### Shutdown orchestration
+RecoveryCenterShutdownOrchestrator.shutdown(deadline) memakai satu ShutdownDeadline absolut:
+1. Memanggil host.coordinator.begin_shutdown() lebih dahulu untuk menutup penerimaan pekerjaan baru. host.is_ready menjadi false dan submit_job ditolak.
+2. Menghentikan diagnostics service memakai deadline yang sama.
+3. Jika diagnostics timeout, proses berhenti di sini: ApplicationHost belum diminta menutup journal/checkpoint/guard. Host, journal, dan guard tetap hidup, tetapi host tidak lagi menerima pekerjaan.
+4. Jika diagnostics berhasil berhenti, sisa waktu deadline diberikan ke ApplicationHost.shutdown(timeout_seconds=remaining).
+5. Jika shutdown host/checkpoint gagal, mekanisme ApplicationHost mempertahankan guard dan memungkinkan retry.
+
+Tidak ada penghentian thread paksa. Tidak ada koneksi UI/GUI yang dibuat.
+
+### Pengujian baru
+Delapan tes adapter/orchestrator:
+1. Client hanya mengekspos tiga metode port UI.
+2. Service memakai RecoveryDiagnostics nyata dan SQLite journal.
+3. Snapshot service konsisten saat writer SQLite menulis transisi state/resource.
+4. Kegagalan pembacaan journal ditampilkan sebagai status tidak tersedia tanpa membocorkan path/exception.
+5. Diagnostics shutdown timeout menutup admission, tetapi mempertahankan host internal, journal, dan guard; retry setelah worker selesai menyelesaikan shutdown.
+6. Kegagalan checkpoint host setelah diagnostics berhenti mempertahankan guard; retry berhasil.
+7. Shutdown client idempotent setelah service berhenti.
+8. Tes lintas platform memakai fake guard portabel, bukan native Windows mutex pada Ubuntu.
+
+Catatan: uji journal sudah mempunyai tes terpisah untuk snapshot SQLite satu transaksi dan writer bersamaan; Checkpoint 41 menambah pembuktian jalur melalui service nyata. Kegagalan pembacaan journal di service diuji dengan fault injection terkontrol pada metode snapshot.
+
+### Hasil CI final
+- Ubuntu: 240 tests, 239 passed, 1 skipped.
+- Windows: 240 tests, 240 passed.
+- Compileall engine dan tests sukses di kedua OS.
+- Kedua job SUCCESS.
+
+### Batas
+- Belum mengintegrasikan Recovery Center ke Tkinter.
+- Belum menjalankan polling Tkinter; semua callback UI tetap di luar service/adapter.
+- Belum mengubah ApplicationHost API maupun file V8.
+- UI nantinya hanya menerima RecoveryDiagnosticsClient, bukan RecoveryDiagnosticsService/Host/Journal.
+- Saat timeout diagnostics, host state internal masih READY tetapi coordinator sudah closing, sehingga host.is_ready false dan pekerjaan baru ditolak. Ini disengaja agar host/journal/guard tidak ditutup saat reader masih hidup.
+
+### Batas keras
+- V8 tidak diubah.
+- Tidak ada GitHub transport/API, credentials, HTTP, atau remote mutation.
+- Tidak ada merge ke main.
+- Tidak ada integrasi GUI pada checkpoint ini.
+
+### Langkah berikutnya — Checkpoint 42
+Audit integrasi komposisi aplikasi dan kontrak UI:
+1. Tentukan lifecycle owner yang membuat host, diagnostics, service, client, orchestrator, dan Tkinter root.
+2. Pastikan UI hanya diberi port client.
+3. Rancang polling Tkinter after() yang dibatalkan sebelum shutdown dan tidak pernah memanggil widget dari worker.
+4. Pastikan shutdown sequence: tutup admission → batalkan UI polling → service shutdown → host shutdown → destroy Tk root.
+5. Uji penutupan saat refresh idle, refresh aktif, dan deadline terlewati.
+6. Tetap jangan menambahkan halaman Recovery Center ke shell sampai audit komposisi lulus.
+
