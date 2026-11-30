@@ -113,9 +113,6 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
 
         def coordinator_callback():
             observed.append(job.mutation_started)
-            self.coordinator.mark_mutation_started(
-                self.coordinator.acquire(uuid4(), [BranchResource("callback", "main")])
-            )
 
         result = adapter.execute(
             self.plan,
