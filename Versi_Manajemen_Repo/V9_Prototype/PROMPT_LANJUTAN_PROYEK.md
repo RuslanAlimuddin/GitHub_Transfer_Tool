@@ -550,3 +550,35 @@ Setelah CI hijau:
 - jangan implementasikan persistent journal atau transport GitHub nyata pada tahap ini.
 
 Batas keras: jangan mengubah V8, jangan mengaktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan eksplisit.
+
+
+## Titik lanjut terbaru — Checkpoint 22 (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+Baca:
+- `DESAIN_CONCURRENCY_COORDINATOR_V9.md`
+- `DESAIN_PERSISTENT_RECOVERY_JOURNAL_V9.md`
+- `engine_v9/concurrency.py`
+- `engine_v9/coordinated_workflow.py`
+- `engine_v9/workflow_adapter.py`
+- `tests/test_concurrency_stress.py`
+- `tests/test_coordinated_workflow.py`
+- bagian Checkpoint 22 di `STATUS_AUDIT_TERKINI.md`
+
+Checkpoint 22 memperbaiki race pembatalan tepat di mutation boundary:
+- JobLifecycle ditandai mutation_started terlebih dahulu.
+- Callback coordinator dipanggil setelah itu, sebelum backend mutation pertama.
+- Tes threaded menguji request_cancel pada celah antara kedua langkah dan memastikan lease tidak dilepas sebelum workflow selesai.
+
+Verifikasi GitHub Actions run [46361965691](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46361965691): compileall sukses dan **118/118 unittest lulus** (Ubuntu/Python 3.11).
+
+Dokumen desain persistent recovery journal telah dibuat, tetapi belum ada implementasi SQLite/persistence. Rekomendasi desain saat ini: SQLite transactional journal, durable mutation barrier sebelum mutasi, startup quarantine/reconciliation, SAFE_MODE saat korup/tidak dikenal, dan single-instance untuk tahap awal.
+
+Tugas berikutnya:
+1. Review desain journal dan putuskan lokasi database, single-instance, retensi, SAFE_MODE, dan alur UX recovery.
+2. Susun test plan terperinci untuk schema migration, disk full, corrupt DB/WAL, restore backup, crash di tiap mutation barrier, serta idempotency.
+3. Audit ulang apakah recovery journal cukup untuk satu proses; jangan mengklaim distributed lock atau exactly-once.
+4. Jangan implementasikan persistence atau transport nyata sebelum persetujuan eksplisit.
+
+Batas keras: jangan mengubah V8, jangan aktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan eksplisit.
