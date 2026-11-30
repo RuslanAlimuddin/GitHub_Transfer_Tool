@@ -901,3 +901,60 @@ Semua baris di atas adalah rekomendasi desain, bukan konfigurasi yang sudah dite
 2. Jika desain disetujui, implementasi berikutnya harus dimulai dari SQLite journal repository + schema/migration tests saja, tetap tanpa transport nyata.
 3. Setelah repository dan fault-injection suite lulus, baru integrasikan journal dengan coordinator mock.
 4. Jangan mengaktifkan transport GitHub nyata sebelum review keamanan dan persetujuan eksplisit.
+
+
+## Checkpoint 24 — Fondasi SQLite Recovery Journal Tahap 1 (30 November 2026)
+
+### Persetujuan desain
+
+Pengguna menyetujui seluruh rekomendasi Checkpoint 23 tanpa perubahan. Standar awal V9:
+- database per-user Windows: `%LOCALAPPDATA%\\GitHubTransferTool\\V9\\recovery.sqlite3`;
+- satu instance aplikasi per user/session;
+- retensi operasi terminal 90 hari; unresolved/quarantine tidak dihapus otomatis;
+- backup memakai SQLite Backup API;
+- integritas journal gagal = SAFE_MODE global;
+- recovery UI memakai keputusan per resource dan tidak memberi retry mutasi langsung;
+- kegagalan journal pada mutation boundary harus menghentikan mutasi.
+
+### Implementasi yang dibuat
+
+File baru:
+- `engine_v9/recovery_journal.py`
+- `tests/test_recovery_journal.py`
+
+Ekspor publik ditambahkan di `engine_v9/__init__.py`.
+
+Fondasi Tahap 1 meliputi:
+1. SQLite schema v1: `operations`, `operation_resources`, `operation_events`, `journal_meta`.
+2. WAL, `synchronous=FULL`, `foreign_keys=ON`, busy timeout eksplisit.
+3. Koneksi dibuat per pemanggilan; transaksi tulis memakai `BEGIN IMMEDIATE`.
+4. Pembuatan operation + seluruh resource + event pertama dilakukan atomik.
+5. Event sequence monoton per operation dan unique `idempotency_key`.
+6. Retry pencatatan dengan key dan payload yang sama mengembalikan event yang sudah ada; key dengan payload berbeda ditolak.
+7. Validasi `quick_check`, schema version, foreign key; database corrupt, kosong, atau schema tidak dikenal memunculkan `JournalIntegrityError` sebagai sinyal SAFE_MODE global.
+8. Daftar operation yang belum terminal tersedia untuk fondasi recovery.
+
+### Hasil pengujian
+
+- GitHub Actions run: `46364605186`
+- Commit yang diuji: `583a2bd98d8cf533e89ce55adea96b29ea6762db`
+- Hasil: **130/130 tests passed**.
+- Beberapa run awal sempat gagal karena test fixture dan ekspektasi validasi; keduanya diperbaiki. Run terakhir pada commit di atas sukses.
+
+### Batas penting — belum selesai
+
+Tahap 1 adalah repository/persistence primitive saja. Belum ada:
+- durable mutation barrier yang wajib commit sebelum transport;
+- integrasi journal dengan `CoordinatedMockTransferWorkflow`/coordinator;
+- startup recovery dan pemulihan quarantine;
+- migration runner;
+- SQLite Backup API;
+- retensi/arsip 90 hari;
+- single-instance OS guard;
+- recovery UI dan SAFE_MODE wiring.
+
+Tidak ada transport GitHub nyata, credential, jaringan, atau mutasi repository nyata yang diaktifkan. V8 tidak diubah dan tidak ada merge ke `main`.
+
+### Langkah berikutnya
+
+Tahap 2: rancang dan implementasikan transisi journal yang tervalidasi dan durable mutation barrier untuk mock workflow. Tes wajib membuktikan bahwa kegagalan commit barrier mencegah pemanggilan mutasi mock, dan hasil terminal harus commit sebelum in-memory lease dilepas. Setelah itu baru uji crash dengan child process; jangan mengaktifkan transport nyata.
