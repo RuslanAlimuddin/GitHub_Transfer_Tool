@@ -315,3 +315,15 @@ GitHub Actions run `46357361704` menyelesaikan compileall dan seluruh **56/56 un
 | Job ID mismatch | Ditolak sebelum workflow |
 
 CI run `46357501688`: compileall sukses dan 63/63 tes lulus. Batas: belum menguji race condition thread atau pembatalan di tengah HTTP request; tidak ada HTTP/live API di prototipe.
+
+
+## 12. Checkpoint 15 — exception/timeout workflow
+
+| Tahap | Hasil aman ketika exception |
+|---|---|
+| Copy sebelum/sesudah commit | UNCERTAIN; jangan retry tanpa rekonsiliasi |
+| Verifikasi tujuan | PARTIAL; sumber tetap |
+| Refresh sumber | PARTIAL; delete ditahan |
+| Delete sebelum/sesudah efek | UNCERTAIN; jangan retry sebelum cek sumber |
+
+GitHub Actions run `46357610113`: compileall sukses dan 69/69 tes lulus. Timeout masih disimulasikan di memory, belum merupakan uji jaringan nyata.
