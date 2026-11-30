@@ -235,3 +235,26 @@ Minta pengguna meninjau lima keputusan pada bagian 16 `KONTRAK_ENGINE_V9.md`:
 5. Download tidak overwrite tanpa pilihan eksplisit.
 
 Setelah keputusan dikonfirmasi, lakukan Tahap A saja: buat model kontrak Python minimal dan test harness/mock tests. Belum boleh mengaktifkan operasi GitHub nyata atau operasi destruktif. V8 tetap tidak boleh diubah.
+
+
+## Checkpoint 09 — Tahap A fondasi kontrak (30 November 2026)
+
+Branch kerja: `v9-engine-foundation`. Jangan merge ke `main` tanpa persetujuan pengguna.
+
+Baca `KONTRAK_ENGINE_V9.md` dan `STATUS_AUDIT_TERKINI.md`. Tahap A sudah memiliki:
+- model kontrak awal di `engine_v9/contracts.py`;
+- kebijakan retry dan ProtectionService di `engine_v9/policies.py`;
+- 13 unit test di `tests/test_contracts.py`;
+- README uji.
+
+Hasil uji lokal awal: 13/13 lulus. Ini belum merupakan integrasi API atau pembuktian seluruh 15 tes keselamatan.
+
+Tugas lanjutan:
+1. Tambahkan mock transport dan test bahwa POST timeout tidak diulang buta.
+2. Tambahkan test hasil partial/uncertain dan pembatalan aman.
+3. Lengkapi validasi path/branch sesuai kontrak.
+4. Tambahkan pengujian snapshot dan precondition untuk operasi move/delete/transfer.
+5. Review seluruh file baru; pastikan tidak ada operasi jaringan atau mutasi aktif.
+6. Jalankan ulang seluruh unit test.
+7. Perbarui matriks F01–F60 dan status.
+Jangan mengubah file V8, jangan mengaktifkan API mutasi nyata, dan jangan merge branch ke main tanpa persetujuan.
