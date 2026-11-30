@@ -1918,3 +1918,77 @@ Dokumen ini mencatat penempatan skin, adapter, batas thread, lifecycle, risiko k
 
 ### Langkah berikutnya — Checkpoint 39
 Implementasikan fondasi konsistensi snapshot: satu read-transaction API journal untuk unresolved operations dan resources, refactor RecoveryDiagnostics agar tidak melakukan full integrity validation pada setiap refresh, dan tambahkan pengujian reader/writer concurrent serta read-only. Jangan integrasikan UI dulu.
+
+
+## 16. Checkpoint 39 — konsistensi snapshot read-only journal dan RecoveryDiagnostics
+
+Status: **IMPLEMENTASI + CI LULUS**  
+Commit kode yang diuji: `e27e1eedfd48cfcdf11c76e16ce0d33580a31beb`  
+CI run: [46525082435](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46525082435)
+
+### Perubahan kode
+1. `engine_v9/recovery_journal.py`
+   - API baru `list_unresolved_operations_snapshot()`.
+   - Memulai explicit deferred read transaction.
+   - Mengambil operasi unresolved dan seluruh resource terkait melalui satu joined SELECT.
+   - Semua hasil berasal dari satu SQLite read snapshot; menghindari pola list summary lalu get_operation per operasi.
+   - Tidak menjalankan INSERT/UPDATE/DELETE, integrity-check PRAGMA, WAL checkpoint, migrasi, atau recovery action.
+   - Database read error dibungkus menjadi JournalIntegrityError generik.
+
+2. `engine_v9/recovery_diagnostics.py`
+   - Menggunakan API snapshot baru.
+   - Tidak lagi memanggil `journal.validate()` pada refresh normal.
+   - Tidak lagi memanggil `list_recovery_operations()` dan `get_operation()` per record.
+   - Validasi integritas penuh tetap menjadi tanggung jawab startup/recovery bootstrap.
+   - Redaction dan allowlist report tetap dipertahankan.
+
+3. Test baru `tests/test_recovery_snapshot.py`
+   - Summary + resource lengkap.
+   - SQLite authorizer menolak operasi write, checkpoint, dan perubahan journal mode ketika API snapshot berjalan.
+   - Writer transaction bersamaan dengan pembaca: state operasi dan resource tidak boleh tercampur antarversi.
+   - Terminal operations tidak ikut ditampilkan.
+
+4. `tests/test_recovery_diagnostics.py`
+   - Membuktikan snapshot normal tidak memanggil full validate, legacy list, atau get_operation per operasi.
+   - Tetap memverifikasi output diagnostik, redaction, dan fail-closed saat journal corrupt.
+
+### Hasil CI
+- Ubuntu: **226 tests, 225 passed, 1 skipped**.
+- Windows: **226 tests, 226 passed**.
+- Compile V9 engine dan tests: sukses pada kedua OS.
+- Kedua job berstatus SUCCESS.
+- Satu skip Ubuntu adalah tes khusus native Windows mutex; tes tersebut berjalan dan lulus pada Windows.
+
+### Interpretasi dan batas
+- Snapshot operasi + resource sekarang konsisten dalam satu transaksi baca SQLite.
+- Snapshot ini tidak mengklaim atomicity lintas SQLite journal dan coordinator in-memory; kedua sumber tersebut tetap memiliki batas sinkronisasi masing-masing.
+- Test concurrent writer menggunakan transaksi SQLite terkontrol untuk mengubah pasangan state/resource secara atomik, lalu memverifikasi pembaca tidak melihat kombinasi campuran.
+- Tes read-only memakai SQLite authorizer untuk menolak operasi write/checkpoint pada koneksi snapshot.
+- Tidak ada perubahan pada workflow transfer, mutation barrier, startup recovery, atau GUI.
+
+### File yang berubah pada checkpoint ini
+- `engine_v9/recovery_journal.py`
+- `engine_v9/recovery_diagnostics.py`
+- `tests/test_recovery_snapshot.py` (baru)
+- `tests/test_recovery_diagnostics.py`
+
+### Batas
+- V8 tidak diubah.
+- Belum membuat DiagnosticsService/background diagnostics worker.
+- Belum mengintegrasikan Recovery Center ke Tkinter.
+- Tidak ada GitHub transport/API, credentials, atau remote mutation.
+- Tidak ada merge ke `main`.
+
+### Langkah berikutnya — Checkpoint 40
+Bangun `RecoveryDiagnosticsService` tanpa Tkinter:
+1. Satu dedicated diagnostics worker thread.
+2. Satu refresh aktif; request tambahan di-coalesce.
+3. Hasil disampaikan lewat bounded result queue dan request/generation ID.
+4. UI-facing port hanya menyediakan request refresh, non-blocking result retrieval, dan stop.
+5. Tidak mengekspos ApplicationHost, coordinator, journal, WorkerExecutor, atau HostWorkerQueue ke UI.
+6. Error disajikan sebagai status generik yang sudah di-redact.
+7. Shutdown memakai deadline dan harus memastikan diagnostics reader selesai sebelum host journal checkpoint.
+8. Tes concurrency, coalescing, stale result, read-only, exception redaction, dan shutdown timeout.
+9. Belum integrasikan GUI sampai service lulus.
+
+Jangan mengubah V8, jangan aktifkan GitHub transport/API atau credentials, jangan merge ke `main`.
