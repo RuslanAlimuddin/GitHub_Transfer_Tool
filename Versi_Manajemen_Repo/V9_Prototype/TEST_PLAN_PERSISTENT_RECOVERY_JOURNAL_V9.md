@@ -658,3 +658,23 @@ Hasil CI final commit `32b3a3799cfddaab0295d11c9f2cde5bb67f51f4`, run [465259219
 - Compileall sukses pada keduanya.
 
 Batas: belum ada integrasi service dengan Tkinter, belum ada end-to-end service + SQLite concurrency test, dan belum ada shutdown orchestrator. Lanjutkan pada Checkpoint 41 sebelum GUI.
+
+
+## 8. Checkpoint 41 — adapter, SQLite end-to-end, dan shutdown orchestration
+
+File: tests/test_recovery_diagnostics_adapter.py.
+
+Cakupan:
+- UI client mengekspos tepat tiga metode port: request, poll, shutdown.
+- RecoveryDiagnosticsService terhubung ke RecoveryDiagnostics nyata dan SQLiteRecoveryJournal.
+- Refresh service saat SQLite writer mengubah status operasi/resource; pasangan status/resource harus konsisten.
+- Fault injection pada snapshot journal menghasilkan status journal tidak tersedia tanpa raw exception/path bocor.
+- Diagnostics worker yang terblokir melewati deadline: orchestrator menutup admission, tidak memanggil host shutdown, mempertahankan journal dan guard, lalu retry setelah worker selesai.
+- Host checkpoint failure setelah diagnostics worker berhenti: guard tetap dipegang, retry shutdown berhasil.
+- Shutdown client dapat dipanggil lagi setelah service berhenti.
+
+Hasil CI final commit 4726ed20d646c8cca9cc49ce40458e10d8140236, run https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46527151619:
+- Ubuntu: 240 total, 239 passed, 1 skipped.
+- Windows: 240 passed.
+- Compileall sukses di kedua OS.
+
