@@ -2397,3 +2397,89 @@ Rancang bootstrap desktop aman:
 4. Pastikan UI shell dibuat satu kali dan hanya ada satu Tk/mainloop.
 5. Tangani partial startup failure dan retry ketika cleanup belum selesai.
 6. Jangan menambahkan Recovery Center page atau transport GitHub nyata.
+
+
+## 23. Checkpoint 46 — asynchronous desktop bootstrap dan close-during-startup
+
+Status: **IMPLEMENTASI + CI UBUNTU/WINDOWS LULUS; BELUM DI-WIRE KE ENTRYPOINT SHELL**  
+Desain: `DESAIN_ASYNCHRONOUS_DESKTOP_BOOTSTRAP_V9.md`  
+Commit kode diuji: `f5522c575d771040fb5cc845c9b0f04442786ab5`  
+CI: [46533747475](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46533747475)
+
+### A. Asynchronous desktop bootstrap
+
+File baru `engine_v9/desktop_bootstrap.py`:
+- `AsyncDesktopBootstrap.start()` memasang WM_DELETE_WINDOW handler sebelum menjadwalkan startup.
+- Startup dijalankan melalui `root.after(0, ...)`; callback main thread meluncurkan worker khusus.
+- Core startup dan partial cleanup berjalan di worker, hasil dikirim melalui `Queue(maxsize=1)`.
+- Main thread melakukan polling hasil, attach controller, callback UI, dan root.destroy.
+- Close pada START_SCHEDULED membatalkan timer dan menghancurkan root tanpa membuka host.
+- Close pada STARTING dicatat, tidak mematikan worker secara paksa; setelah startup sukses controller dipasang lalu shutdown normal dilakukan.
+- Close pada STARTUP_BLOCKED menjalankan retry partial cleanup di worker.
+- RUNNING/CLOSE_BLOCKED menggunakan controller shutdown/retry yang sudah ada.
+- Callback root dan UI tidak dipanggil dari worker.
+
+### B. Composition root thread boundary
+
+`engine_v9/recovery_center_application.py`:
+- `start(defer_ui=True)` menjalankan host, journal recovery, diagnostics, service tanpa membangun Tk controller.
+- `attach_ui_controller()` hanya dilakukan main thread setelah worker startup sukses.
+- Partial startup cleanup pada mode deferred tidak menghancurkan root atau memanggil UI callback.
+- `retry_partial_startup_cleanup()` dapat dijalankan worker.
+- Bila controller attachment gagal, aplikasi masuk STARTUP_BLOCKED dan ordered cleanup dicoba.
+
+Desktop Host callbacks `ui_start/worker_start/ui_stop/worker_stop` yang kelak dipasang wajib berupa callback non-Tk. Shell prototipe dibuat terpisah di main thread; tidak boleh ada worker yang mengubah widget.
+
+### C. Lokasi data journal per-user
+
+File baru:
+- `engine_v9/data_paths.py`
+- `engine_v9/desktop_application_factory.py`
+
+Lokasi canonical:
+- Windows: `%LOCALAPPDATA%/GitHubTransferTool/V9/recovery.sqlite3`.
+- Linux: `$XDG_DATA_HOME/GitHubTransferTool/V9/recovery.sqlite3`, default `~/.local/share/GitHubTransferTool/V9/recovery.sqlite3`.
+- macOS: `~/Library/Application Support/GitHubTransferTool/V9/recovery.sqlite3`.
+
+Windows tanpa LOCALAPPDATA dan lokasi data relatif ditolak (fail-closed). Resolver/factory tidak membuat database atau direktori; SQLite membuat parent saat startup worker membuka journal. ApplicationHost + SingleInstanceGuard tetap pemilik journal.
+
+### D. Fake-root tests
+
+File baru `tests/test_desktop_bootstrap.py`:
+- WM_DELETE_WINDOW dipasang sebelum after(0).
+- Close sebelum startup membatalkan callback.
+- Close selama STARTING menunggu startup, lalu shutdown teratur.
+- Startup sukses memasang controller di main thread.
+- Startup exception membersihkan worker-side tetapi root.destroy tetap main thread.
+- Partial cleanup gagal mempertahankan root/guard; close berikutnya retry.
+- Root callbacks/destroy main-thread-only.
+- Factory/path per-user dan fail-closed path diuji.
+
+### E. CI final
+
+Run [46533747475](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46533747475), commit `f5522c575d771040fb5cc845c9b0f04442786ab5`:
+- Ubuntu: **279 tests, 278 passed, 1 skipped**.
+- Windows: **279 tests, 279 passed**.
+- `python -m compileall -q engine_v9 tests` sukses di kedua OS.
+- Kedua job SUCCESS.
+- Satu skip Ubuntu adalah native Windows mutex test.
+
+Catatan: beberapa run antara gagal pada asumsi path test yang spesifik OS (short/long Windows path dan POSIX path pada runner Windows). Fixture disesuaikan agar path yang diuji absolut pada host runner; implementasi fail-closed path tetap dipertahankan. Run final lintas OS hijau.
+
+### F. Batas keselamatan
+
+- Belum mengubah `GitHub_Transfer_Tool_V9_UI_Prototype.py`; bootstrap belum dipasang ke entrypoint.
+- Belum ada Recovery Center page, GUI/display test, atau perubahan visual.
+- Tidak ada Tk() kedua atau mainloop kedua yang dibuat oleh engine/bootstrap.
+- Tidak ada GitHub transport/API/credential/remote mutation.
+- V8 tidak diubah; tidak merge ke main.
+
+### Langkah berikutnya — Checkpoint 47
+
+Audit kesiapan entrypoint wiring:
+1. Integrasikan bootstrap ke entrypoint tanpa membuat root/mainloop kedua.
+2. Rancang status startup dan close-blocked feedback yang aman.
+3. Pastikan semua Host callbacks non-Tk dan semua widget hanya disentuh main thread.
+4. Tambahkan smoke harness urutan root → shell → close handler → after(0) → mainloop.
+5. Uji pergantian skin/halaman saat bootstrap RUNNING.
+6. Belum menambah halaman Recovery Center atau GitHub transport nyata.
