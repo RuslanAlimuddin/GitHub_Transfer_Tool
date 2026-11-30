@@ -78,6 +78,18 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
         with self.assertRaises(JournalConflict):
             self.journal.append_event(self.operation_id, idempotency_key="same", event_type="two", stage="y")
 
+    def test_idempotency_key_rejects_changed_payload(self):
+        self.create()
+        self.journal.append_event(
+            self.operation_id, idempotency_key="same", event_type="stage", stage="copy",
+            details={"attempt": 1},
+        )
+        with self.assertRaises(JournalConflict):
+            self.journal.append_event(
+                self.operation_id, idempotency_key="same", event_type="stage", stage="delete",
+                details={"attempt": 2},
+            )
+
     def test_terminal_state_rejects_further_events(self):
         self.create()
         self.journal.append_event(
@@ -89,6 +101,11 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
 
     def test_corrupt_existing_database_fails_closed(self):
         self.path.write_bytes(b"not a sqlite database")
+        with self.assertRaises(JournalIntegrityError):
+            SQLiteRecoveryJournal(self.path)
+
+    def test_zero_byte_existing_database_fails_closed(self):
+        self.path.touch()
         with self.assertRaises(JournalIntegrityError):
             SQLiteRecoveryJournal(self.path)
 
