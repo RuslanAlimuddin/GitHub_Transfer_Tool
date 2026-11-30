@@ -139,6 +139,11 @@ class HostWorkerQueue:
         with self._lock:
             return len(self._running)
 
+    @property
+    def active_job_ids(self) -> tuple[UUID, ...]:
+        with self._lock:
+            return tuple(item.job.job_id for item in self._running)
+
     def submit(self, host, task: Callable, *args, operation_id: UUID,
                job: JobLifecycle | None = None, **kwargs) -> UUID:
         """Submit through host.submit_job; direct queue insertion is private."""
