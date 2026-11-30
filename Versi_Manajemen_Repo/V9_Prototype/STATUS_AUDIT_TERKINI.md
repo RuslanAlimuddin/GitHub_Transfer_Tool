@@ -2325,3 +2325,75 @@ Audit integrasi composition root ke desktop shell:
 4. Uji close window, retry timeout, callback after yang sudah antre, skin/page rebuild, shutdown saat startup.
 5. Hindari event loop kedua dan worker callback ke Tk.
 6. Jangan mengubah tampilan/skin atau menambahkan recovery actions.
+
+
+## 22. Checkpoint 45 — audit desktop shell dan Tk root lifecycle adapter
+
+Status: **AUDIT + ADAPTER HEADLESS LULUS; BELUM DI-WIRE KE ENTRYPOINT**  
+Dokumen: `AUDIT_DESKTOP_SHELL_LIFECYCLE_V9.md`  
+Commit kode diuji: `7212a4fd6fc6dcf69e2de268273bf91217d3976a`  
+CI: [46532089896](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46532089896)
+
+### A. Audit shell
+
+File `GitHub_Transfer_Tool_V9_UI_Prototype.py`:
+- Satu `tk.Tk()` pada `main()`.
+- Satu `TransferToolPrototype(root)`.
+- Satu `root.mainloop()`.
+- Tidak ditemukan `after`, `after_cancel`, `WM_DELETE_WINDOW`, atau thread pada shell.
+- Theme/skin rebuild menghancurkan `self.shell`, bukan root.
+- Page navigation hanya membersihkan `self.content`.
+- Root stabil dapat menjadi scheduler lifecycle bersama seluruh skin/page.
+
+### B. Adapter baru
+
+File `engine_v9/tkinter_root_adapter.py`:
+- `TkinterRootLifecycleAdapter` membungkus root yang sudah ada.
+- Delegasi `after`, `after_cancel`, `destroy`.
+- Daftarkan satu `WM_DELETE_WINDOW` handler.
+- Close request berulang diteruskan ke controller agar controller mengabaikan CLOSING dan mengizinkan retry CLOSE_BLOCKED.
+- Tk operation dibatasi pada main thread.
+- Destroy idempoten.
+- Callback after yang sudah antre menjadi no-op setelah root destroy.
+- Tidak membuat `Tk()`, tidak menjalankan `mainloop()`, dan tidak mengimpor Tkinter.
+
+### C. Tes
+
+File `tests/test_tkinter_root_adapter.py`, 9 tes:
+1. Scheduler delegate.
+2. WM_DELETE_WINDOW dispatch.
+3. Close berulang untuk retry policy.
+4. Handler hanya sekali.
+5. Destroy idempoten.
+6. Callback after yang telah antre no-op setelah destroy.
+7. after_cancel setelah destroy aman.
+8. Non-main-thread ditolak.
+9. Adapter tidak membuat Tk/mainloop.
+
+Dua run awal gagal karena satu assertion test mengharapkan callback asli, padahal adapter sengaja membungkusnya untuk stale-callback guard. Assertion diperbaiki agar memeriksa perilaku callback wrapper. Tidak ada defect runtime adapter yang ditunjukkan oleh kegagalan tersebut.
+
+### D. CI final
+
+Run [46532089896](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46532089896), commit `7212a4fd6fc6dcf69e2de268273bf91217d3976a`:
+- Ubuntu: 266 tests, 265 passed, 1 skipped.
+- Windows: 266 tests, 266 passed.
+- `python -m compileall -q engine_v9 tests` berhasil pada kedua OS.
+- Kedua job SUCCESS.
+
+### E. Batas dan temuan startup
+
+- Adapter belum dipasang ke `main()` atau shell; tidak ada GUI/display test.
+- Composition root belum dibuat bagian startup aplikasi yang berjalan.
+- Startup composition saat ini sinkron; close event tidak dapat diproses oleh event loop selama startup callback blocking di main thread.
+- Checkpoint 46 perlu merancang startup via `root.after(0, ...)` setelah WM_DELETE_WINDOW handler dipasang, serta menangani startup exception/close request dengan aman.
+- Tidak ada halaman Recovery Center, perubahan V8, merge main, GitHub transport/API/credential, atau remote mutation.
+
+### Langkah berikutnya — Checkpoint 46
+
+Rancang bootstrap desktop aman:
+1. Tentukan lokasi journal/database lokal dan siapa pemiliknya.
+2. Pasang WM_DELETE_WINDOW sebelum startup.
+3. Jalankan startup melalui root.after agar event loop aktif dan close request selama STARTING bisa dicatat.
+4. Pastikan UI shell dibuat satu kali dan hanya ada satu Tk/mainloop.
+5. Tangani partial startup failure dan retry ketika cleanup belum selesai.
+6. Jangan menambahkan Recovery Center page atau transport GitHub nyata.
