@@ -107,7 +107,7 @@ class RecoveryCenterApplication:
                 self._orchestrator,
                 self._root,
                 on_result=self._on_result,
-                on_shutdown_blocked=self._on_shutdown_blocked,
+                on_shutdown_blocked=self._controller_shutdown_blocked,
                 on_destroy=self._controller_destroy,
             )
             self._state = RecoveryCenterApplicationState.RUNNING
@@ -152,6 +152,10 @@ class RecoveryCenterApplication:
     def _controller_destroy(self) -> None:
         self._state = RecoveryCenterApplicationState.CLOSED
         self._destroy_root()
+
+    def _controller_shutdown_blocked(self, message: str) -> None:
+        self._state = RecoveryCenterApplicationState.CLOSE_BLOCKED
+        self._on_shutdown_blocked(message)
 
     def begin_shutdown(self, timeout_seconds: float | None = None) -> None:
         if self._state is RecoveryCenterApplicationState.CLOSED:
