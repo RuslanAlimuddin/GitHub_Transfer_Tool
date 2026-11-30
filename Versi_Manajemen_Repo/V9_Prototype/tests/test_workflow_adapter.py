@@ -41,10 +41,11 @@ class MockTransferWorkflowTests(unittest.TestCase):
         result = self.execute(backend)
         self.assertEqual(result.status, OperationStatus.SUCCESS)
         self.assertEqual(stages, [
-            "preflight_started", "preflight_completed", "before_copy", "after_copy",
+            "preflight_started", "preflight_completed", "before_copy",
+            "before_copy_effect", "after_copy_effect", "after_copy",
             "before_destination_verification", "after_destination_verification",
             "before_source_refresh", "after_source_refresh", "before_source_delete",
-            "after_source_delete",
+            "before_delete_effect", "after_delete_effect", "after_source_delete",
         ])
 
     def test_cancel_during_blocked_pre_copy_stage_prevents_mutation(self):
