@@ -55,7 +55,7 @@ class ImmediateDiagnostics:
 
     def snapshot(self):
         self.calls += 1
-        return FakeReport()
+        return make_report()
 
 
 class RecoveryDiagnosticsServiceTests(unittest.TestCase):
@@ -114,7 +114,7 @@ class RecoveryDiagnosticsServiceTests(unittest.TestCase):
                 self.calls += 1
                 if self.calls == 1:
                     raise RuntimeError("C:\private\token=SECRET")
-                return FakeReport()
+                return make_report()
 
         diagnostics = Broken()
         service = RecoveryDiagnosticsService(diagnostics)
