@@ -579,3 +579,27 @@ Batas:
 - Pengujian ini memvalidasi view-model/pemetaan teks, bukan rendering visual Tkinter.
 - Tidak ada tombol, callback, retry, reconciliation, release quarantine, restore, force shutdown, atau operasi GitHub.
 - Integrasi UI dan uji visual/manual masih menjadi pekerjaan terpisah.
+
+
+## Checkpoint 38 — audit kesiapan integrasi Recovery Center (belum merupakan hasil test)
+
+Status: **AUDIT DESAIN SAJA**. Tidak ada test suite yang dijalankan karena tidak ada perubahan kode.
+
+Temuan yang harus menjadi syarat pengujian Checkpoint 39:
+1. RecoveryDiagnostics memanggil `journal.validate()` pada setiap snapshot. Pemeriksaan integritas penuh tidak boleh dijalankan berulang pada setiap refresh UI.
+2. `list_recovery_operations()` dan `get_operation()` membuka koneksi baca masing-masing. Saat worker menulis, summary dan resource detail dapat berasal dari snapshot SQLite yang berbeda.
+3. UI tidak boleh menjalankan snapshot pada main thread Tkinter.
+4. Diagnostics reader wajib selesai sebelum host melakukan WAL checkpoint dan melepas instance guard.
+
+### Test matrix wajib Checkpoint 39
+| Kasus | Hasil yang diwajibkan |
+|---|---|
+| Read snapshot unresolved | Semua operasi + resource dibaca dalam satu read transaction |
+| Writer append event bersamaan | Report tidak mencampur summary dan detail dari versi transaksi berbeda |
+| Diagnostics read | Tidak ada INSERT/UPDATE/DELETE/checkpoint atau perubahan coordinator |
+| Journal corrupt/unreadable | Error generik; file tidak dibuat ulang/ditimpa |
+| Banyak refresh | Query tetap terbatas; tidak ada full integrity check berulang |
+| SQLite WAL reader aktif | Writer tetap dapat berjalan; shutdown tidak checkpoint sebelum reader selesai |
+| Query exception | Fail-closed, tidak meneruskan raw exception text |
+
+Uji GUI dan diagnostics worker belum termasuk Checkpoint 39. Service dan UI integration baru boleh dibuat setelah kontrak read snapshot konsisten lulus.
