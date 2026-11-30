@@ -98,6 +98,9 @@ class TransferToolPrototype:
             child.destroy()
 
     def _build_shell(self):
+        # Buang shell lama saat skin/tema diganti agar tidak menumpuk.
+        if hasattr(self, "shell") and self.shell.winfo_exists():
+            self.shell.destroy()
         p = self.palette()
         self.shell = tk.Frame(self.root, bg=p["bg"])
         self.shell.pack(fill="both", expand=True)
@@ -182,15 +185,15 @@ class TransferToolPrototype:
         nav.pack_propagate(False)
         self.nav_buttons = {}
         items = [
-            ("Dashboard", "⌂"), ("Repository Manager", "▣"),
-            ("File Manager", "▤"), ("Transfer Center", "⇄"),
-            ("Branch Manager", "⑂"), ("Backup Center", "▧"),
-            ("Comparison Center", "⇆"), ("Search Center", "⌕"),
-            ("Activity History", "◷"), ("Security Center", "⬡"),
-            ("Settings", "⚙")
+            ("Dashboard", "⌂", "Home"), ("Repository Manager", "▣", "Repos"),
+            ("File Manager", "▤", "Files"), ("Transfer Center", "⇄", "Transfer"),
+            ("Branch Manager", "⑂", "Branches"), ("Backup Center", "▧", "Backup"),
+            ("Comparison Center", "⇆", "Compare"), ("Search Center", "⌕", "Search"),
+            ("Activity History", "◷", "History"), ("Security Center", "⬡", "Security"),
+            ("Settings", "⚙", "Settings")
         ]
-        for name, icon in items:
-            button = tk.Button(nav, text=f"{icon} {name}",
+        for name, icon, label in items:
+            button = tk.Button(nav, text=f"{icon} {label}",
                                command=lambda n=name: self.show_page(n),
                                relief="flat", bd=0, padx=8, pady=9,
                                bg=p["panel2"], fg=p["text"],
