@@ -53,6 +53,10 @@ class RecoveryCenterShutdownOrchestrator:
     def shutdown(self, deadline: ShutdownDeadline) -> None:
         if not isinstance(deadline, ShutdownDeadline):
             raise TypeError("deadline harus ShutdownDeadline.")
+        # Close admission before waiting for diagnostics. If its worker times out,
+        # the host remains open with its journal and guard, but is no longer READY
+        # and cannot admit new jobs while shutdown is pending.
+        self._host.coordinator.begin_shutdown()
         self._diagnostics.shutdown(deadline)
         remaining = deadline.remaining()
         if remaining <= 0:
