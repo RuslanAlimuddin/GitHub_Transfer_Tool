@@ -57,9 +57,11 @@ class FakeRoot:
 class PortableGuard:
     def __init__(self, gate=None):
         self.gate = gate
+        self.entered = threading.Event()
         self.is_held = False
 
     def acquire(self):
+        self.entered.set()
         if self.gate is not None:
             self.gate.wait(2)
         self.is_held = True
@@ -120,10 +122,7 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
         self.guard.gate = gate
         self.bootstrap.start()
         self.root.fire_one()  # root.after(0) launches startup worker
-        deadline = time.monotonic() + 1
-        while not self.guard.gate and time.monotonic() < deadline:
-            time.sleep(0.001)
-        time.sleep(0.02)
+        self.assertTrue(self.guard.entered.wait(1))
         self.assertEqual(self.bootstrap.state, DesktopBootstrapState.STARTING)
         self.root.close()
         self.assertTrue(self.bootstrap.close_requested_during_startup)
@@ -207,15 +206,11 @@ class V9DataPathTests(unittest.TestCase):
         self.assertEqual(path, Path("/tmp/user-data") / "GitHubTransferTool" / "V9")
 
     def test_linux_default_is_per_user_and_path_resolution_does_not_create_directory(self):
-        home = Path(self.temp_home())
-        path = default_v9_data_directory(environ={}, home=home, platform="linux")
-        self.assertEqual(path, home / ".local" / "share" / "GitHubTransferTool" / "V9")
-        self.assertFalse(path.exists())
-
-    @staticmethod
-    def temp_home():
-        import tempfile
-        return tempfile.mkdtemp()
+        with tempfile.TemporaryDirectory() as temp_home:
+            home = Path(temp_home) / "home"
+            path = default_v9_data_directory(environ={}, home=home, platform="linux")
+            self.assertEqual(path, home / ".local" / "share" / "GitHubTransferTool" / "V9")
+            self.assertFalse(path.exists())
 
 
 if __name__ == "__main__":
