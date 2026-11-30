@@ -173,5 +173,64 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
         self.assertEqual(self.journal.list_recovery_operations(), [])
 
 
+    def test_schema_v1_migrates_transactionally_and_preserves_records(self):
+        self.create()
+        original = self.journal.get_operation(self.operation_id)
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("DROP INDEX idx_operations_retention")
+            conn.execute("UPDATE journal_meta SET value='1' WHERE key='schema_version'")
+            conn.commit()
+
+        migrated = SQLiteRecoveryJournal(self.path)
+        self.assertEqual(migrated.get_operation(self.operation_id)["operation_id"], original["operation_id"])
+        with sqlite3.connect(self.path) as conn:
+            self.assertEqual(conn.execute(
+                "SELECT value FROM journal_meta WHERE key='schema_version'"
+            ).fetchone()[0], "2")
+            self.assertIsNotNone(conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_operations_retention'"
+            ).fetchone())
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM operation_events").fetchone()[0], 1)
+
+    def test_schema_migration_is_idempotent(self):
+        with sqlite3.connect(self.path) as conn:
+            SQLiteRecoveryJournal._run_migrations(conn)
+            SQLiteRecoveryJournal._run_migrations(conn)
+            self.assertEqual(conn.execute(
+                "SELECT value FROM journal_meta WHERE key='schema_version'"
+            ).fetchone()[0], "2")
+
+    def test_newer_schema_is_rejected_without_downgrade(self):
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("UPDATE journal_meta SET value='999' WHERE key='schema_version'")
+            conn.commit()
+        with self.assertRaises(JournalIntegrityError):
+            SQLiteRecoveryJournal(self.path)
+        with sqlite3.connect(self.path) as conn:
+            self.assertEqual(conn.execute(
+                "SELECT value FROM journal_meta WHERE key='schema_version'"
+            ).fetchone()[0], "999")
+
+    def test_failed_schema_migration_rolls_back_all_changes(self):
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("DROP INDEX idx_operations_retention")
+            conn.execute("UPDATE journal_meta SET value='1' WHERE key='schema_version'")
+            conn.execute("""
+                CREATE TRIGGER reject_schema_upgrade
+                BEFORE UPDATE ON journal_meta
+                BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END
+            """)
+            conn.commit()
+        with sqlite3.connect(self.path) as conn:
+            with self.assertRaises(JournalIntegrityError):
+                SQLiteRecoveryJournal._run_migrations(conn)
+            self.assertEqual(conn.execute(
+                "SELECT value FROM journal_meta WHERE key='schema_version'"
+            ).fetchone()[0], "1")
+            self.assertIsNone(conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_operations_retention'"
+            ).fetchone())
+
+
 if __name__ == "__main__":
     unittest.main()
