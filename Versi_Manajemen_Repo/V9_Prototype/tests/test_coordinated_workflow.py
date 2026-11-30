@@ -69,7 +69,7 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
         self.assertEqual(set(self.coordinator.snapshot()["quarantined_resources"]), set(self.resources()))
 
     def test_preflight_exception_releases_unmutated_lease(self):
-        backend = self.backend()
+        backend = self.backend(destination_path_shas={"archive/a.txt": "occupied"})
         with self.assertRaisesRegex(ValueError, "sudah ada"):
             self.orchestrator.execute(
                 MockTransferWorkflowAdapter(backend), self.plan,
