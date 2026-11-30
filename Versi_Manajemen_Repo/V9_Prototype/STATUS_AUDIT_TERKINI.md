@@ -958,3 +958,46 @@ Tidak ada transport GitHub nyata, credential, jaringan, atau mutasi repository n
 ### Langkah berikutnya
 
 Tahap 2: rancang dan implementasikan transisi journal yang tervalidasi dan durable mutation barrier untuk mock workflow. Tes wajib membuktikan bahwa kegagalan commit barrier mencegah pemanggilan mutasi mock, dan hasil terminal harus commit sebelum in-memory lease dilepas. Setelah itu baru uji crash dengan child process; jangan mengaktifkan transport nyata.
+
+
+## Checkpoint 25 — Durable Mutation Barrier dan Integrasi Journal (30 November 2026)
+
+### Implementasi
+
+- `CoordinatedMockTransferWorkflow` kini menerima `SQLiteRecoveryJournal` opsional.
+- Journal divalidasi sebelum adapter berjalan.
+- Operation + resource dicatat, lalu event `LEASED` disimpan sebelum preflight.
+- Mutation barrier copy disimpan sebelum backend copy dapat dipanggil.
+- Move mempunyai barrier delete terpisah sebelum backend delete.
+- Event terminal disimpan sebelum in-memory lease dilepas.
+- Kegagalan journal sesudah operation tercatat menyebabkan resource dikarantina; pre-mutation failure dicatat FAILED sebelum lock dilepas.
+- State machine journal sekarang menolak transisi yang tidak diizinkan.
+- Adapter tetap hanya menerima MockTransferBackend; tidak ada HTTP/API/credential.
+
+### Tes keselamatan tambahan
+
+- Move sukses menyimpan event copy dan delete sebagai dua stage berbeda.
+- Kegagalan commit mutation barrier memastikan backend tidak dipanggil dan resource dikarantina.
+- Kegagalan commit terminal memastikan lock tidak dilepas.
+- Tes sukses memeriksa state SUCCEEDED sudah durable ketika coordinator.release dipanggil.
+- Kegagalan preflight dicatat FAILED sebelum lock dilepas.
+- Validasi journal gagal sebelum backend dipanggil.
+- Existing regression suite tetap dijalankan.
+
+### Hasil CI
+
+- Run: `46365699378`
+- Commit: `b44be14e56f180c4e4cd4da521c8b18b2f485caa`
+- `engine-tests`: **135/135 tests passed**.
+
+### Belum selesai
+
+- Startup recovery: belum membaca operation unresolved lalu membangun quarantine saat restart.
+- Child-process hard-crash tests belum dibuat.
+- Belum ada migration runner, SQLite Backup API, retention 90 hari, single-instance OS guard, atau global SAFE_MODE wiring.
+- Belum ada crash window verification antara commit journal dan panggilan backend selain fault-injection exception.
+- Tidak ada operasi GitHub nyata; V8 tidak diubah; tidak merge ke main.
+
+### Langkah berikutnya
+
+Tahap 3: startup recovery dan child-process crash harness. Saat startup, journal harus divalidasi penuh; semua operation unresolved harus menutup mutasi pada resource terkait sampai keputusan rekonsiliasi eksplisit. Uji proses anak dihentikan paksa pada titik sebelum/sesudah commit barrier dan sebelum/sesudah mock mutation. Jangan melakukan auto-retry.
