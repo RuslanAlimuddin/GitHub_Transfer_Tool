@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-from engine_v9.application_host import ApplicationHost, HostJobRejected
+from engine_v9.application_host import ApplicationHost, HostJobRejected, HostState
 from engine_v9.concurrency import ConcurrencyCoordinator
 from engine_v9.instance_guard import InstanceAlreadyRunning, SingleInstanceGuard
 from engine_v9.jobs import JobLifecycle, JobState
@@ -94,12 +94,12 @@ class HostWorkerQueueTests(unittest.TestCase):
             job.start()
             job.finish(JobState.SUCCEEDED)
 
-        job_id = queue.submit(host, task, operation_id=operation_id)
-        queued_item = queue._items[0]
+        pending_job = JobLifecycle(operation_id)
+        job_id = queue.submit(host, task, operation_id=operation_id, job=pending_job)
         host.shutdown()
 
-        self.assertEqual(observed, [(WorkerQueueState.CLOSED, 0, host.state)])
-        self.assertEqual(queued_item.job.state, JobState.CANCELLED)
+        self.assertEqual(observed, [(WorkerQueueState.CLOSED, 0, HostState.STOPPING)])
+        self.assertEqual(pending_job.state, JobState.CANCELLED)
         self.assertEqual(calls, [])
         self.assertEqual(queue.take_next(), None)
         self.assertEqual(queue.state, WorkerQueueState.CLOSED)
