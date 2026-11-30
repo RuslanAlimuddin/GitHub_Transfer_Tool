@@ -473,3 +473,29 @@ Tugas berikutnya:
 4. Integrasikan hanya setelah audit dan tes lulus; tetap mock-only.
 
 Jangan mengubah V8, jangan mengaktifkan GitHub API nyata, dan jangan merge ke main tanpa izin eksplisit.
+
+
+## Checkpoint 19 — Concurrency Coordinator lulus CI dan identity resolver tersedia
+
+Baca:
+- DESAIN_CONCURRENCY_COORDINATOR_V9.md
+- engine_v9/concurrency.py
+- engine_v9/identity.py
+- tests/test_concurrency.py
+- tests/test_identity.py
+- bagian Checkpoint 19 di STATUS_AUDIT_TERKINI.md
+
+Status terverifikasi: GitHub Actions run 46360571305, commit 635ef6a3252a09e881b90e0a2fbe5abf85c56486, compileall sukses dan 103/103 unittest lulus.
+
+Perbaikan keselamatan: lease tidak dapat dilepas sebagai FAILED/CANCELLED setelah mark_mutation_started; operation_id duplikat ditolak saat aktif/mengantre; callback cancellation dipanggil di luar mutex coordinator untuk menghindari lock-order inversion. Identity resolver menyatukan ID dan owner/name serta menolak konflik. BranchResource.from_identity mewajibkan resolver kanonis.
+
+Batas: satu resolver harus dipakai bersama dalam satu proses; alias nama lama sengaja dipertahankan setelah rename; coordinator belum diintegrasikan ke workflow adapter. Belum ada persistent recovery journal, fencing token, distributed lock, atau transport nyata.
+
+Tugas selanjutnya:
+1. Audit API integrasi coordinator ke MockTransferWorkflowAdapter.
+2. Buat orchestration layer mock-only yang lock semua resource sumber/tujuan secara atomik.
+3. Refresh snapshot/preflight setelah lease didapat.
+4. Tandai mark_mutation_started tepat sebelum mutasi pertama; release atau quarantine berdasarkan hasil.
+5. Tambahkan integration tests untuk transfer, cancellation, exception, PARTIAL, UNCERTAIN, dan shutdown.
+
+Jangan ubah V8, jangan aktifkan GitHub API nyata, dan jangan merge ke main tanpa izin eksplisit.
