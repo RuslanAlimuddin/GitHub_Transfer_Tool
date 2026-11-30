@@ -658,3 +658,35 @@ Keputusan rancangan utama:
 Belum ada coordinator atau lock yang diimplementasikan pada checkpoint ini. Tahap berikutnya: review dokumen desain, kemudian implementasi coordinator in-memory dan tes konkurensi deterministik.
 
 Checkpoint 16: GitHub Actions run 46358207132 lulus compileall dan 77/77 tes.
+
+
+## Checkpoint 18 — implementasi awal Concurrency Coordinator in-memory (30 November 2026)
+
+Implementasi pada branch v9-engine-foundation:
+- engine_v9/concurrency.py: BranchResource, ResourceLease, ConcurrencyCoordinator, FIFO waiter, atomic multi-resource acquisition, batas max_active, owner-token validation, quarantine/reconcile, safe cancellation delegation, shutdown admission gate, recovery records in-memory.
+- engine_v9/__init__.py: ekspor API coordinator.
+- tests/test_concurrency.py: 16 tes spesifikasi untuk exclusivity, branch berbeda, reverse transfer, atomic acquisition, FIFO, timeout, ownership, quarantine/reconcile, cancellation, exception cleanup, shutdown, dan max_active.
+
+Batas implementasi:
+- Murni in-memory dan satu proses; tidak ada HTTP, GitHub API, token, database, persistent journal, atau pembuatan worker.
+- Tidak ada TTL auto-release.
+- Snapshot final/preflight tetap menjadi tanggung jawab caller setelah lease didapat; coordinator tidak mengambil snapshot.
+- Alias repository ID versus fallback owner/name belum disatukan oleh resolver kanonis. Pemanggil wajib memasok identitas repository yang konsisten; integrasi ke workflow ditahan sampai resolver identitas ditinjau.
+- Shutdown hanya menutup admission dan membangunkan antrean; lease aktif tidak dilepas otomatis. Jika deadline terlewati, caller harus memanggil quarantine_unresolved_on_shutdown.
+
+Commit implementasi:
+- Coordinator: afd9ebe0b721be220b1483246cbbc932cd436ff5
+- Test suite coordinator: 31d26609f8964e111d1a2f4491772b029e444d41
+- Ekspor API: d0ab586ef63e59cd346f2e28ec80d56e60e928b8
+
+Verifikasi:
+- Belum ada hasil eksekusi compileall/unittest yang dapat dikonfirmasi untuk commit implementasi.
+- Combined status dan workflow run belum menampilkan hasil untuk commit d0ab586ef63e59cd346f2e28ec80d56e60e928b8. Jangan mengklaim 93/93 lulus.
+- Perbandingan branch menunjukkan v9-engine-foundation 87 commit di depan main, 0 di belakang. Diff yang diperiksa hanya mencakup artefak V9 dan workflow CI; tidak ada file V8 yang berubah.
+
+Tugas berikutnya:
+1. Jalankan compileall dan seluruh unittest suite di clone lengkap branch.
+2. Perbaiki setiap kegagalan; target sementara 93 tes total hanya jika suite sebelumnya 77 + 16 tes baru benar-benar terdeteksi.
+3. Audit race/FIFO, rekonsiliasi multi-resource, dan shutdown.
+4. Rancang canonical repository identity resolver sebelum integrasi coordinator dengan workflow adapter.
+5. Jangan aktifkan GitHub API nyata, jangan ubah V8, dan jangan merge ke main.
