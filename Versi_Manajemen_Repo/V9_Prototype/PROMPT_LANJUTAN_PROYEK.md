@@ -1299,3 +1299,30 @@ Audit application composition/lifecycle owner sebelum GUI:
 Kalimat pemanggil:
 Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 41. Audit application composition root dan lifecycle Tkinter polling/shutdown Recovery Center pada Checkpoint 42. Jangan integrasikan halaman UI dulu.
 
+
+
+## Checkpoint 42 — audit composition root dan Tkinter lifecycle (1 Desember 2026)
+
+Dokumen: `AUDIT_COMPOSITION_ROOT_RECOVERY_CENTER_V9.md`  
+Commit audit: `57a1f2bb27f24ae6594bf46de66f1630925922f4`
+
+Hasil:
+- Shell UI masih standalone: main hanya membuat Tk, TransferToolPrototype, lalu mainloop; belum ada WM_DELETE_WINDOW, after polling, atau shutdown queue.
+- Composition root harus memiliki root, ApplicationHost, RecoveryDiagnostics, service, client, orchestrator, poll controller, dan shutdown worker.
+- UI/page controller hanya menerima RecoveryDiagnosticsPort/client, bukan Host/Coordinator/Journal/Service.
+- Polling Tkinter, after/after_cancel, render, dan root.destroy hanya di main thread.
+- Worker diagnostics/shutdown tidak pernah menyentuh widget.
+- Shutdown callback menutup admission, membatalkan timer diagnostics, menjalankan orchestrator di background, lalu main thread membaca hasil via bounded queue. Root destroy hanya setelah host shutdown berhasil.
+- Timeout/error mempertahankan root dan resources; retry menggunakan deadline baru.
+- Skin/page rebuild wajib membatalkan timer atau memakai generation token agar callback stale menjadi no-op.
+
+Temuan wajib diperbaiki sebelum GUI:
+- Orchestrator saat ini meneruskan remaining timeout float ke ApplicationHost; host membuat ShutdownDeadline baru. Perlu kontrak yang menerima deadline absolut yang sama end-to-end.
+
+Checkpoint 42 hanya audit/desain; tidak ada kode aplikasi/engine berubah, tidak ada halaman UI ditambahkan, tidak ada GUI test/manual test.
+
+### Tugas berikutnya — Checkpoint 43
+Perbaiki deadline absolut end-to-end dan uji shutdown/retry. Setelah itu bangun controller polling/shutdown Tkinter yang terisolasi dengan fake scheduler/queue tests. Jangan integrasikan halaman Recovery Center dulu.
+
+Kalimat pemanggil:
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 42. Perbaiki shutdown deadline agar satu ShutdownDeadline absolut digunakan end-to-end, lalu bangun dan uji controller polling/shutdown Tkinter secara terisolasi pada Checkpoint 43. Jangan integrasikan halaman Recovery Center ke shell dulu.”**
