@@ -412,3 +412,17 @@ Tugas berikutnya:
 4. Review safety gates sebelum read-only GitHub client.
 
 Batas tetap: mock-only, tanpa token/API nyata, jangan ubah V8, jangan merge ke main.
+
+## Titik lanjut terbaru — Checkpoint 16 (30 November 2026)
+
+Branch aktif: v9-engine-foundation. Commit kode Checkpoint 16: f3494f7b52bb3812cd14195e3c793a74c3a6bd22.
+
+Checkpoint 16 memperketat invariant JobLifecycle:
+- Job yang sudah memulai mutasi tidak boleh difinalisasi sebagai CANCELLED.
+- Progres menolak boolean dan tetap harus monoton dalam rentang 0–100.
+- Hanya SUCCESS yang menaikkan progres ke 100; PARTIAL/UNCERTAIN mempertahankan tahap terakhir yang benar-benar terkonfirmasi.
+- Tes tambahan mencakup kombinasi pembatalan dan timeout pada tahap copy, verifikasi tujuan, refresh sumber, dan delete.
+
+Lanjutkan dengan audit desain concurrency coordinator dan resource lock yang dikunci berdasarkan identitas repository + branch. Untuk transfer dua repository, tentukan urutan akuisisi lock yang deterministik agar dua job berlawanan arah tidak deadlock. Rancang juga lease ownership, lock timeout, release pada seluruh jalur exception, dan perilaku saat aplikasi ditutup.
+
+Jangan langsung mengimplementasikan jaringan/API. Tahap berikutnya adalah dokumen desain dan tes spesifikasi coordinator in-memory. Tetap di branch v9-engine-foundation, jangan ubah V8, jangan merge ke main, dan jangan mengaktifkan operasi GitHub nyata.

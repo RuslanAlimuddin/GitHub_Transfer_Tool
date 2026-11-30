@@ -611,3 +611,28 @@ Urutan delete hanya dapat dicapai setelah copy memiliki commit, seluruh tujuan c
 2. Audit progress monotonic dan status terminal pada semua error path.
 3. Rancang coordinator/lock per repository+branch sebelum ada implementasi live.
 4. Review safety gates yang tersisa sebelum merancang read-only GitHub client.
+
+## Checkpoint 16 — audit invariant lifecycle dan kombinasi cancel/timeout (30 November 2026)
+
+### Temuan audit
+- Ditemukan celah pada JobLifecycle.finish(): pekerjaan yang sudah memulai mutasi masih dapat dipaksa berstatus CANCELLED oleh pemanggil langsung. Ini bertentangan dengan kontrak bahwa mutasi yang telah dimulai harus menunggu rekonsiliasi dan berakhir sesuai bukti.
+- Validasi progres menerima nilai boolean karena Python memperlakukan bool sebagai turunan int. Nilai True/False tidak layak diterima sebagai persentase progres.
+
+### Perbaikan V9
+- engine_v9/jobs.py: melarang status akhir CANCELLED setelah mutation_started=True.
+- engine_v9/jobs.py: menolak boolean sebagai nilai progres; aturan rentang 0–100 dan monoton tetap berlaku.
+- tests/test_jobs.py: menguji invariant pembatalan, progres monoton, nilai boolean, dan update setelah status terminal.
+- tests/test_workflow_adapter.py: menambahkan kombinasi cancellation + timeout untuk membuktikan bahwa pembatalan sebelum copy mencegah mutasi, pembatalan setelah copy/refresh menghentikan langkah selanjutnya, dan respons delete yang hilang tetap UNCERTAIN.
+
+### Makna progres
+Progres merepresentasikan tahap kerja yang telah dicapai, bukan persentase keberhasilan. Status PARTIAL/UNCERTAIN tidak dipaksa menjadi 100%; hanya SUCCESS yang menyelesaikan progres menjadi 100%. Nilai terakhir yang tertahan pada tahap terakhir yang terkonfirmasi lebih jujur daripada progres penuh yang belum tercapai.
+
+### Batasan
+- Pengujian masih memakai backend memori deterministik; belum ada thread coordinator, lock lintas proses, atau jaringan GitHub.
+- Clone lokal untuk menjalankan tes tidak tersedia karena resolusi DNS GitHub gagal pada lingkungan kerja. Validasi eksekusi dilakukan melalui GitHub Actions setelah commit.
+- Tidak ada file V8 yang diubah. Tidak ada operasi GitHub nyata dari aplikasi V9 dan tidak ada merge ke main.
+
+### Langkah berikutnya
+1. Audit rancangan coordinator/lock per repository dan branch, termasuk urutan lock deterministik untuk operasi yang menyentuh dua repository.
+2. Buat spesifikasi lease, timeout lock, pelepasan lock saat exception, dan pencegahan deadlock sebelum implementasi.
+3. Setelah rancangan lolos review, implementasikan coordinator murni in-memory dengan tes konkurensi; tetap tanpa transport GitHub.
