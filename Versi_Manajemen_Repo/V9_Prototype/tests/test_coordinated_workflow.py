@@ -1,5 +1,8 @@
+import sqlite3
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from uuid import uuid4
 
 from engine_v9.concurrency import (
@@ -9,6 +12,7 @@ from engine_v9.contracts import OperationStatus, RepositoryIdentity, SnapshotSta
 from engine_v9.coordinated_workflow import CoordinatedMockTransferWorkflow
 from engine_v9.identity import CanonicalRepositoryIdentityResolver
 from engine_v9.jobs import JobLifecycle
+from engine_v9.recovery_journal import SQLiteRecoveryJournal
 from engine_v9.transfer import SourceDeleteOutcome, TransferItem, TransferPlan
 from engine_v9.workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
 
@@ -179,6 +183,82 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
         self.assertEqual(results[0].status, OperationStatus.PARTIAL)
         self.assertEqual(self.coordinator.snapshot()["active_leases"], 0)
         self.assertEqual(self.coordinator.snapshot()["quarantined_resources"], ())
+
+
+    def durable_setup(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        journal = SQLiteRecoveryJournal(Path(temp.name) / "recovery.sqlite3")
+        orchestrator = CoordinatedMockTransferWorkflow(
+            self.coordinator, self.resolver, journal=journal, app_instance_id="test-run"
+        )
+        return journal, orchestrator
+
+    def test_durable_move_records_two_distinct_mutation_stages(self):
+        journal, orchestrator = self.durable_setup()
+        backend = self.backend()
+        result = orchestrator.execute(MockTransferWorkflowAdapter(backend), self.plan)
+        self.assertEqual(result.status, OperationStatus.SUCCESS)
+        record = journal.get_operation(self.plan.operation_id)
+        self.assertEqual(record["state"], "SUCCEEDED")
+        self.assertEqual(record["remote_outcome"], "known")
+        self.assertEqual([r["recovery_state"] for r in record["resources"]], ["reconciled", "reconciled"])
+        with journal._reader() as conn:
+            events = conn.execute(
+                "SELECT event_type, stage FROM operation_events WHERE operation_id=? ORDER BY sequence_no",
+                (str(self.plan.operation_id),),
+            ).fetchall()
+        stages = [(row["event_type"], row["stage"]) for row in events]
+        self.assertIn(("mutation_boundary", "copy"), stages)
+        self.assertIn(("mutation_boundary", "delete"), stages)
+        self.assertEqual(stages[-1][0], "terminal_result")
+
+    def test_mutation_barrier_commit_failure_blocks_backend_and_quarantines(self):
+        journal, orchestrator = self.durable_setup()
+        original = journal.append_event
+
+        def fail_barrier(operation_id, **kwargs):
+            if kwargs.get("event_type") == "mutation_boundary":
+                raise sqlite3.OperationalError("injected barrier commit failure")
+            return original(operation_id, **kwargs)
+
+        journal.append_event = fail_barrier
+        backend = self.backend()
+        with self.assertRaisesRegex(sqlite3.OperationalError, "barrier commit failure"):
+            orchestrator.execute(MockTransferWorkflowAdapter(backend), self.plan)
+        self.assertEqual(backend.calls, [])
+        self.assertEqual(self.coordinator.snapshot()["active_leases"], 1)
+        self.assertEqual(set(self.coordinator.snapshot()["quarantined_resources"]), set(self.resources()))
+        self.assertEqual(journal.get_operation(self.plan.operation_id)["state"], "LEASED")
+
+    def test_terminal_commit_failure_prevents_in_memory_lease_release(self):
+        journal, orchestrator = self.durable_setup()
+        original = journal.append_event
+        backend = self.backend()
+
+        def fail_terminal(operation_id, **kwargs):
+            if kwargs.get("event_type") == "terminal_result":
+                raise sqlite3.OperationalError("injected terminal commit failure")
+            return original(operation_id, **kwargs)
+
+        journal.append_event = fail_terminal
+        with self.assertRaisesRegex(sqlite3.OperationalError, "terminal commit failure"):
+            orchestrator.execute(MockTransferWorkflowAdapter(backend), self.plan)
+        self.assertEqual(backend.calls[0][0], "copy")
+        self.assertEqual(self.coordinator.snapshot()["active_leases"], 1)
+        self.assertEqual(set(self.coordinator.snapshot()["quarantined_resources"]), set(self.resources()))
+        self.assertEqual(journal.get_operation(self.plan.operation_id)["state"], "MUTATION_STARTED")
+
+    def test_journal_preflight_failure_prevents_backend_call(self):
+        journal, orchestrator = self.durable_setup()
+        backend = self.backend()
+        journal.validate = lambda: (_ for _ in ()).throw(
+            sqlite3.DatabaseError("injected integrity validation failure")
+        )
+        with self.assertRaisesRegex(sqlite3.DatabaseError, "integrity validation failure"):
+            orchestrator.execute(MockTransferWorkflowAdapter(backend), self.plan)
+        self.assertEqual(backend.calls, [])
+        self.assertEqual(self.coordinator.snapshot()["active_leases"], 0)
 
     def test_exception_after_mutation_quarantines_all_resources(self):
         backend = self.backend()
