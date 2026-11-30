@@ -149,7 +149,7 @@ class SQLiteRecoveryJournal:
                                 UNIQUE(operation_id, idempotency_key)
                             )""",
                             "CREATE INDEX idx_operations_retention ON operations(state, updated_at_utc)",
-                            "INSERT INTO journal_meta(key, value) VALUES ('schema_version', '2')",
+                            "INSERT INTO journal_meta(key, value) VALUES ('schema_version', '3')",
                         ]
                         for statement in statements:
                             conn.execute(statement)
