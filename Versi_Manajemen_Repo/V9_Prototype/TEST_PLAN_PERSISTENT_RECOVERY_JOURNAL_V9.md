@@ -325,3 +325,20 @@ Batas:
 - Queue belum membuat thread atau scheduler.
 - Belum ada shutdown deadline/grace period yang dikendalikan host.
 - Worker nyata dan kebijakan jika thread tidak berhenti tepat waktu menjadi fokus Checkpoint 31.
+
+
+## Checkpoint 31 — WorkerExecutor dan shutdown deadline
+
+Tes tambahan:
+- WorkerExecutor mengonsumsi queue pada thread terbatas dan mengeksekusi tiap QueuedJob melalui lifecycle yang sama.
+- Task exception tetap difinalisasi fail-closed oleh QueuedJob.
+- Task mock yang melewati mutation boundary ditahan melewati shutdown deadline.
+- Host meminta cancellation, tetap STOPPING, dan tidak melepas single-instance guard saat worker masih hidup.
+- Instance host kedua tidak dapat memperoleh guard selama worker pertama belum berhenti.
+- Setelah task menyelesaikan hasil UNCERTAIN dan thread berhenti, shutdown kedua menyelesaikan checkpoint dan guard release.
+- Satu deadline absolut dibagikan ke semua join; timeout non-finite ditolak.
+
+Batas tes saat ini:
+- Deadline langsung diuji dengan task mock yang ditahan setelah mutation boundary.
+- Blocking hooks per tahap preflight, copy, destination verification, source refresh, dan delete belum seluruhnya ditambahkan; menjadi target Checkpoint 32.
+- Thread tidak pernah dipaksa mati. Guard dipertahankan selama thread masih hidup.
