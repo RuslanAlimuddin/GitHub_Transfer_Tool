@@ -1401,3 +1401,51 @@ Audit desktop shell lifecycle integration:
 
 Kalimat pemanggil:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 44. Audit desktop shell dan rancang adapter Tkinter untuk composition root, WM_DELETE_WINDOW, serta close-blocked retry pada Checkpoint 45. Jangan integrasikan halaman Recovery Center dulu.”**
+
+
+## Checkpoint 45 — desktop shell audit dan Tk root lifecycle adapter (1 Desember 2026)
+
+Dokumen: `AUDIT_DESKTOP_SHELL_LIFECYCLE_V9.md`  
+Commit kode diuji: `7212a4fd6fc6dcf69e2de268273bf91217d3976a`  
+CI: https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46532089896
+
+Audit shell:
+- `main()` membuat satu Tk, satu TransferToolPrototype, satu mainloop.
+- Tidak ada after/after_cancel/WM_DELETE_WINDOW/thread pada shell.
+- Skin/theme rebuild menghancurkan shell frame, bukan root.
+- Page navigation hanya membersihkan content frame.
+- Root tetap stabil di seluruh skin/page.
+
+Implementasi:
+- `engine_v9/tkinter_root_adapter.py`: wrapper scheduler, destroy, WM_DELETE_WINDOW.
+- Satu close handler; close request berulang diserahkan ke controller untuk close-blocked retry.
+- Semua operasi Tk hanya main thread.
+- Destroy idempoten.
+- Callback after yang sudah antre diabaikan setelah root destroy.
+- Tidak membuat Tk/mainloop dan tidak mengimpor tkinter.
+
+Tes: `tests/test_tkinter_root_adapter.py`, 9 skenario; tanpa display.
+
+CI run 46532089896:
+- Ubuntu 266 tests, 265 pass, 1 skip.
+- Windows 266/266 pass.
+- Compileall sukses di kedua OS.
+- Kedua job SUCCESS.
+
+Batas:
+- Adapter belum dipasang ke shell/entrypoint; belum ada GUI test.
+- Composition root belum menjadi startup aplikasi.
+- Startup composition masih sinkron; close event tidak diproses selama startup blocking di main thread.
+- V8, main, dan GitHub transport nyata tidak disentuh.
+
+### Tugas berikutnya — Checkpoint 46
+Rancang bootstrap desktop:
+1. Tentukan lokasi journal/database lokal dan ownership.
+2. Pasang WM_DELETE_WINDOW sebelum startup.
+3. Jalankan startup melalui root.after setelah event loop aktif; close saat STARTING harus aman.
+4. Pastikan shell dibuat sekali dan hanya ada satu Tk/mainloop.
+5. Uji startup failure, partial cleanup, dan retry.
+6. Jangan menambah Recovery Center page atau GitHub transport nyata.
+
+Kalimat pemanggil:
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 45. Rancang dan bangun asynchronous desktop bootstrap yang memasang WM_DELETE_WINDOW sebelum startup, memulai composition melalui root.after, dan menangani close saat STARTING serta partial-startup cleanup pada Checkpoint 46. Jangan tambahkan halaman Recovery Center atau GitHub transport nyata.”**
