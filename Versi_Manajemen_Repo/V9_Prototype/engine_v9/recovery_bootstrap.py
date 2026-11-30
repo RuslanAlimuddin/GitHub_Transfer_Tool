@@ -1,6 +1,7 @@
 """Fail-closed startup recovery for the mock-only V9 engine."""
 from __future__ import annotations
 
+from pathlib import Path
 from uuid import UUID
 
 from .concurrency import BranchResource, ConcurrencyCoordinator
@@ -25,6 +26,23 @@ class RecoveryBootstrap:
             raise TypeError("coordinator harus ConcurrencyCoordinator.")
         self.journal = journal
         self.coordinator = coordinator
+
+    @classmethod
+    def from_path(cls, database_path: str | Path, coordinator: ConcurrencyCoordinator,
+                  **journal_options):
+        """Construct the journal safely; constructor failure also activates SAFE_MODE."""
+        if not isinstance(coordinator, ConcurrencyCoordinator):
+            raise TypeError("coordinator harus ConcurrencyCoordinator.")
+        try:
+            journal = SQLiteRecoveryJournal(database_path, **journal_options)
+        except Exception as exc:
+            coordinator.enter_safe_mode(
+                "Recovery journal gagal dibuka: " + type(exc).__name__
+            )
+            raise RecoveryStartupError(
+                "Journal tidak dapat dibuka; seluruh mutasi diblokir."
+            ) from exc
+        return cls(journal, coordinator)
 
     def initialize(self) -> tuple[UUID, ...]:
         try:
