@@ -187,7 +187,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
         with sqlite3.connect(self.path) as conn:
             self.assertEqual(conn.execute(
                 "SELECT value FROM journal_meta WHERE key='schema_version'"
-            ).fetchone()[0], "2")
+            ).fetchone()[0], "3")
             self.assertIsNotNone(conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_operations_retention'"
             ).fetchone())
@@ -237,12 +237,19 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
         now = datetime(2026, 1, 1, tzinfo=timezone.utc)
         cutoff = now - timedelta(days=90)
         cases = [
-            (uuid4(), "SUCCEEDED", datetime(2025, 1, 1, tzinfo=timezone.utc)),
-            (uuid4(), "SUCCEEDED", now - timedelta(days=10)),
-            (uuid4(), "FAILED", cutoff),
-            (uuid4(), "UNCERTAIN", datetime(2025, 1, 1, tzinfo=timezone.utc)),
+            # created long ago, completed long ago -> eligible
+            (uuid4(), "SUCCEEDED", datetime(2024, 1, 1, tzinfo=timezone.utc),
+             datetime(2025, 1, 1, tzinfo=timezone.utc)),
+            # created long ago, but completed recently -> retain for 90 days after completion
+            (uuid4(), "SUCCEEDED", datetime(2024, 1, 1, tzinfo=timezone.utc),
+             now - timedelta(days=10)),
+            # exactly on cutoff -> retain
+            (uuid4(), "FAILED", datetime(2024, 1, 1, tzinfo=timezone.utc), cutoff),
+            # unresolved old operation -> never delete
+            (uuid4(), "UNCERTAIN", datetime(2024, 1, 1, tzinfo=timezone.utc),
+             datetime(2025, 1, 1, tzinfo=timezone.utc)),
         ]
-        for op_id, state, created in cases:
+        for op_id, state, created, updated in cases:
             self.journal.create_operation(
                 op_id, operation_kind="copy", plan_fingerprint="retention",
                 app_instance_id="retention-test",
@@ -250,8 +257,10 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
             )
             with sqlite3.connect(self.path) as conn:
                 conn.execute(
-                    "UPDATE operations SET state=?, created_at_utc=? WHERE operation_id=?",
-                    (state, created.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+                    "UPDATE operations SET state=?, created_at_utc=?, updated_at_utc=? WHERE operation_id=?",
+                    (state,
+                     created.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z"),
+                     updated.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z"),
                      str(op_id)),
                 )
                 conn.commit()
