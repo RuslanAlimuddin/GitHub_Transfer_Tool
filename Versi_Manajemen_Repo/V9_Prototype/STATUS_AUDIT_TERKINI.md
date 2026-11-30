@@ -1825,3 +1825,96 @@ Checkpoint 37 **LULUS** pada CI Ubuntu dan Windows. Recovery Center kini memilik
 
 ### Langkah berikutnya — Checkpoint 38
 Audit kesiapan integrasi Recovery Center sebagai halaman informatif di shell Tkinter V9. Periksa sistem skin, navigasi, lifecycle, dan pemisahan UI/engine. Rancang adapter penyedia snapshot yang tidak memegang kemampuan mutasi. Jangan tambahkan kontrol recovery, jangan hubungkan GitHub transport/API, dan jangan mengubah V8.
+
+
+## 15. Checkpoint 38 — audit kesiapan integrasi Recovery Center (1 Desember 2026)
+
+### Keputusan
+Recovery Center layak menjadi halaman informatif di shell Tkinter, tetapi **belum aman untuk langsung diintegrasikan**. Ada dua prasyarat:
+1. Pembacaan diagnostik perlu konsisten dan tidak boleh dilakukan pada thread UI.
+2. Lifecycle diagnostics reader harus selesai sebelum host melakukan journal checkpoint/shutdown.
+
+Checkpoint ini adalah audit dan desain saja. Tidak ada kode UI/engine yang diubah.
+
+### File yang diperiksa
+- `GitHub_Transfer_Tool_V9_UI_Prototype.py` (678 baris; 3 skin, 11 halaman kerja + Skin Manager).
+- `DESAIN_RECOVERY_CENTER_V9.md`.
+- `engine_v9/recovery_diagnostics.py`.
+- `engine_v9/recovery_center_presentation.py`.
+- `engine_v9/application_host.py`.
+- `engine_v9/worker_executor.py`.
+- `engine_v9/worker_queue.py`.
+- `engine_v9/recovery_journal.py`.
+
+### Temuan UI/skin
+- Modern Dark dan Winamp Classic memakai sidebar; Cyber Neon memakai navigasi horizontal.
+- Ketiga skin menggunakan satu router halaman `show_page(name)` dan satu kumpulan page controller.
+- Skin Manager berada di header dan tetap lintas skin.
+- Winamp menu bar saat ini hanya label dekoratif, bukan navigasi command.
+- Prototype belum memiliki UI queue, background worker, timer polling, atau integrasi engine.
+- Recovery Center sebaiknya satu halaman bersama, ditempatkan di kelompok PENGAWASAN pada dua skin sidebar dan navigasi ringkas/overflow yang tetap mudah ditemukan pada Cyber Neon.
+
+### Temuan teknis blocker
+`RecoveryDiagnostics.snapshot()` saat ini memanggil:
+- coordinator snapshot;
+- `journal.validate()`;
+- `list_recovery_operations()`;
+- `get_operation()` untuk setiap operasi unresolved.
+
+Journal membuka koneksi baca terpisah per pemanggilan. Validasi juga menjalankan pemeriksaan integritas/schema. Dampak:
+- Tidak boleh dipanggil dari callback Tkinter.
+- Polling cepat tidak sesuai.
+- Ringkasan operasi dan detail resource dapat terbaca dari waktu/transaction yang berbeda saat worker menulis.
+- Coordinator dan journal tidak membentuk satu transaksi atomik lintas komponen.
+
+Prasyarat Checkpoint 39: API journal untuk mengambil unresolved operations dan resources dalam satu read transaction SQLite; validasi integritas penuh tetap di startup/bootstrap, bukan setiap refresh normal. Kontrak perlu menyatakan bahwa snapshot adalah pengamatan diagnostik, bukan status atomik lintas coordinator dan journal.
+
+### Arsitektur adapter yang direkomendasikan
+- Satu `RecoveryDiagnosticsService` internal yang memiliki akses ke RecoveryDiagnostics.
+- UI hanya menerima port tipis: request refresh, ambil hasil non-blocking, dan stop service.
+- UI hanya menerima immutable `RecoveryCenterView`, tidak pernah host/coordinator/journal.
+- Dedicated single diagnostics worker, terpisah dari WorkerExecutor/HostWorkerQueue.
+- Maksimal satu refresh aktif; permintaan baru di-coalesce.
+- Hasil melalui queue terbatas; request ID mencegah hasil lama menimpa hasil baru.
+- Worker tidak pernah menyentuh widget atau memanggil Tkinter callback.
+- `root.after` hanya polling hasil secara non-blocking pada main thread.
+
+### Lifecycle shutdown
+Urutan yang dirancang:
+1. Tolak refresh baru.
+2. Batalkan polling `after` pada UI thread.
+3. Hentikan dan tunggu diagnostics worker dengan deadline.
+4. Setelah worker selesai, jalankan ApplicationHost shutdown.
+5. Host checkpoint journal dan melepas guard hanya setelah syarat shutdown terpenuhi.
+6. Hancurkan root Tkinter.
+
+Jika diagnostics worker timeout, jangan checkpoint/tutup journal atau melepas guard saat reader masih aktif. Jangan force-kill thread.
+
+### Pengujian yang diwajibkan sebelum integrasi
+- Satu refresh aktif/coalescing, stale request ID, error redaction.
+- Reader/writer concurrency dengan snapshot satu transaksi.
+- Journal corrupt tidak dibuat ulang/ditulis.
+- Shutdown menunggu diagnostics worker dan timeout mempertahankan guard.
+- Tidak ada Tkinter callback dari worker thread.
+- Uji tampilan ketiga skin, pergantian skin saat refresh, seluruh navigasi tetap dapat diakses, SAFE_MODE dan unknown remote outcome tetap jelas.
+
+### Dokumentasi
+File baru:
+- `DESAIN_INTEGRASI_RECOVERY_CENTER_V9.md`
+
+Dokumen ini mencatat penempatan skin, adapter, batas thread, lifecycle, risiko konsistensi snapshot, dan rencana pengujian.
+
+### Status pengujian
+- Tidak ada unit/integration/GUI test yang dijalankan pada checkpoint audit ini karena tidak ada kode aplikasi yang diubah.
+- Tidak ada klaim kelulusan CI untuk Checkpoint 38.
+- Uji manual Windows baru diperlukan setelah integrasi GUI nyata.
+
+### Batas
+- V8 tidak diubah.
+- Tidak ada GitHub transport/API, credentials, atau remote mutation.
+- Tidak ada tombol retry/reconciliation/release/restore.
+- Tidak ada integrasi GUI.
+- Tidak ada merge ke `main`.
+
+### Langkah berikutnya — Checkpoint 39
+Implementasikan fondasi konsistensi snapshot: satu read-transaction API journal untuk unresolved operations dan resources, refactor RecoveryDiagnostics agar tidak melakukan full integrity validation pada setiap refresh, dan tambahkan pengujian reader/writer concurrent serta read-only. Jangan integrasikan UI dulu.
