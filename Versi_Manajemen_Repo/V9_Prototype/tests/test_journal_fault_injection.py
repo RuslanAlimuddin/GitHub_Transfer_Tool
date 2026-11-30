@@ -127,7 +127,7 @@ class JournalFaultInjectionTests(unittest.TestCase):
         with self.assertRaises(sqlite3.OperationalError):
             workflow.execute(MockTransferWorkflowAdapter(backend), self.plan)
         self.assertEqual([call[0] for call in backend.calls],
-                         ["copy", "verify_destination", "refresh_source", "delete"])
+                         ["copy", "verify_destination", "refresh_source", "delete_source"])
         snapshot = coordinator.snapshot()
         self.assertTrue(snapshot["safe_mode"])
         self.assertEqual(snapshot["active_leases"], 1)
