@@ -636,3 +636,9 @@ Progres merepresentasikan tahap kerja yang telah dicapai, bukan persentase keber
 1. Audit rancangan coordinator/lock per repository dan branch, termasuk urutan lock deterministik untuk operasi yang menyentuh dua repository.
 2. Buat spesifikasi lease, timeout lock, pelepasan lock saat exception, dan pencegahan deadlock sebelum implementasi.
 3. Setelah rancangan lolos review, implementasikan coordinator murni in-memory dengan tes konkurensi; tetap tanpa transport GitHub.
+
+### Hasil pengujian Checkpoint 16
+- CI run 46358099504 pada commit f3494f7 gagal: 76 tes lulus dan 1 tes baru salah mengasumsikan bahwa pembatalan aman sebelum mutasi belum mengubah state terminal. Implementasi dengan benar langsung mengubah state menjadi CANCELLED; tes diperbaiki agar memeriksa state tersebut dan memastikan finalisasi kedua ditolak.
+- CI run 46358207132 pada commit dddef0c2d932b4fe1dc491ee97c9cf37a111364f berhasil: compileall SUCCESS dan **77/77 tes lulus**, 0 gagal, Ubuntu/Python 3.11.
+- Uji tambahan memverifikasi bahwa pembatalan setelah copy + timeout verifikasi menjadi PARTIAL; pembatalan setelah refresh mencegah delete; respons delete yang hilang setelah kemungkinan efek tetap UNCERTAIN; pembatalan sebelum copy mencegah pemanggilan copy.
+- Kegagalan percobaan pertama dicatat agar riwayat pengujian transparan; bukan disembunyikan.

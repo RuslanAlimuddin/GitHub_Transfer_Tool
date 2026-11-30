@@ -426,3 +426,9 @@ Checkpoint 16 memperketat invariant JobLifecycle:
 Lanjutkan dengan audit desain concurrency coordinator dan resource lock yang dikunci berdasarkan identitas repository + branch. Untuk transfer dua repository, tentukan urutan akuisisi lock yang deterministik agar dua job berlawanan arah tidak deadlock. Rancang juga lease ownership, lock timeout, release pada seluruh jalur exception, dan perilaku saat aplikasi ditutup.
 
 Jangan langsung mengimplementasikan jaringan/API. Tahap berikutnya adalah dokumen desain dan tes spesifikasi coordinator in-memory. Tetap di branch v9-engine-foundation, jangan ubah V8, jangan merge ke main, dan jangan mengaktifkan operasi GitHub nyata.
+
+### Validasi terbaru Checkpoint 16
+Commit kode: dddef0c2d932b4fe1dc491ee97c9cf37a111364f.
+GitHub Actions run 46358207132: compileall SUCCESS, unittest **77/77 lulus**, 0 gagal (Ubuntu/Python 3.11). Percobaan CI sebelumnya 46358099504 gagal karena satu assertion tes keliru; telah diperbaiki dan hasil run berikutnya sukses.
+
+Langkah berikutnya tetap: desain concurrency coordinator dan resource lock per repository + branch sebelum implementasi. Tetap mock-only, jangan ubah V8, jangan merge ke main, dan jangan aktifkan operasi GitHub nyata.
