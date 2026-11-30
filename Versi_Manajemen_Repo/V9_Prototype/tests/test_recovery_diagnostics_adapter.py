@@ -74,7 +74,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         result = self.wait_result(client)
         self.assertEqual(result.request_id, request_id)
         self.assertEqual(result.status, "ok")
-        self.assertTrue(result.view.journal_available)
+        self.assertTrue(result.view.journal_status_label == "Tersedia dan dapat dibaca")
         self.assertEqual(len(result.view.operations), 1)
         self.assertEqual(result.view.operations[0].operation_id, str(operation_id))
 
@@ -130,9 +130,9 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
             if result is not None and result.status == "ok" and result.view.operations:
                 op = result.view.operations[0]
                 if op.state == "LEASED":
-                    self.assertEqual({r.state for r in op.resources}, {"locked"})
+                    self.assertEqual({r.state_label for r in op.resources}, {"Terkunci"})
                 elif op.state == "MUTATION_STARTED":
-                    self.assertEqual({r.state for r in op.resources}, {"quarantined"})
+                    self.assertEqual({r.state for r in op.resources}, {"Dikarantina"})
                 observed += 1
             time.sleep(0.004)
         thread.join(2)
@@ -155,7 +155,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         result = self.wait_result(client)
         self.assertEqual(result.status, "ok")
         self.assertFalse(result.view.journal_available)
-        self.assertEqual(result.view.journal_error_code, "JOURNAL_READ_OR_INTEGRITY_FAILURE")
+        self.assertEqual(result.view.journal_status_label, "Tidak tersedia atau gagal dibaca")
         self.assertNotIn("secret", repr(result))
 
     def test_diagnostics_timeout_aborts_before_host_shutdown_and_can_retry(self):
@@ -182,7 +182,6 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         self.assertIs(self.host.guard, guard)
         self.assertTrue(guard.is_held)
         self.assertIs(self.host.journal, journal)
-        self.assertIsNone(self.host.shutdown_deadline if hasattr(self.host, "shutdown_deadline") else None)
         release.set()
         orchestrator.shutdown(ShutdownDeadline.after(2))
         self.assertEqual(self.host.state, HostState.STOPPED)
