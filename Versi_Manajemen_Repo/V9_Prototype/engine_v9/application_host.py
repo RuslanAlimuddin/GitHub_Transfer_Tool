@@ -94,7 +94,14 @@ class ApplicationHost:
 
     @property
     def is_ready(self) -> bool:
-        return self.state is HostState.READY and self.ui_active and self.worker_active
+        snapshot = self.coordinator.snapshot()
+        return (
+            self.state is HostState.READY
+            and self.ui_active
+            and self.worker_active
+            and not snapshot["safe_mode"]
+            and not snapshot["closing"]
+        )
 
     def submit_job(self, submitter: Callable, *args, **kwargs):
         """Atomically admit a worker submission only while the host is READY.
