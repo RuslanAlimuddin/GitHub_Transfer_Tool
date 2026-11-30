@@ -75,7 +75,11 @@ class AsyncDesktopBootstrap:
 
     @property
     def state(self) -> DesktopBootstrapState:
-        if self._state is DesktopBootstrapState.RUNNING:
+        if self._state in {
+            DesktopBootstrapState.RUNNING,
+            DesktopBootstrapState.CLOSING,
+            DesktopBootstrapState.CLOSE_BLOCKED,
+        }:
             app_state = self._application.sync_controller_state()
             if app_state is RecoveryCenterApplicationState.CLOSE_BLOCKED:
                 return DesktopBootstrapState.CLOSE_BLOCKED
@@ -163,8 +167,9 @@ class AsyncDesktopBootstrap:
                 try:
                     self._application.attach_ui_controller()
                 except BaseException:
-                    self._state = DesktopBootstrapState.STARTUP_BLOCKED
-                    self._on_blocked("Startup UI belum aman diselesaikan. Jendela dan resources dipertahankan.")
+                    self._application.mark_ui_attachment_failed()
+                    self._state = DesktopBootstrapState.CLOSING
+                    self._start_worker("partial_cleanup")
                     return
                 self._state = DesktopBootstrapState.RUNNING
                 if self._close_requested:
