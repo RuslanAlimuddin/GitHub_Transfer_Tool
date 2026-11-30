@@ -112,8 +112,8 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
         job = JobLifecycle(self.plan.operation_id)
         observed = []
 
-        def coordinator_callback():
-            observed.append(job.mutation_started)
+        def coordinator_callback(stage):
+            observed.append((stage, job.mutation_started))
 
         result = adapter.execute(
             self.plan,
@@ -125,7 +125,7 @@ class CoordinatedMockWorkflowTests(unittest.TestCase):
             on_mutation_started=coordinator_callback,
         )
         self.assertEqual(result.status, OperationStatus.SUCCESS)
-        self.assertEqual(observed, [True])
+        self.assertEqual(observed, [("copy", True), ("delete", True)])
 
     def test_cancel_racing_with_mutation_callback_cannot_release_lease(self):
         backend = self.backend()
