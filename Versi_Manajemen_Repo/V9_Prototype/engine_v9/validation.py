@@ -1,6 +1,7 @@
 """Validasi nama branch Git dan path portable untuk operasi lokal/repository."""
 from __future__ import annotations
 import re
+import unicodedata
 from .contracts import ContractError
 
 _WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
@@ -40,3 +41,32 @@ def validate_repository_path(path: str) -> str:
         if stem in _WINDOWS_RESERVED:
             raise ContractError(f"Nama path menggunakan nama perangkat Windows terlarang: {part}")
     return path
+
+
+def repository_path_collision_key(path: str) -> str:
+    """Kunci konservatif untuk collision lintas filesystem (NFC + casefold)."""
+    validate_repository_path(path)
+    normalized = unicodedata.normalize("NFC", path)
+    return unicodedata.normalize("NFC", normalized.casefold())
+
+
+def validate_path_set_no_collisions(paths, label: str = "Path") -> None:
+    """Tolak nama ekuivalen lintas kapitalisasi/Unicode dan file-vs-folder prefix."""
+    keyed = [(repository_path_collision_key(path), path) for path in paths]
+    seen = {}
+    for key, original in keyed:
+        if key in seen:
+            raise ContractError(
+                f"{label} bertabrakan setelah normalisasi Unicode/case-insensitive: "
+                f"{seen[key]!r} dan {original!r}"
+            )
+        seen[key] = original
+
+    ordered = sorted(seen)
+    for index, key in enumerate(ordered[:-1]):
+        next_key = ordered[index + 1]
+        if next_key.startswith(key + "/"):
+            raise ContractError(
+                f"{label} bertabrakan sebagai file dan folder: "
+                f"{seen[key]!r} dan {seen[next_key]!r}"
+            )
