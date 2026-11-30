@@ -1061,7 +1061,7 @@ Branch: `v9-engine-foundation`.
 1. **Schema migration v1 → v2**
    - `SCHEMA_VERSION = 2`.
    - Migration runner dijalankan saat journal lama dibuka.
-   - Migrasi v2 menambahkan index `idx_operations_retention(state, created_at_utc)`.
+   - Migrasi v2 menambahkan index `idx_operations_retention(state, updated_at_utc)`.
    - Perubahan schema dan metadata version dilakukan dalam satu transaksi.
    - Versi lebih baru dari aplikasi saat ini ditolak; tidak ada downgrade otomatis.
    - Jika migrasi gagal, transaksi rollback dan journal gagal dibuka secara fail-closed.
@@ -1089,7 +1089,7 @@ Branch: `v9-engine-foundation`.
    - `SQLiteRecoveryJournal.prune_terminal_history()` menghapus hanya operasi terminal yang lebih tua dari 90 hari secara default.
    - State yang boleh dihapus: SUCCEEDED, FAILED, CANCELLED, RECONCILED.
    - PARTIAL, UNCERTAIN, QUARANTINED, dan state unresolved lainnya tidak pernah masuk kandidat penghapusan.
-   - Batas waktu memakai perbandingan ketat `created_at_utc < cutoff`; item tepat pada batas 90 hari dipertahankan.
+   - Batas waktu memakai perbandingan ketat `updated_at_utc < cutoff`; item tepat pada batas 90 hari dipertahankan.
    - Penghapusan event, resource, dan operation dilakukan dalam satu transaksi dan batch terbatas.
 
 ### Tes dan CI
@@ -1098,10 +1098,10 @@ Branch: `v9-engine-foundation`.
 - Tes backup/restore: backup valid, restore atomik, corrupt backup tidak mengganti database aktif, restore tanpa mutex ditolak.
 - Tes guard: ownership, duplikasi, release, dan nama mutex stabil per identitas pengguna.
 - Tes retensi: old terminal terhapus, recent terminal tetap, tepat pada batas tetap, unresolved lama tetap.
-- GitHub Actions run: [46393844284](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46393844284)
-- Commit kode terakhir yang diuji: `30f4f2277d9f68ca564a5496afcae69f6709b231`.
+- GitHub Actions run: [46394402881](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46393844284)
+- Commit kode terakhir yang diuji: `4b41929b825637cebd4925db6c5617976d7bc598`.
 - `compileall`: SUCCESS.
-- `unittest`: **158 tests, 157 passed, 1 skipped**. Satu tes native Windows mutex dilewati karena runner CI adalah Ubuntu; pengujian guard berbasis backend fake tetap lulus.
+- `unittest`: **159 tests, 158 passed, 1 skipped**. Satu tes native Windows mutex dilewati karena runner CI adalah Ubuntu; pengujian guard berbasis backend fake tetap lulus.
 
 ### Batas yang masih berlaku
 
