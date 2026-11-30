@@ -654,3 +654,41 @@ Batas:
 Tugas berikutnya: Checkpoint 28 — rancang dan implementasikan application host lokal/mock-only dengan startup order yang aman: acquire single-instance guard → open/migrate journal → validate journal → restore unresolved quarantine melalui recovery bootstrap → baru izinkan UI/worker berjalan. Jika satu tahap gagal, UI/worker mutasi tidak boleh aktif dan coordinator harus SAFE_MODE bila integritas journal diragukan. Tambahkan tes startup ordering, startup failure, guard contention, dan clean shutdown. Jangan menghubungkan transport GitHub nyata.
 
 Frasa untuk melanjutkan di percakapan baru: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 27.”**
+
+ 
+## Titik lanjut terbaru — Checkpoint 28 (30 November 2026)
+
+Branch aktif: `v9-engine-foundation`.
+
+Baca terlebih dahulu:
+- `STATUS_AUDIT_TERKINI.md` bagian Checkpoint 28.
+- `DESAIN_PERSISTENT_RECOVERY_JOURNAL_V9.md` bagian Application Host.
+- `TEST_PLAN_PERSISTENT_RECOVERY_JOURNAL_V9.md` hasil Checkpoint 28.
+- `engine_v9/application_host.py`
+- `engine_v9/recovery_bootstrap.py`
+- `engine_v9/instance_guard.py`
+- `engine_v9/recovery_journal.py`
+- `tests/test_application_host.py`
+
+Checkpoint 28 membangun Application Host lokal/mock-only:
+- urutan startup: acquire guard → open/migrate journal → recovery bootstrap → retensi terminal → UI → worker;
+- UI dan worker hanya boleh aktif setelah recovery berhasil;
+- kegagalan startup masuk SAFE_MODE, membersihkan komponen yang sempat aktif, dan melepas guard;
+- shutdown menghentikan worker sebelum UI, menutup coordinator, mengarantina lease unresolved, lalu melepas guard;
+- state host: NEW, STARTING, READY, STOPPING, STOPPED, FAILED.
+
+Verifikasi CI:
+- Run: `46395901790`
+- Commit kode diuji: `8304b9afabb5425b541d97f151fb8bf1df72142a`
+- Compileall SUCCESS.
+- **165 tests: 164 passed, 1 skipped** (native Windows mutex test dilewati di runner Ubuntu).
+
+Batas:
+- ApplicationHost adalah lifecycle engine, belum GUI/desktop entrypoint.
+- UI/worker berupa callback; tidak ada transfer GitHub nyata.
+- Windows native mutex masih perlu tes pada Windows.
+- Jangan mengubah V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa izin eksplisit.
+
+Tugas berikutnya: Checkpoint 29 — integration harness yang menghubungkan ApplicationHost dengan coordinated mock workflow. Buktikan gate job hanya terbuka saat HostState.READY; shutdown menolak job baru; unresolved journal pulih saat host baru dibuka; startup failure tetap fail-closed. Pertimbangkan Windows CI untuk native mutex. Jangan membuat GUI penuh atau transport GitHub nyata dulu.
+
+Frasa untuk melanjutkan di percakapan baru: **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 28.”**
