@@ -582,3 +582,36 @@ Tugas berikutnya:
 4. Jangan implementasikan persistence atau transport nyata sebelum persetujuan eksplisit.
 
 Batas keras: jangan mengubah V8, jangan aktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan eksplisit.
+
+
+## Titik lanjut terbaru — Checkpoint 23 (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+Baca:
+- `DESAIN_PERSISTENT_RECOVERY_JOURNAL_V9.md`
+- `TEST_PLAN_PERSISTENT_RECOVERY_JOURNAL_V9.md`
+- `DESAIN_CONCURRENCY_COORDINATOR_V9.md`
+- bagian Checkpoint 23 di `STATUS_AUDIT_TERKINI.md`
+
+Checkpoint 23 adalah review dan dokumentasi saja. Tidak ada perubahan runtime Python, SQLite, database, atau transport.
+
+Review menegaskan empat kebutuhan penting:
+1. Event perlu stable `idempotency_key`; UNIQUE(operation_id, sequence_no) saja tidak cukup untuk retry setelah commit sukses tetapi caller timeout.
+2. Copy destination dan delete source pada move adalah dua mutation stage berbeda; setiap stage harus memiliki attempt ID dan outcome sendiri.
+3. Database corrupt/tidak terbaca harus menyebabkan SAFE_MODE global (semua mutasi diblokir), sebab daftar resource mungkin tidak lengkap.
+4. Crash recovery harus diuji dengan child process yang dihentikan paksa pada titik barrier, bukan hanya exception di proses yang sama.
+
+Test plan kini mencakup schema/migration, atomicity/idempotency, mutation barrier, copy/move stages, disk/permission/SQLite busy, crash/WAL/corruption, startup recovery, backup/restore, single-instance, dan privasi.
+
+Usulan yang belum disetujui:
+- Windows DB path: `%LOCALAPPDATA%\\GitHubTransferTool\\V9\\recovery.sqlite3`
+- satu instance per user/session;
+- retensi terminal usulan 90 hari, unresolved/quarantine tidak dihapus otomatis;
+- backup melalui SQLite backup API;
+- SAFE_MODE global;
+- recovery UI dengan keputusan per resource dan tanpa retry mutasi langsung.
+
+Tugas berikutnya: review bersama keputusan lokasi DB, single-instance, retensi, backup, dan UX. Jangan mulai implementasi SQLite sampai desain/keputusan disetujui. Jika disetujui, tahap pertama hanya SQLite repository + schema/migration/fault tests; tahap kedua integrasi journal dengan coordinator mock. Transport GitHub nyata tetap dilarang.
+
+Batas keras: jangan ubah V8, jangan aktifkan operasi GitHub nyata, jangan merge ke main tanpa persetujuan eksplisit.
