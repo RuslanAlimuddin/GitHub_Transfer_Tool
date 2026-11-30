@@ -41,6 +41,8 @@ class MockTransferBackend:
 
     def copy_to_destination(self, plan: TransferPlan) -> str | None:
         self.calls.append(("copy",))
+        # Bracket the in-memory side effect for deterministic hard-crash tests.
+        self.reach_stage("before_copy_effect")
         if self.raise_at == "copy_before":
             raise TimeoutError("mock timeout before copy outcome")
         if self.copy_commit_sha:
@@ -52,6 +54,7 @@ class MockTransferBackend:
                 self.copy_commit_sha,
                 self.destination_snapshot.tree_complete,
             )
+        self.reach_stage("after_copy_effect")
         if self.raise_at == "copy_after":
             raise TimeoutError("mock timeout after destination commit")
         return self.copy_commit_sha
@@ -85,6 +88,7 @@ class MockTransferBackend:
 
     def delete_source(self, plan: TransferPlan, expected_head_sha: str) -> SourceDeleteOutcome:
         self.calls.append(("delete_source", expected_head_sha))
+        self.reach_stage("before_delete_effect")
         if self.raise_at == "delete_before":
             raise TimeoutError("mock timeout before delete outcome")
         if expected_head_sha != self.source_snapshot.head_sha:
@@ -103,6 +107,7 @@ class MockTransferBackend:
                 "mock-source-delete-commit",
                 self.source_snapshot.tree_complete,
             )
+        self.reach_stage("after_delete_effect")
         if self.raise_at == "delete_after":
             raise TimeoutError("mock timeout after delete may have committed")
         return self.delete_outcome
