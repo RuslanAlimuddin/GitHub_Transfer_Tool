@@ -279,3 +279,31 @@ Hasil uji lokal pada salinan kerja: 25/25 unit test lulus, termasuk tes karakter
 4. Audit dan jalankan seluruh test suite kembali.
 5. Perbarui matriks F01–F60 dan status.
 6. Jangan membuat request jaringan atau mutasi live; jangan mengubah V8 dan jangan merge ke main tanpa izin.
+
+
+## Checkpoint 11 — kontrak transfer lintas repository (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+Sebelum melanjutkan, baca ulang status terkini dan file berikut:
+- `engine_v9/validation.py`
+- `engine_v9/transfer.py`
+- `tests/test_transfer.py`
+
+Sudah diperbaiki kesalahan sintaks validasi path dan tes karakter kontrol. Pengujian ulang pada salinan kerja lokal:
+- 38/38 unit test lulus.
+- `python -m compileall -q engine_v9 tests` berhasil.
+
+Kontrak transfer yang ditambahkan:
+- snapshot sumber dan tujuan diperiksa secara independen;
+- sumber wajib cocok SHA saat preview;
+- tujuan wajib terbukti belum ada;
+- tree truncated memblokir transfer folder;
+- move hanya boleh menuju delete setelah commit/isi tujuan terverifikasi dan source SHA diperiksa ulang;
+- copy sukses + delete gagal menjadi PARTIAL dengan tujuan dipertahankan;
+- delete timeout/hasil tidak dikenal menjadi UNCERTAIN tanpa retry otomatis.
+
+Belum ada API/HTTP atau mutasi GitHub nyata. Transfer masih model kontrak dan fungsi klasifikasi hasil.
+
+### Tugas berikutnya
+Buat mock workflow adapter yang menguji urutan operasi secara eksplisit: copy → verify destination → refresh source → delete(expected latest HEAD). Buktikan bahwa destination conflict, source berubah, copy tidak terverifikasi, delete failure, dan delete uncertain tidak memicu delete ulang/rollback tujuan. Tetap tidak ada jaringan. Jangan mengubah V8 atau merge ke main.
