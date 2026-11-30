@@ -11,12 +11,13 @@ from .transfer import (
 )
 from .workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
 from .coordinated_workflow import CoordinatedMockTransferWorkflow
+from .recovery_bootstrap import RecoveryBootstrap, RecoveryStartupError
 from .identity import CanonicalRepositoryIdentityResolver, RepositoryIdentityConflict
 from .recovery_journal import (
     JournalConflict, JournalError, JournalIntegrityError, SQLiteRecoveryJournal,
 )
 from .concurrency import (
-    BranchResource, ConcurrencyCoordinator, CoordinatorBusy, CoordinatorClosing,
+    BranchResource, ConcurrencyCoordinator, CoordinatorBusy, CoordinatorClosing, CoordinatorSafeMode,
     CoordinatorError, CoordinatorTimeout, LeaseOwnershipError, LeaseState,
     QuarantineRecord, ReconciliationError, ResourceLease,
 )
@@ -29,9 +30,9 @@ __all__ = [
     "SourceDeleteOutcome", "TransferItem", "TransferPlan", "finish_transfer",
     "validate_transfer_plan", "verify_destination_and_source_before_delete",
     "MockTransferBackend", "MockTransferWorkflowAdapter", "CoordinatedMockTransferWorkflow",
-    "CanonicalRepositoryIdentityResolver", "RepositoryIdentityConflict",
+    "CanonicalRepositoryIdentityResolver", "RepositoryIdentityConflict",\n    "RecoveryBootstrap", "RecoveryStartupError",
     "JournalConflict", "JournalError", "JournalIntegrityError", "SQLiteRecoveryJournal",
     "BranchResource", "ConcurrencyCoordinator", "CoordinatorBusy", "CoordinatorClosing",
-    "CoordinatorError", "CoordinatorTimeout", "LeaseOwnershipError", "LeaseState",
+    "CoordinatorError", "CoordinatorSafeMode", "CoordinatorTimeout", "LeaseOwnershipError", "LeaseState",
     "QuarantineRecord", "ReconciliationError", "ResourceLease",
 ]
