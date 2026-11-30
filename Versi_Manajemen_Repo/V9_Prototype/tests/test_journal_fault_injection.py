@@ -71,6 +71,7 @@ class JournalFaultInjectionTests(unittest.TestCase):
         # Quarantine deliberately retains the lease until explicit recovery.
         self.assertEqual(coordinator.snapshot()["active_leases"], 1)
         self.assertEqual(len(coordinator.snapshot()["quarantined_resources"]), 2)
+        self.assertTrue(coordinator.snapshot()["safe_mode"])
         return journal
 
     def test_failure_before_barrier_commit_rolls_back_and_never_calls_backend(self):
@@ -102,6 +103,36 @@ class JournalFaultInjectionTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(barrier_count, 1, "Commit barrier tetap durable meski acknowledgement gagal.")
         self.assertEqual(len(journal.list_recovery_operations()), 1)
+
+    def test_terminal_event_failure_after_backend_mutation_enters_global_safe_mode(self):
+        class TerminalFaultJournal(SQLiteRecoveryJournal):
+            def __init__(self, path):
+                self.transaction_number = 0
+                super().__init__(path)
+            def _before_transaction_commit(self):
+                self.transaction_number += 1
+                if self.transaction_number == 5:
+                    raise sqlite3.OperationalError("injected terminal event disk failure")
+
+        journal = TerminalFaultJournal(self.path)
+        coordinator = ConcurrencyCoordinator()
+        workflow = CoordinatedMockTransferWorkflow(
+            coordinator, CanonicalRepositoryIdentityResolver(),
+            journal=journal, app_instance_id="terminal-fault-test",
+        )
+        backend = MockTransferBackend(
+            self.source_snapshot, self.destination_snapshot,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None},
+        )
+        with self.assertRaises(sqlite3.OperationalError):
+            workflow.execute(MockTransferWorkflowAdapter(backend), self.plan)
+        self.assertEqual([call[0] for call in backend.calls],
+                         ["copy", "verify_destination", "refresh_source", "delete"])
+        snapshot = coordinator.snapshot()
+        self.assertTrue(snapshot["safe_mode"])
+        self.assertEqual(snapshot["active_leases"], 1)
+        self.assertEqual(len(snapshot["quarantined_resources"]), 2)
+        self.assertEqual(journal.get_operation(self.operation_id)["state"], "QUARANTINED")
 
     def _hard_crash_in_transaction(self, crash_point):
         operation_id = uuid4()
