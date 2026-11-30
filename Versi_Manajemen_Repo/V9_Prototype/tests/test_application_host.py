@@ -251,6 +251,46 @@ class ApplicationHostTests(unittest.TestCase):
         self.assertFalse(guard.is_held)
         self.assertEqual(stop_attempts, ["stop", "stop"])
 
+    def test_startup_checkpoint_failure_retains_guard_until_shutdown_retry(self):
+        events = []
+        checkpoint_attempts = []
+
+        def bootstrap_factory(path, coordinator):
+            bootstrap = RecoveryBootstrap.from_path(path, coordinator)
+            original = bootstrap.journal.checkpoint
+
+            def fail_once():
+                checkpoint_attempts.append("attempt")
+                if len(checkpoint_attempts) == 1:
+                    raise RuntimeError("injected startup cleanup checkpoint failure")
+                return original()
+
+            bootstrap.journal.checkpoint = fail_once
+            return bootstrap
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-start-checkpoint-failure"),
+            bootstrap_factory=bootstrap_factory,
+            worker_start=lambda: (_ for _ in ()).throw(RuntimeError("worker start failed")),
+        )
+        with self.assertRaises(ApplicationStartupError):
+            host.start()
+
+        guard = host.guard
+        self.assertIsNotNone(guard)
+        self.assertTrue(guard.is_held)
+        self.assertEqual(host.state, HostState.FAILED)
+        self.assertEqual(host.startup_cleanup_errors, ("RuntimeError",))
+        self.assertEqual(events, ["guard_acquire"])
+
+        host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertFalse(guard.is_held)
+        self.assertIsNone(host.guard)
+        self.assertEqual(len(checkpoint_attempts), 2)
+        self.assertEqual(events[-1], "guard_release")
+
     def test_checkpoint_failure_retains_guard_and_retry_completes_shutdown(self):
         events = []
         host = ApplicationHost(
