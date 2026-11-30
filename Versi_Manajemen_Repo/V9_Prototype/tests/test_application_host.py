@@ -5,7 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from engine_v9.application_host import (
-    ApplicationHost, ApplicationStartupError, HostState,
+    ApplicationHost, ApplicationStartupError, HostJobRejected, HostState,
 )
 from engine_v9.concurrency import (
     BranchResource, ConcurrencyCoordinator, CoordinatorSafeMode,
