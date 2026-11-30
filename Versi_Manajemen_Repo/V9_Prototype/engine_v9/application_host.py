@@ -89,6 +89,7 @@ class ApplicationHost:
         self.ui_active = False
         self.worker_active = False
         self.failure_reason: str | None = None
+        self.startup_cleanup_errors: tuple[str, ...] = ()
         self._lifecycle_lock = RLock()
         self._accepting_jobs = False
 
