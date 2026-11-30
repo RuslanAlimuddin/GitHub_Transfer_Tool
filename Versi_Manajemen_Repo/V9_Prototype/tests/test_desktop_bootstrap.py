@@ -191,12 +191,14 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
 
 class V9DataPathTests(unittest.TestCase):
     def test_windows_uses_local_appdata(self):
-        path = default_v9_database_path(
-            environ={"LOCALAPPDATA": r"C:\Users\Tester\AppData\Local"},
-            home=r"C:\Users\Tester",
-            platform="win32",
-        )
-        self.assertEqual(path, Path(r"C:\Users\Tester\AppData\Local") / "GitHubTransferTool" / "V9" / "recovery.sqlite3")
+        with tempfile.TemporaryDirectory() as local_app_data:
+            path = default_v9_database_path(
+                environ={"LOCALAPPDATA": local_app_data},
+                home=local_app_data,
+                platform="win32",
+            )
+            expected = Path(local_app_data) / "GitHubTransferTool" / "V9" / "recovery.sqlite3"
+            self.assertEqual(path, expected)
 
     def test_windows_missing_local_appdata_fails_closed(self):
         with self.assertRaises(RuntimeError):
