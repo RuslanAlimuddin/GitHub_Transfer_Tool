@@ -102,16 +102,25 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
     def test_resource_rows_roll_back_when_operation_creation_fails(self):
         self.create()
         other_id = uuid4()
+        with sqlite3.connect(self.path) as conn:
+            conn.execute("""
+                CREATE TRIGGER reject_test_resource BEFORE INSERT ON operation_resources
+                WHEN NEW.branch_name = 'force-failure'
+                BEGIN SELECT RAISE(ABORT, 'injected resource insert failure'); END
+            """)
         with self.assertRaises(JournalConflict):
             self.journal.create_operation(
                 other_id, operation_kind="copy", plan_fingerprint="x", app_instance_id="test",
                 resources=[
                     {"repository_key": "repo:1", "branch_name": "main"},
-                    {"repository_key": "repo:1", "branch_name": "main"},
+                    {"repository_key": "repo:2", "branch_name": "force-failure"},
                 ],
             )
         with sqlite3.connect(self.path) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0], 1)
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM operation_resources WHERE operation_id=?", (str(other_id),)
+            ).fetchone()[0], 0)
 
     def test_recovery_list_excludes_terminal_success(self):
         self.create()
