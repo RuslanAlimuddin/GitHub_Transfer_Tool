@@ -9,6 +9,7 @@ from .transfer import (
     SourceDeleteOutcome, TransferItem, TransferPlan, finish_transfer,
     validate_transfer_plan, verify_destination_and_source_before_delete,
 )
+from .workflow_adapter import MockTransferBackend, MockTransferWorkflowAdapter
 
 __all__ = [
     "AppError", "ContractError", "MutationPlan", "OperationResult", "PathPrecondition",
@@ -17,4 +18,5 @@ __all__ = [
     "validate_branch_name", "validate_repository_path",
     "SourceDeleteOutcome", "TransferItem", "TransferPlan", "finish_transfer",
     "validate_transfer_plan", "verify_destination_and_source_before_delete",
+    "MockTransferBackend", "MockTransferWorkflowAdapter",
 ]
