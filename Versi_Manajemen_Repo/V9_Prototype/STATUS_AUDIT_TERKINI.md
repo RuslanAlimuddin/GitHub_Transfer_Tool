@@ -393,16 +393,16 @@ Lanjutkan Tahap A dengan mock transport dan tes yang memastikan kegagalan/timeou
 
 ### Hasil uji lokal
 Perintah: `python -m unittest discover -s tests -v`
-- **24 tes lulus, 0 gagal.**
+- **25 tes lulus, 0 gagal.**
 - 13 tes kontrak/policy awal dan 11 tes tambahan.
-- Pengujian tambahan: POST timeout satu kali dan status uncertain; POST 503 tidak diulang; GET timeout retry terbatas; pembatalan sebelum/sesudah mutasi; progres monoton; status PARTIAL/UNCERTAIN; validasi branch/path portable.
+- Pengujian tambahan: POST timeout satu kali dan status uncertain; POST 503 tidak diulang; GET timeout retry terbatas; pembatalan sebelum/sesudah mutasi; progres monoton; status PARTIAL/UNCERTAIN; validasi branch/path portable, termasuk karakter kontrol.
 
 Catatan: pengujian dijalankan pada salinan kerja lokal yang merepresentasikan kode branch. Bukan integrasi API, bukan uji GUI, dan belum membuktikan seluruh 15 safety test dalam kontrak. Tidak ada operasi GitHub nyata.
 
 ### Risiko/pekerjaan yang belum selesai
 1. Lifecycle masih model sinkron sederhana; belum ada JobManager/thread coordinator atau shutdown aman.
 2. `CANCELLING` sudah didefinisikan sebagai state, tetapi belum dipakai sebagai fase transisi worker aktif.
-3. Transport masih mock; belum ada rate-limit handling, request ID, timeout HTTP, atau rekonsiliasi remote sungguhan. Status CANCELLING hanya kontrak state machine; belum ada worker coordinator yang menjalankannya.
+3. Transport masih mock; belum ada rate-limit handling, request ID, timeout HTTP, atau rekonsiliasi remote sungguhan. Status CANCELLING hanya kontrak state machine; belum ada worker coordinator yang menjalankannya. Pemeriksaan kode juga menemukan dan memperbaiki dua masalah escaping pada validasi backslash dan karakter kontrol; tes regresi kini mencakup karakter kontrol.
 4. Validasi portable path merupakan kebijakan konservatif lintas Windows/POSIX; perlu test tambahan untuk Unicode, nama case-insensitive collision, symlink, dan panjang path.
 5. Perlu uji eksplisit untuk precondition move/delete dua repository dan verifikasi ulang source SHA sebelum delete.
 6. Belum ada 15/15 safety gate, ConfigStore, DownloadManager, GitHubClient, atau UI integration.
