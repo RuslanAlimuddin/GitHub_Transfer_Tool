@@ -59,7 +59,7 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
         self.create()
         self.journal.append_event(
             self.operation_id, idempotency_key="lease", event_type="lease_acquired", stage="lease",
-            new_state="LEASED", remote_outcome="not_started", resource_state="locked,
+            new_state="LEASED", remote_outcome="not_started", resource_state="locked",
         )
         first = self.journal.append_event(
             self.operation_id, idempotency_key="barrier:copy:1", event_type="mutation_boundary",
