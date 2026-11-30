@@ -150,6 +150,14 @@ def finish_transfer(
                                remote_commit_sha=destination_commit_sha,
                                refreshed_head_sha=latest_source_snapshot.head_sha,
                                recovery_guidance=str(exc))
+    if delete_outcome is not None and delete_outcome not in {SourceDeleteOutcome.SUCCESS, SourceDeleteOutcome.FAILED, SourceDeleteOutcome.UNCERTAIN}:
+        return OperationResult(OperationStatus.UNCERTAIN, plan.operation_id,
+                               "Status penghapusan sumber tidak dikenali.",
+                               completed_steps=("Commit tujuan dibuat", "Isi tujuan terverifikasi"),
+                               remaining_steps=("Periksa status sumber secara manual",),
+                               remote_commit_sha=destination_commit_sha,
+                               refreshed_head_sha=latest_head,
+                               recovery_guidance="Jangan ulangi penghapusan sebelum rekonsiliasi.")
     if delete_outcome is None:
         return OperationResult(OperationStatus.PARTIAL, plan.operation_id,
                                "Copy berhasil; penghapusan sumber belum dilakukan.",
