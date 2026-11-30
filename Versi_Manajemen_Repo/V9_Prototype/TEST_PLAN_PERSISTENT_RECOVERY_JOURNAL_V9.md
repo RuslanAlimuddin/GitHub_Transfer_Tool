@@ -224,3 +224,30 @@ Semua syarat ini wajib terpenuhi:
 ## 15. Larangan
 
 Dokumen ini hanya spesifikasi. Jangan menambahkan SQLite, file database, migrasi, backup otomatis, transport GitHub, credential, atau operasi remote sebagai bagian dari checkpoint dokumentasi ini.
+
+ 
+## Hasil Checkpoint 27 — storage reliability
+
+CI run `46393844284` memverifikasi compileall dan seluruh test suite:
+- 158 test ditemukan.
+- 157 lulus.
+- 1 tes native Windows mutex dilewati karena runner adalah Ubuntu.
+- Tidak ada kegagalan.
+
+Kasus baru yang diuji:
+- schema v1 bermigrasi ke v2 tanpa kehilangan operation/resource/event;
+- migrasi dapat dijalankan berulang;
+- schema lebih baru ditolak tanpa downgrade;
+- injected migration failure me-rollback index dan version metadata;
+- backup memakai SQLite Backup API dan lolos integrity/schema checks;
+- restore valid mengganti database aktif secara atomik ketika guard dipegang;
+- backup corrupt tidak mengganti database aktif;
+- restore tanpa guard ditolak;
+- guard fake menguji duplicate owner, release, dan reacquire;
+- retensi hanya menghapus terminal lama, tidak menghapus unresolved, dan mempertahankan record tepat pada cutoff 90 hari.
+
+Validasi lanjutan yang masih diperlukan:
+- jalankan tes native mutex pada Windows;
+- uji restore dengan database aktif yang sedang memiliki koneksi/busy reader;
+- uji disk penuh/permission denied saat backup dan restore;
+- integrasikan startup lifecycle dengan application host mock-only.
