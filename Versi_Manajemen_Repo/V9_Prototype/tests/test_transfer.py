@@ -83,10 +83,8 @@ class TransferContractTests(unittest.TestCase):
 
 
     def test_same_repository_transfer_is_rejected(self):
-        same = TransferPlan(uuid4(), self.src_snap, self.src_snap, self.items)
-        with self.assertRaisesRegex(ContractError, "differ"):
-            validate_transfer_plan(same, self.src_snap, self.src_snap,
-                                   {"docs/a.txt": "blob-A"}, {"archive/a.txt": None})
+        with self.assertRaisesRegex(ContractError, "berbeda"):
+            TransferPlan(uuid4(), self.src_snap, self.src_snap, self.items)
 
     def test_unknown_delete_outcome_is_uncertain(self):
         newer = SnapshotState(self.src, "main", "src-head-2", True)
