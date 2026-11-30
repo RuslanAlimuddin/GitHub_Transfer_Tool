@@ -30,9 +30,12 @@ class MockTransferBackend:
     refreshed_source_head_sha: str | None = None
     calls: list[tuple] = field(default_factory=list)
     cancel_at: str | None = None
+    raise_at: str | None = None
 
     def copy_to_destination(self, plan: TransferPlan) -> str | None:
         self.calls.append(("copy",))
+        if self.raise_at == "copy_before":
+            raise TimeoutError("mock timeout before copy outcome")
         if self.copy_commit_sha:
             for item in plan.items:
                 self.destination_path_shas[item.destination_path] = item.source_sha
@@ -42,10 +45,14 @@ class MockTransferBackend:
                 self.copy_commit_sha,
                 self.destination_snapshot.tree_complete,
             )
+        if self.raise_at == "copy_after":
+            raise TimeoutError("mock timeout after destination commit")
         return self.copy_commit_sha
 
     def verify_destination(self, plan: TransferPlan, commit_sha: str) -> dict[str, str | None]:
         self.calls.append(("verify_destination", commit_sha))
+        if self.raise_at == "verify_destination":
+            raise TimeoutError("mock destination verification timeout")
         return {
             item.destination_path: self.destination_path_shas.get(item.destination_path)
             for item in plan.items
@@ -53,6 +60,8 @@ class MockTransferBackend:
 
     def refresh_source(self, plan: TransferPlan) -> tuple[SnapshotState, dict[str, str | None]]:
         self.calls.append(("refresh_source",))
+        if self.raise_at == "refresh_source":
+            raise TimeoutError("mock source refresh timeout")
         if self.mutate_source_on_refresh is not None or self.refreshed_source_head_sha is not None:
             if self.mutate_source_on_refresh is not None:
                 self.source_path_shas.update(self.mutate_source_on_refresh)
@@ -69,6 +78,8 @@ class MockTransferBackend:
 
     def delete_source(self, plan: TransferPlan, expected_head_sha: str) -> SourceDeleteOutcome:
         self.calls.append(("delete_source", expected_head_sha))
+        if self.raise_at == "delete_before":
+            raise TimeoutError("mock timeout before delete outcome")
         if expected_head_sha != self.source_snapshot.head_sha:
             return SourceDeleteOutcome.FAILED
         if any(
@@ -85,6 +96,8 @@ class MockTransferBackend:
                 "mock-source-delete-commit",
                 self.source_snapshot.tree_complete,
             )
+        if self.raise_at == "delete_after":
+            raise TimeoutError("mock timeout after delete may have committed")
         return self.delete_outcome
 
 
@@ -165,13 +178,27 @@ class MockTransferWorkflowAdapter:
         # Copy is the first mutation; after this point cancellation requires reconciliation.
         job.mark_mutation_started()
         job.update_progress(20, "Copy tujuan")
-        destination_commit = self.backend.copy_to_destination(plan)
+        try:
+            destination_commit = self.backend.copy_to_destination(plan)
+        except Exception:
+            result = OperationResult(
+                OperationStatus.UNCERTAIN,
+                plan.operation_id,
+                "Respons copy tidak dapat dipastikan; tujuan mungkin sudah berubah.",
+                remaining_steps=("Periksa/rekonsiliasi tujuan sebelum tindakan ulang.",),
+                recovery_guidance="Jangan ulangi copy secara buta dan jangan hapus sumber.",
+            )
+            return self._finalize_job(job, result)
         self._request_cancel_at(self.backend, job, "after_copy")
         if not destination_commit:
             return self._finalize_job(job, finish_transfer(plan, None, {}))
 
         job.update_progress(45, "Verifikasi tujuan")
-        verified_destination = self.backend.verify_destination(plan, destination_commit)
+        try:
+            verified_destination = self.backend.verify_destination(plan, destination_commit)
+        except Exception:
+            result = finish_transfer(plan, destination_commit, {})
+            return self._finalize_job(job, result)
         if any(
             verified_destination.get(item.destination_path) != item.source_sha
             for item in plan.items
@@ -193,7 +220,11 @@ class MockTransferWorkflowAdapter:
             )
 
         job.update_progress(65, "Refresh sumber")
-        latest_source_snapshot, latest_source_shas = self.backend.refresh_source(plan)
+        try:
+            latest_source_snapshot, latest_source_shas = self.backend.refresh_source(plan)
+        except Exception:
+            result = finish_transfer(plan, destination_commit, verified_destination)
+            return self._finalize_job(job, result)
         self._request_cancel_at(self.backend, job, "after_refresh_source")
         if job.cancel_requested:
             return self._finalize_job(
@@ -224,9 +255,12 @@ class MockTransferWorkflowAdapter:
 
         job.update_progress(85, "Delete sumber")
         # The only delete call site: the refreshed HEAD is mandatory.
-        delete_outcome = self.backend.delete_source(
-            plan, expected_head_sha=latest_head
-        )
+        try:
+            delete_outcome = self.backend.delete_source(
+                plan, expected_head_sha=latest_head
+            )
+        except Exception:
+            delete_outcome = SourceDeleteOutcome.UNCERTAIN
         self._request_cancel_at(self.backend, job, "after_delete")
         result = finish_transfer(
             plan,
