@@ -313,3 +313,23 @@ Shutdown:
 - single-instance guard dilepas setelah cleanup.
 
 Host tidak memulai retry operasi dan tidak melakukan operasi GitHub. UI/worker masih callback abstrak. Host belum dihubungkan ke entrypoint desktop; integrasi coordinated workflow menjadi langkah berikutnya.
+
+
+ 
+## 19. Host job admission dan restart integration — Checkpoint 29
+
+`ApplicationHost.submit_job()` adalah satu gerbang penerimaan pekerjaan yang disediakan host:
+- Admission hanya terbuka ketika state host READY dan UI serta worker sudah aktif.
+- STARTING, STOPPING, STOPPED, FAILED, dan keadaan komponen belum lengkap selalu menolak job melalui `HostJobRejected`.
+- Lifecycle lock menyerialisasi pemeriksaan + handoff submitter dengan transisi host ke STOPPING. Karena handoff berlangsung di dalam lock, submitter wajib berupa callback enqueue/handoff yang cepat kembali; callback tidak boleh menjalankan seluruh transfer secara sinkron atau menunggu worker selesai.
+- Shutdown menutup admission gate sebelum coordinator masuk closing dan sebelum worker dihentikan.
+
+Integration harness menjalankan coordinated mock workflow melalui host:
+- copy mock yang timeout setelah efek lokal menghasilkan state durable QUARANTINED;
+- host kedua memvalidasi journal dan memulihkan seluruh resource unresolved sebelum UI/worker aktif;
+- submission baru untuk resource yang sama ditolak coordinator sebelum mock backend dipanggil;
+- tidak ada automatic retry.
+
+Kegagalan bootstrap/migrasi diuji tetap fail-closed: UI/worker tidak aktif, guard dilepas, dan coordinator masuk SAFE_MODE. Mutex host juga diuji mencegah instance kedua memperoleh guard untuk restore selama host pertama aktif.
+
+Batas: admission gate belum menjadi worker pool, scheduler, atau GUI. Seluruh workflow tetap mock-only; tidak ada transport GitHub nyata. Tes CI native Windows mutex masih dibutuhkan.
