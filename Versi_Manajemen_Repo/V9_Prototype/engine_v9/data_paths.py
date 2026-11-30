@@ -40,6 +40,8 @@ def default_v9_data_directory(
         else:
             base = home_path / ".local" / "share"
 
+    if not base.is_absolute():
+        raise RuntimeError("Lokasi data V9 harus berupa path absolut; fallback relatif tidak diizinkan.")
     return base / APP_DIRECTORY_NAME / V9_DIRECTORY_NAME
 
 
