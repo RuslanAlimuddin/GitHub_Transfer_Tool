@@ -1243,3 +1243,81 @@ Checkpoint 30 sebaiknya berfokus pada:
 5. Pertahankan seluruh tes mock-only sebelum merancang entrypoint desktop.
 
 Batas keras tetap: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
+
+
+## Checkpoint 30 — Worker Queue Adapter, Shutdown Race, dan CI Windows (30 November 2026)
+
+Branch: `v9-engine-foundation`.
+
+### Implementasi
+
+File baru:
+- `engine_v9/worker_queue.py`
+- `tests/test_worker_queue.py`
+
+File yang diperbarui:
+- `engine_v9/application_host.py`
+- `engine_v9/recovery_journal.py`
+- `engine_v9/__init__.py`
+- `tests/test_host_workflow_integration.py`
+- `tests/test_recovery_bootstrap.py`
+- `.github/workflows/v9-engine-tests.yml`
+
+1. **HostWorkerQueue**
+   - Antrean in-memory terbatas kapasitas (`max_pending`), tanpa membuat thread atau koneksi jaringan.
+   - `HostWorkerQueue.submit(host, task, ..., operation_id=...)` hanya memasukkan pekerjaan melalui `ApplicationHost.submit_job()`.
+   - Submission tidak menjalankan workflow. Worker mengambil item menggunakan `take_next()`, lalu menjalankan `QueuedJob.run()`.
+   - Task menerima `JobLifecycle` melalui argumen `job` dan wajib menyelesaikan lifecycle.
+   - Exception sebelum mutation_started difinalisasi FAILED; exception sesudah mutation_started difinalisasi UNCERTAIN.
+   - Satu queued item hanya dapat dijalankan satu kali.
+
+2. **Shutdown race**
+   - Host menutup admission gate terlebih dahulu.
+   - Queue menutup penerimaan pekerjaan dan membatalkan item yang masih pending.
+   - Item yang sudah diambil worker tetapi belum mulai dieksekusi juga dibatalkan; callback begin-run memeriksa status queue secara atomik agar item tidak mulai setelah shutdown menang race.
+   - Item yang sudah berjalan menerima cooperative cancellation melalui `JobLifecycle.request_cancel()`.
+   - Jika mutasi sudah dimulai, lifecycle menjadi CANCELLING, bukan CANCELLED palsu; worker harus menyelesaikan verifikasi/rekonsiliasi.
+   - Setelah queue ditutup, coordinator masuk closing, kemudian `worker_stop` dipanggil. Worker adapter nyata nantinya wajib menghentikan/menggabungkan (join) thread aktif sesuai deadline yang ditentukan host aplikasi.
+
+3. **Integrasi recovery**
+   - Integration test host + worker queue + coordinated mock workflow membuktikan jalur transfer melalui antrean.
+   - Dua operasi unresolved dengan resource berbeda dipulihkan bersama; empat resource masuk quarantine sebelum pekerjaan baru dapat berjalan.
+   - Konflik klaim resource antar-operation tetap menyebabkan global SAFE_MODE sebelum quarantine parsial.
+
+4. **Perbaikan SQLite yang ditemukan melalui CI Windows**
+   - `get_operation()` dan `list_recovery_operations()` memakai reader context yang benar-benar menutup koneksi. Context manager bawaan `sqlite3.Connection` hanya mengatur transaksi, bukan menutup koneksi.
+   - `_connect()` menutup koneksi parsial jika PRAGMA gagal.
+   - File lama diperiksa header SQLite sebelum koneksi dibuka; file bukan SQLite ditolak tanpa membuat WAL sidecar.
+   - Host melakukan WAL checkpoint setelah worker berhenti dan sebelum melepas instance guard.
+
+5. **CI lintas platform**
+   - Workflow sekarang menjalankan suite pada `ubuntu-latest` dan `windows-latest`.
+   - Tes native Windows named mutex benar-benar berjalan dan lulus di runner Windows.
+
+### Verifikasi CI
+
+- GitHub Actions run: [46406018737](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46406018737)
+- Commit yang diuji: `724177dbb2893b73d9cf7130f0e5a6f01015730e`
+- Compileall: SUCCESS pada Ubuntu dan Windows.
+- Ubuntu: **178 tests, 177 passed, 1 skipped** (native Windows mutex tidak berlaku pada Ubuntu).
+- Windows: **178 tests, 178 passed**, termasuk native Windows mutex.
+- Kedua job: SUCCESS.
+
+### Batas yang masih ada
+
+- `HostWorkerQueue` adalah antrean dan adapter kontrak, bukan thread pool/scheduler. Belum membuat atau mengelola thread.
+- Worker nyata harus memanggil `take_next()`, menjalankan `QueuedJob.run()`, dan menyediakan `worker_stop` yang menghentikan serta join pekerjaan aktif.
+- Belum ada shutdown deadline yang dikelola langsung oleh ApplicationHost; kontrak deadline worker menjadi pekerjaan Checkpoint 31.
+- UI masih callback abstrak, belum GUI desktop.
+- Workflow/backend tetap mock-only. Tidak ada HTTP/API GitHub, credential, atau mutasi repository remote.
+- V8 tidak diubah dan tidak ada merge ke `main`.
+
+### Langkah berikutnya — Checkpoint 31
+
+1. Tetapkan kontrak worker executor yang mengonsumsi HostWorkerQueue dan mengelola thread.
+2. Tetapkan shutdown deadline, grace period, cancellation, join, dan hasil jika worker tidak berhenti tepat waktu.
+3. Uji active worker yang sedang pre-mutation, sedang copy mock, sedang verifikasi, dan sedang move/delete mock.
+4. Pastikan worker yang tidak berhenti tepat waktu membuat resource unresolved tetap durable dan dikarantina saat restart.
+5. Tetap mock-only; jangan membangun GUI penuh atau mengaktifkan transport GitHub nyata.
+
+Batas keras: jangan mengubah implementasi V8, jangan mengaktifkan transport/API GitHub atau credentials, dan jangan merge ke `main` tanpa persetujuan eksplisit.
