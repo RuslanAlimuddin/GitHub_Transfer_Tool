@@ -35,6 +35,91 @@ class MockTransferWorkflowTests(unittest.TestCase):
             dst_paths if dst_paths is not None else {"archive/a.txt": None},
         )
 
+    def test_stage_hooks_cover_all_move_boundaries(self):
+        stages = []
+        backend = self.backend(stage_hook=stages.append)
+        result = self.execute(backend)
+        self.assertEqual(result.status, OperationStatus.SUCCESS)
+        self.assertEqual(stages, [
+            "preflight_started", "preflight_completed", "before_copy", "after_copy",
+            "before_destination_verification", "after_destination_verification",
+            "before_source_refresh", "after_source_refresh", "before_source_delete",
+            "after_source_delete",
+        ])
+
+    def test_cancel_during_blocked_pre_copy_stage_prevents_mutation(self):
+        import threading
+        entered = threading.Event()
+        release = threading.Event()
+
+        def hook(stage):
+            if stage == "before_copy":
+                entered.set()
+                self.assertTrue(release.wait(2))
+
+        backend = self.backend(stage_hook=hook)
+        job = JobLifecycle(self.plan.operation_id)
+        results = []
+        errors = []
+
+        def run():
+            try:
+                results.append(MockTransferWorkflowAdapter(backend).execute(
+                    self.plan, self.src_snap, self.dst_snap,
+                    {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+                ))
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        self.assertTrue(entered.wait(2))
+        self.assertTrue(job.request_cancel())
+        release.set()
+        thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(results[0].status, OperationStatus.CANCELLED)
+        self.assertFalse(job.mutation_started)
+        self.assertEqual(backend.calls, [])
+
+    def test_cancel_during_blocked_pre_delete_stage_skips_delete(self):
+        import threading
+        entered = threading.Event()
+        release = threading.Event()
+
+        def hook(stage):
+            if stage == "before_source_delete":
+                entered.set()
+                self.assertTrue(release.wait(2))
+
+        backend = self.backend(stage_hook=hook)
+        job = JobLifecycle(self.plan.operation_id)
+        results = []
+        errors = []
+
+        def run():
+            try:
+                results.append(MockTransferWorkflowAdapter(backend).execute(
+                    self.plan, self.src_snap, self.dst_snap,
+                    {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+                ))
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=run)
+        thread.start()
+        self.assertTrue(entered.wait(2))
+        self.assertTrue(job.request_cancel())
+        release.set()
+        thread.join(2)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(results[0].status, OperationStatus.PARTIAL)
+        self.assertEqual(job.state, JobState.PARTIAL)
+        self.assertIn("docs/a.txt", backend.source_path_shas)
+        self.assertNotIn("delete_source", [call[0] for call in backend.calls])
+
     def test_move_order_and_latest_head_are_explicit(self):
         backend = self.backend()
         result = self.execute(backend)
