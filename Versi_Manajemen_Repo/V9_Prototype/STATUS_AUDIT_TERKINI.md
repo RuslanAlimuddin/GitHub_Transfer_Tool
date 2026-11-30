@@ -787,3 +787,58 @@ Langkah berikutnya setelah CI:
 3. Jangan implementasikan persistence/transport nyata sebelum desain direview.
 
 Batas tetap: jangan ubah V8, jangan aktifkan operasi GitHub nyata, dan jangan merge ke main.
+
+
+## Checkpoint 22 — mutation-boundary race diperbaiki dan desain recovery journal (30 November 2026)
+
+### Temuan audit dan perbaikan
+
+Audit cancellation/UI-worker menemukan race kecil pada urutan mutation boundary:
+- Sebelumnya coordinator menandai mutation boundary sebelum JobLifecycle.
+- Dalam celah di antara dua pemanggilan itu, request_cancel dapat melihat JobLifecycle belum mutasi, menganggap pembatalan aman, lalu melepaskan lease.
+- Worker kemudian dapat gagal menandai JobLifecycle atau meneruskan alur dengan lease yang sudah terlepas.
+
+Perbaikan:
+- `MockTransferWorkflowAdapter.execute()` kini memanggil `job.mark_mutation_started()` terlebih dahulu, lalu callback coordinator.
+- Dengan urutan ini, request_cancel yang datang pada celah tersebut melihat job sudah memasuki mutation boundary dan tidak melepaskan lease.
+- Tes regresi menegaskan callback coordinator hanya dipanggil setelah JobLifecycle menandai mutasi.
+- Tes threaded tambahan sengaja menahan callback coordinator tepat setelah JobLifecycle menandai mutasi, meminta cancel pada saat itu, lalu memastikan hasil menjadi PARTIAL yang diketahui dan lease dilepas hanya setelah workflow selesai.
+
+### Verifikasi
+
+GitHub Actions run [46361965691](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46361965691), commit kode/tes `52f57d46f6dbb317f327cf278c5739822da4d43a`:
+- compileall SUCCESS;
+- **118/118 unittest lulus**, 0 gagal;
+- Ubuntu / Python 3.11.
+
+Jumlah 118 terdiri dari 112 tes setelah Checkpoint 20, 4 tes threaded Checkpoint 21, dan 2 tes mutation-boundary Checkpoint 22.
+
+### Desain persistent recovery journal
+
+Dokumen baru: `DESAIN_PERSISTENT_RECOVERY_JOURNAL_V9.md`.
+
+Keputusan rancangan awal:
+- SQLite stdlib direkomendasikan sebagai sumber kebenaran transaksional, bukan JSON/JSONL.
+- Operasi, resource, dan event transisi disimpan terpisah dengan schema version.
+- Mutation barrier harus berhasil commit durable sebelum transport mutasi diizinkan.
+- Startup recovery memblokir resource dari operasi nonterminal/uncertain sampai rekonsiliasi eksplisit.
+- Database korup, schema tak dikenal, atau disk penuh harus masuk SAFE_MODE; tidak boleh membuat ulang state kosong.
+- Tidak menyimpan credential atau isi file.
+- Single-instance direkomendasikan; SQLite lokal bukan distributed lock.
+- Dokumen saja: belum ada SQLite, persistence, worker UI, transport, atau operasi GitHub nyata yang dibuat.
+
+### Audit diff
+
+Compare branch terhadap main:
+- 119 commit ahead, 0 behind.
+- Seluruh file perubahan berada di workflow V9, folder `V9_Prototype`, `engine_v9`, dan tes V9.
+- Tidak ada file implementasi V8 yang berubah. Matriks kesetaraan V8–V9 tetap merupakan dokumen di folder V9.
+- Tidak ada merge ke main dan tidak ada GitHub API nyata di engine.
+
+### Langkah berikutnya
+
+1. Review desain persistent recovery journal, terutama keputusan lokasi DB, single-instance, retensi, SAFE_MODE, dan UX rekonsiliasi.
+2. Tambahkan spesifikasi/test plan migrasi schema, disk full, database corrupt, restore backup, dan startup recovery sebelum implementasi.
+3. Jangan implementasikan SQLite atau transport nyata sebelum desain disetujui.
+
+Batas tetap: V8 tidak boleh diubah, transport GitHub nyata tetap nonaktif, dan tidak ada merge ke main tanpa persetujuan eksplisit.
