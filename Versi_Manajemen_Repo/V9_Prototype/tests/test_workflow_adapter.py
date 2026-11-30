@@ -245,6 +245,79 @@ class MockTransferWorkflowTests(unittest.TestCase):
         self.assertEqual(job.state, JobState.SUCCEEDED)
         self.assertTrue(job.cancel_requested)
         self.assertEqual([call[0] for call in backend.calls], ["copy", "verify_destination"])
+    def test_copy_timeout_is_uncertain_and_never_retried(self):
+        backend = self.backend(raise_at="copy_after")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.UNCERTAIN)
+        self.assertEqual(job.state, JobState.UNCERTAIN)
+        self.assertEqual([call[0] for call in backend.calls], ["copy"])
+        self.assertIn("archive/a.txt", backend.destination_path_shas)
+        self.assertIn("docs/a.txt", backend.source_path_shas)
+
+    def test_destination_verification_timeout_stops_before_source_refresh(self):
+        backend = self.backend(raise_at="verify_destination")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.PARTIAL)
+        self.assertEqual(job.state, JobState.PARTIAL)
+        self.assertEqual([call[0] for call in backend.calls], ["copy", "verify_destination"])
+        self.assertIn("docs/a.txt", backend.source_path_shas)
+
+    def test_source_refresh_timeout_stops_before_delete(self):
+        backend = self.backend(raise_at="refresh_source")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.PARTIAL)
+        self.assertEqual(job.state, JobState.PARTIAL)
+        self.assertEqual([call[0] for call in backend.calls],
+                         ["copy", "verify_destination", "refresh_source"])
+        self.assertIn("docs/a.txt", backend.source_path_shas)
+
+    def test_delete_timeout_before_effect_is_uncertain_without_retry(self):
+        backend = self.backend(raise_at="delete_before")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.UNCERTAIN)
+        self.assertEqual(job.state, JobState.UNCERTAIN)
+        self.assertEqual([call[0] for call in backend.calls].count("delete_source"), 1)
+        self.assertIn("docs/a.txt", backend.source_path_shas)
+
+    def test_delete_timeout_after_effect_is_uncertain_without_retry(self):
+        backend = self.backend(raise_at="delete_after")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.UNCERTAIN)
+        self.assertEqual(job.state, JobState.UNCERTAIN)
+        self.assertEqual([call[0] for call in backend.calls].count("delete_source"), 1)
+        self.assertNotIn("docs/a.txt", backend.source_path_shas)
+
+    def test_copy_timeout_before_effect_is_conservatively_uncertain(self):
+        backend = self.backend(raise_at="copy_before")
+        job = JobLifecycle(self.plan.operation_id)
+        result = MockTransferWorkflowAdapter(backend).execute(
+            self.plan, self.src_snap, self.dst_snap,
+            {"docs/a.txt": "blob-A"}, {"archive/a.txt": None}, job=job
+        )
+        self.assertEqual(result.status, OperationStatus.UNCERTAIN)
+        self.assertEqual(job.state, JobState.UNCERTAIN)
+        self.assertEqual([call[0] for call in backend.calls], ["copy"])
+        self.assertIn("docs/a.txt", backend.source_path_shas)
     def test_adapter_rejects_second_execution(self):
         backend = self.backend()
         adapter = MockTransferWorkflowAdapter(backend)
