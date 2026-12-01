@@ -164,3 +164,9 @@ Checkpoint 52 yang direkomendasikan adalah **hardening kontrak UI sebelum integr
 3. Tambahkan status refresh (loading/loaded/error/stale) dan waktu snapshot yang jelas.
 4. Tambahkan regression tests untuk kombinasi READY+SAFE_MODE, journal error, stale result, identifier, dan least privilege.
 5. Baru setelah kontrak lolos, susun implementasi halaman Recovery Center yang sama untuk ketiga skin.
+
+## 11. CI Checkpoint 51
+
+- Run [46557591763](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46557591763), commit `42ee07ef3dc7e8c3775fdd9eb0ff6195fa47808f`: Ubuntu 294 tests (293 passed, 1 skipped); Windows 294/294 passed; compileall sukses pada kedua OS.
+- Run [46557595895](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46557595895), commit `01d51c3387a2325dce3c12dbf5a7db8d155a41a9`: Ubuntu 295 tests (294 passed, 1 skipped); Windows 295/295 passed; compileall sukses pada kedua OS.
+- Kedua run dan keempat job (Ubuntu/Windows) SUCCESS. Run kedua mencakup regression test untuk kondisi journal tidak tersedia.
