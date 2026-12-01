@@ -69,7 +69,10 @@ class FakeBootstrap:
         self.on_blocked = on_blocked
 
     def start(self):
-        self.root_port.install_close_handler(lambda: None)
+        if getattr(self.root_port, "close_handler_installed", False):
+            self.root_port.set_close_handler(lambda: None)
+        else:
+            self.root_port.install_close_handler(lambda: None)
         self.root_port.after(0, lambda: None)
 
 
@@ -113,6 +116,31 @@ class DesktopEntrypointSmokeTests(unittest.TestCase):
             ],
         )
         self.assertEqual(len(composition), 4)
+
+    def test_safe_close_handler_is_installed_before_application_factory(self):
+        events = []
+        root = FakeRoot(events)
+
+        def application_factory(root_port):
+            self.assertTrue(root_port.close_handler_installed)
+            events.append("application_factory_failed")
+            raise RuntimeError("LOCALAPPDATA missing")
+
+        composition = ui.launch_desktop(
+            root,
+            shell_factory=lambda r: FakeShell(r, events),
+            application_factory=application_factory,
+            bootstrap_factory=FakeBootstrap,
+        )
+        self.assertEqual(len(composition), 4)
+        shell, adapter, application, bootstrap = composition
+        self.assertIsNone(application)
+        self.assertIsNone(bootstrap)
+        self.assertIn("Periksa lokasi data lokal", shell.status_messages[-1])
+        self.assertEqual(events.index("close_handler_installed") < events.index("application_factory_failed"), True)
+        root.protocols["WM_DELETE_WINDOW"]()
+        self.assertTrue(adapter.destroyed)
+        self.assertTrue(root.destroyed)
 
     def test_shell_skin_rebuild_keeps_current_page_and_uses_same_root(self):
         shell = ui.TransferToolPrototype.__new__(ui.TransferToolPrototype)
