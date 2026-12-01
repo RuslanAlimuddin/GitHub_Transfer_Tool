@@ -2565,7 +2565,11 @@ Dokumen audit: `AUDIT_STARTUP_FAILURE_PATHS_V9.md`
 - Diubah: `engine_v9/tkinter_root_adapter.py`, `engine_v9/desktop_bootstrap.py`, `engine_v9/application_host.py`, `GitHub_Transfer_Tool_V9_UI_Prototype.py`.
 - Tes diubah/ditambah: `tests/test_tkinter_root_adapter.py`, `tests/test_application_host.py`, `tests/test_desktop_entrypoint.py`.
 - Tes regresi mencakup factory/shell failure, early close handler, handler handoff, dan mutex contention.
-- CI akhir dan compileall belum dinyatakan lulus sampai run untuk commit akhir diperiksa.
+- CI final run [46548881936](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46548881936), commit kode diuji `75e5313fb7146bcd6d71ba0e856f9efa91ec2f6c`:
+  - Ubuntu: **286 tests, 285 passed, 1 skipped**; hasil `OK (skipped=1)`.
+  - Windows: **286 tests, 286 passed**; hasil `OK`.
+  - `python -m compileall -q engine_v9 tests` sukses pada kedua platform.
+  - Kedua job SUCCESS.
 
 ### Batas
 - Fake-root/headless tests bukan GUI display test Windows.
@@ -2574,4 +2578,4 @@ Dokumen audit: `AUDIT_STARTUP_FAILURE_PATHS_V9.md`
 - V8 tidak diubah; tidak ada merge ke main.
 
 ### Langkah berikutnya
-Periksa CI Ubuntu + Windows untuk commit akhir Checkpoint 48, baca log lengkap dan hitung tes; jika keduanya lulus, perbarui status final dan lanjutkan audit UX tanpa menambah Recovery Center page.
+Lanjutkan audit konsistensi status bar untuk startup sukses, STARTUP_BLOCKED, CLOSE_BLOCKED, dan cleanup retry. Tambahkan regression tests fake-root; jangan menyebutnya GUI display test dan jangan menambah halaman Recovery Center.
