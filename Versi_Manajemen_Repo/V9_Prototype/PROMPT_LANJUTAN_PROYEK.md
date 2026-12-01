@@ -1524,3 +1524,34 @@ Audit startup UX dan kegagalan: LOCALAPPDATA hilang, journal corrupt, single-ins
 
 Kalimat pemanggil:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 47. Audit startup UX dan seluruh failure path (LOCALAPPDATA, journal corrupt, single-instance conflict, diagnostics failure, retry cleanup/shutdown), perbaiki temuan dengan regression tests pada Checkpoint 48. Jangan tambahkan halaman Recovery Center atau GitHub transport nyata.”**
+
+
+## Checkpoint 48 — startup UX dan failure-path audit (1 Desember 2026)
+
+Baca `AUDIT_STARTUP_FAILURE_PATHS_V9.md` dan bagian 25 pada `STATUS_AUDIT_TERKINI.md`.
+
+Temuan yang ditangani:
+- Fallback WM_DELETE_WINDOW kini dipasang sebelum shell/application factory; factory failure tidak meninggalkan root tanpa jalur keluar.
+- Bootstrap mengganti callback fallback tanpa memasang protokol close kedua kali.
+- ApplicationHost hanya melepaskan instance guard yang benar-benar berhasil diakuisisi.
+- Jalur journal corrupt tetap fail-closed; journal tidak ditimpa sebagai database baru.
+- Diagnostics startup/cleanup failure mempertahankan root dan guard jika cleanup belum aman; retry tetap kooperatif.
+
+File kode:
+- `engine_v9/tkinter_root_adapter.py`
+- `engine_v9/desktop_bootstrap.py`
+- `engine_v9/application_host.py`
+- `GitHub_Transfer_Tool_V9_UI_Prototype.py`
+
+Regression tests:
+- `tests/test_tkinter_root_adapter.py`
+- `tests/test_application_host.py`
+- `tests/test_desktop_entrypoint.py`
+
+### Langkah langsung berikutnya
+1. Periksa CI Ubuntu dan Windows untuk commit akhir Checkpoint 48.
+2. Verifikasi jumlah tes, status semua job, dan compileall dari log; jangan menyatakan lulus jika hanya salah satu platform berhasil.
+3. Jika ada kegagalan, baca log job dan perbaiki sebelum menutup checkpoint.
+4. Setelah CI final lulus, lakukan audit status bar pada startup sukses, startup blocked, dan cleanup retry; tetap gunakan fake-root untuk automated test dan jangan menyebutnya GUI display test.
+5. Jangan menambah halaman Recovery Center, GitHub transport/API, credentials, atau remote side effect.
+6. Jangan mengubah V8 atau merge ke main tanpa persetujuan eksplisit.
