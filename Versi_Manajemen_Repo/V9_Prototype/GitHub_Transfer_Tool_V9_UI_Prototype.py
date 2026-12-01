@@ -704,6 +704,10 @@ def launch_desktop(
         )
         return shell, root_adapter, None, None
 
+    status_callback = getattr(application, "set_lifecycle_status_callback", None)
+    if callable(status_callback):
+        status_callback(shell.set_lifecycle_status)
+
     bootstrap = bootstrap_factory(
         root_adapter,
         application,
@@ -711,6 +715,7 @@ def launch_desktop(
             "Siap — recovery lokal V9 selesai. Mode GitHub masih nonaktif."
         ),
         on_blocked=lambda message: shell.set_lifecycle_status(message),
+        on_closing=lambda message: shell.set_lifecycle_status(message),
     )
     bootstrap.start()
     return shell, root_adapter, application, bootstrap
