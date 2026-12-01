@@ -102,7 +102,10 @@ class AsyncDesktopBootstrap:
         if self._state is not DesktopBootstrapState.NEW:
             raise RuntimeError("Desktop bootstrap hanya dapat dimulai sekali.")
         # Install WM_DELETE_WINDOW before scheduling any potentially slow work.
-        self._root.install_close_handler(self.request_close)
+        if getattr(self._root, "close_handler_installed", False):
+            self._root.set_close_handler(self.request_close)
+        else:
+            self._root.install_close_handler(self.request_close)
         self._state = DesktopBootstrapState.START_SCHEDULED
         self._start_after_id = self._root.after(0, self._launch_startup)
 
