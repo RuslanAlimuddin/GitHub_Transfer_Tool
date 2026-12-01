@@ -83,6 +83,7 @@ class ApplicationHost:
         self.retention_days = retention_days
         self.state = HostState.NEW
         self.guard = None
+        self._guard_acquired = False
         self.journal: SQLiteRecoveryJournal | None = None
         self.bootstrap: RecoveryBootstrap | None = None
         self.restored_operations = ()
@@ -130,6 +131,7 @@ class ApplicationHost:
             # V9 processes from migrating, restoring, or pruning concurrently.
             self.guard = self._guard_factory()
             self.guard.acquire()
+            self._guard_acquired = True
 
             self.bootstrap = self._bootstrap_factory(self.database_path, self.coordinator)
             self.journal = self.bootstrap.journal
@@ -221,10 +223,13 @@ class ApplicationHost:
     def _release_guard(self) -> None:
         guard = self.guard
         if guard is not None:
-            # Retain the handle if close fails so a later shutdown attempt can
-            # retry; never forget ownership while the OS guard may still exist.
-            guard.close()
+            # A failed acquire never owns the OS mutex. Do not call close on an
+            # unowned guard: injected/native backends may treat that as invalid.
+            # Retain acquired ownership if close fails so shutdown can retry.
+            if self._guard_acquired:
+                guard.close()
             self.guard = None
+            self._guard_acquired = False
 
     def shutdown(
         self,
