@@ -88,6 +88,21 @@ class RecoveryCenterPresentationTests(unittest.TestCase):
         )
         self.assertIn("JANGAN ulangi", view.operations[1].outcome_warning)
 
+    def test_unavailable_journal_never_looks_like_an_empty_recovery_list(self):
+        view = build_recovery_center_view(make_report(
+            journal_available=False,
+            journal_error_code="JOURNAL_READ_OR_INTEGRITY_FAILURE",
+            unresolved_operations=(),
+            next_action="KEEP_MUTATIONS_DISABLED_AND_REPAIR_JOURNAL",
+        ))
+        self.assertEqual(
+            view.summary,
+            "Daftar operasi belum dapat dipastikan karena journal tidak tersedia.",
+        )
+        self.assertEqual(view.empty_state_message, "")
+        self.assertEqual(view.journal_status_label, "Tidak tersedia atau gagal dibaca")
+        self.assertEqual(view.available_actions, ())
+
     def test_empty_recovery_state_and_non_ready_host_are_explained(self):
         view = build_recovery_center_view(make_report(
             host_state="stopping",
