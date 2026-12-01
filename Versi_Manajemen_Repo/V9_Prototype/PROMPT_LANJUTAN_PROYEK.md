@@ -1590,3 +1590,31 @@ Audit race final lifecycle desktop pada event loop:
 
 Kalimat pemanggil:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 49. Audit race final lifecycle desktop pada event loop, termasuk close berulang, callback after terlambat, status UI setelah destroy, retry cleanup, timeout, dan worker yang masih hidup. Tambahkan regression tests pada Checkpoint 50. Jangan tambahkan halaman Recovery Center atau GitHub transport nyata.”**
+
+
+## Checkpoint 50 — audit race final lifecycle desktop (1 Desember 2026)
+
+Baca:
+- `AUDIT_FINAL_LIFECYCLE_RACE_V9.md`
+- bagian 27 pada `STATUS_AUDIT_TERKINI.md`
+
+Cakupan dan hasil:
+- Audit close berulang pada seluruh state desktop, callback after terlambat, status UI setelah destroy, retry cleanup, timeout, dan worker shutdown yang masih hidup.
+- Regression tests baru memastikan close berulang saat STARTING/CLOSING tidak memulai shutdown atau destroy ganda.
+- Regression test controller memastikan close berulang saat worker shutdown masih hidup tidak membuat worker/deadline kedua.
+- Root adapter telah memiliki pengaman callback after setelah destroy, destroy idempotent, serta pembatasan main thread.
+- Worker yang belum selesai tetap membuat root/resources dipertahankan; tidak ada forced thread termination.
+- GUI display test Windows belum dilakukan.
+- CI Checkpoint 50 harus diperiksa sampai log Ubuntu dan Windows lengkap sebelum status akhir ditetapkan.
+
+### Tugas berikutnya — setelah Checkpoint 50 terverifikasi
+Lanjutkan secara terpisah ke **audit kontrak UI Recovery Center**, bukan langsung membangun halaman:
+1. Petakan informasi diagnostics/presentation yang boleh ditampilkan dan batas redaksi.
+2. Rancang state UI untuk SAFE_MODE, journal corrupt, operasi unresolved, remote outcome unknown, refresh, dan CLOSE_BLOCKED.
+3. Pastikan UI hanya menerima RecoveryDiagnosticsPort/client dan view model read-only; jangan memberi akses langsung ke host, coordinator, journal, service, worker queue, atau executor.
+4. Tetapkan interaksi manual recovery sebagai desain saja; jangan implementasikan aksi yang mengubah journal atau mengulang operasi.
+5. Jangan mengaktifkan GitHub HTTP/API transport, credentials, atau remote side effects.
+6. Jangan mengubah V8 atau merge ke main tanpa persetujuan eksplisit.
+
+Kalimat pemanggil:
+**“Lanjutkan proyek GitHub Transfer Tool V9 setelah Checkpoint 50. Periksa hasil CI final dan commit terbaru, lalu audit kontrak UI Recovery Center: state, data read-only, redaksi, refresh, SAFE_MODE, journal corrupt, unresolved operation, remote outcome unknown, dan CLOSE_BLOCKED. Jangan implementasikan aksi recovery yang memutasi data dan jangan aktifkan GitHub transport nyata.”**
