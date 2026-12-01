@@ -2617,3 +2617,34 @@ Run [46554533860](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/action
 
 ### Langkah berikutnya
 Audit final race lifecycle desktop pada event loop: startup/close request, callback polling, status callback, dan destroy. Tetap pertahankan satu Tk root/mainloop dan jangan mengaktifkan GitHub transport nyata.
+
+
+## 27. Checkpoint 50 — audit race final lifecycle desktop
+
+Status: **MENUNGGU VERIFIKASI CI UBUNTU + WINDOWS**  
+Dokumen audit: `AUDIT_FINAL_LIFECYCLE_RACE_V9.md`
+
+### Cakupan audit
+- Close berulang pada START_SCHEDULED, STARTING, RUNNING, STARTUP_BLOCKED, CLOSING, dan CLOSE_BLOCKED.
+- Callback event-loop yang terlambat, status UI setelah root dihancurkan, serta destroy idempotent.
+- Retry cleanup, timeout, worker shutdown yang masih hidup, dan larangan membuat worker shutdown kedua selama CLOSING.
+
+### Hasil
+- Jalur lifecycle yang ada telah diperiksa; root adapter mengabaikan callback after yang sudah antre setelah destroy dan memastikan destroy idempotent.
+- Controller menggunakan token timer/generation agar callback polling lama tidak memengaruhi timer atau tampilan baru.
+- Close berulang selama STARTING dikoaleskan menjadi deferred-close; selama CLOSING diabaikan; retry hanya dibuka kembali setelah status blocked.
+- Jika worker shutdown belum selesai, aplikasi tetap CLOSING dan mempertahankan root/resources. Thread tidak dipaksa dihentikan.
+- Belum ditemukan kebutuhan perubahan implementasi lifecycle pada tahap ini; Checkpoint 50 menambah regression coverage dan audit dokumentasi.
+
+### Regression tests baru
+- `tests/test_desktop_bootstrap.py`: close berulang saat STARTING dan CLOSING tidak memicu shutdown/destroy ganda.
+- `tests/test_recovery_center_tk_controller.py`: close berulang saat worker shutdown masih hidup tidak membuat worker atau deadline kedua.
+
+### Batas
+- Pengujian fake-root/headless, bukan GUI display test Windows.
+- Worker yang macet tanpa pernah mengembalikan hasil tetap membuat aplikasi menunggu di CLOSING. Ini mempertahankan keselamatan resources, tetapi belum memiliki watchdog status terpisah.
+- Tidak ada Recovery Center page atau GitHub transport nyata.
+- V8 tidak diubah; tidak merge ke main.
+
+### Langkah berikutnya
+Tunggu CI Ubuntu dan Windows, periksa log lengkap serta jumlah tes/compileall, lalu finalisasi Checkpoint 50. Setelah itu, rencanakan audit/kontrak UI Recovery Center secara terpisah tanpa mengaktifkan transport GitHub.
