@@ -2548,3 +2548,30 @@ Audit startup UX dan failure paths:
 4. Tambahkan regression tests untuk failure path yang ditemukan.
 5. Jika lingkungan Windows tersedia, lakukan GUI smoke test nyata tanpa mengklaim hasil sebelum bukti tersedia.
 6. Belum membuat Recovery Center page atau GitHub transport nyata.
+
+
+## 25. Checkpoint 48 — audit startup UX dan failure paths
+
+Status: **PERBAIKAN + REGRESSION TEST DITAMBAHKAN; MENUNGGU VERIFIKASI CI FINAL**  
+Dokumen audit: `AUDIT_STARTUP_FAILURE_PATHS_V9.md`
+
+### Temuan yang diperbaiki
+1. **Factory gagal sebelum WM_DELETE_WINDOW terpasang:** entrypoint sekarang memasang fallback close segera setelah root adapter dibuat, sebelum shell factory maupun application factory. Jika shell/application factory gagal, root tetap dapat ditutup. Jika application factory gagal, status bar menampilkan pesan umum dan bootstrap tidak dimulai.
+2. **Serah-terima close handler:** adapter dapat mengganti callback fallback dengan coordinated shutdown tanpa mendaftarkan protokol WM_DELETE_WINDOW kedua kali.
+3. **Konflik single-instance:** ApplicationHost kini hanya memanggil close pada guard yang benar-benar berhasil diakuisisi. Proses kedua yang gagal memperoleh mutex tidak boleh mencoba melepas mutex proses pertama.
+4. **Journal corrupt dan diagnostics failure:** audit mengonfirmasi jalur fail-closed yang sudah ada: journal tidak dianggap kosong/ditimpa, SAFE_MODE diaktifkan, UI/worker tidak diaktifkan sebelum recovery, dan cleanup gagal mempertahankan root/guard untuk retry.
+
+### File kode dan tes
+- Diubah: `engine_v9/tkinter_root_adapter.py`, `engine_v9/desktop_bootstrap.py`, `engine_v9/application_host.py`, `GitHub_Transfer_Tool_V9_UI_Prototype.py`.
+- Tes diubah/ditambah: `tests/test_tkinter_root_adapter.py`, `tests/test_application_host.py`, `tests/test_desktop_entrypoint.py`.
+- Tes regresi mencakup factory/shell failure, early close handler, handler handoff, dan mutex contention.
+- CI akhir dan compileall belum dinyatakan lulus sampai run untuk commit akhir diperiksa.
+
+### Batas
+- Fake-root/headless tests bukan GUI display test Windows.
+- Konflik mutex memakai backend simulasi, bukan dua proses desktop native.
+- Tidak ada halaman Recovery Center atau GitHub transport/API nyata.
+- V8 tidak diubah; tidak ada merge ke main.
+
+### Langkah berikutnya
+Periksa CI Ubuntu + Windows untuk commit akhir Checkpoint 48, baca log lengkap dan hitung tes; jika keduanya lulus, perbarui status final dan lanjutkan audit UX tanpa menambah Recovery Center page.
