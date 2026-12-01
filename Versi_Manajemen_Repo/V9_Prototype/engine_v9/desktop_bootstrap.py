@@ -48,6 +48,7 @@ class AsyncDesktopBootstrap:
         *,
         on_ready: Callable[[], object] = lambda: None,
         on_blocked: Callable[[str], object] = lambda message: None,
+        on_closing: Callable[[str], object] = lambda message: None,
         poll_interval_ms: int = 25,
         thread_factory=Thread,
     ):
@@ -62,6 +63,7 @@ class AsyncDesktopBootstrap:
         self._application = application
         self._on_ready = on_ready
         self._on_blocked = on_blocked
+        self._on_closing = on_closing
         self._poll_interval_ms = poll_interval_ms
         self._thread_factory = thread_factory
         self._main_thread_id = get_ident()
@@ -176,6 +178,7 @@ class AsyncDesktopBootstrap:
                     return
                 self._state = DesktopBootstrapState.RUNNING
                 if self._close_requested:
+                    self._on_closing("Startup selesai. Menutup aplikasi dengan aman...")
                     self._application.begin_shutdown()
                     self._state = DesktopBootstrapState.CLOSING
                 else:
@@ -216,9 +219,11 @@ class AsyncDesktopBootstrap:
             return
         if state is DesktopBootstrapState.STARTUP_BLOCKED:
             self._state = DesktopBootstrapState.CLOSING
+            self._on_closing("Mencoba kembali cleanup startup. Jangan matikan proses secara paksa...")
             self._start_worker("partial_cleanup")
             return
         if state in {DesktopBootstrapState.RUNNING, DesktopBootstrapState.CLOSE_BLOCKED}:
+            self._on_closing("Menutup aplikasi dengan aman. Resources lokal sedang diperiksa...")
             self._application.begin_shutdown()
             self._state = DesktopBootstrapState.CLOSING
             return
