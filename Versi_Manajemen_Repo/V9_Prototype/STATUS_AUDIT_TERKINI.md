@@ -2621,7 +2621,7 @@ Audit final race lifecycle desktop pada event loop: startup/close request, callb
 
 ## 27. Checkpoint 50 — audit race final lifecycle desktop
 
-Status: **MENUNGGU VERIFIKASI CI UBUNTU + WINDOWS**  
+Status: **LULUS CI UBUNTU + WINDOWS; GUI DISPLAY TEST BELUM DILAKUKAN**  
 Dokumen audit: `AUDIT_FINAL_LIFECYCLE_RACE_V9.md`
 
 ### Cakupan audit
@@ -2639,6 +2639,11 @@ Dokumen audit: `AUDIT_FINAL_LIFECYCLE_RACE_V9.md`
 ### Regression tests baru
 - `tests/test_desktop_bootstrap.py`: close berulang saat STARTING dan CLOSING tidak memicu shutdown/destroy ganda.
 - `tests/test_recovery_center_tk_controller.py`: close berulang saat worker shutdown masih hidup tidak membuat worker atau deadline kedua.
+
+### CI final
+- Run [46556076062](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46556076062), commit `53556273883780f1b2975c4ee99503c411b0af51`: Ubuntu 293 tests (292 passed, 1 skipped); Windows 293/293 passed; compileall sukses kedua OS.
+- Run [46556101426](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46556101426), commit `b12b2ec1510faf378d0a422704039f86988be2f0`: Ubuntu 294 tests (293 passed, 1 skipped); Windows 294/294 passed; compileall sukses kedua OS.
+- Kedua run dan seluruh job Ubuntu/Windows SUCCESS.
 
 ### Batas
 - Pengujian fake-root/headless, bukan GUI display test Windows.
