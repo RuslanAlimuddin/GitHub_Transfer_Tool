@@ -1548,10 +1548,15 @@ Regression tests:
 - `tests/test_application_host.py`
 - `tests/test_desktop_entrypoint.py`
 
+### Hasil verifikasi final
+Run [46548881936](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46548881936), commit kode `75e5313fb7146bcd6d71ba0e856f9efa91ec2f6c`:
+- Ubuntu 286 tests: 285 passed, 1 skipped; compileall sukses.
+- Windows 286/286 passed; compileall sukses.
+- Kedua job SUCCESS. GUI display test tetap belum dilakukan.
+
 ### Langkah langsung berikutnya
-1. Periksa CI Ubuntu dan Windows untuk commit akhir Checkpoint 48.
-2. Verifikasi jumlah tes, status semua job, dan compileall dari log; jangan menyatakan lulus jika hanya salah satu platform berhasil.
-3. Jika ada kegagalan, baca log job dan perbaiki sebelum menutup checkpoint.
-4. Setelah CI final lulus, lakukan audit status bar pada startup sukses, startup blocked, dan cleanup retry; tetap gunakan fake-root untuk automated test dan jangan menyebutnya GUI display test.
-5. Jangan menambah halaman Recovery Center, GitHub transport/API, credentials, atau remote side effect.
-6. Jangan mengubah V8 atau merge ke main tanpa persetujuan eksplisit.
+1. Audit konsistensi status bar untuk startup sukses, STARTUP_BLOCKED, CLOSE_BLOCKED, dan cleanup retry. Pastikan status lama tidak tertinggal setelah retry berhasil.
+2. Tambahkan regression tests untuk transisi status pada fake-root harness.
+3. Periksa ulang apakah failure path menampilkan pesan generik yang cukup jelas tanpa exception/path lokal.
+4. Jangan menambah halaman Recovery Center, GitHub transport/API, credentials, atau remote side effect.
+5. Jangan mengubah V8 atau merge ke main tanpa persetujuan eksplisit.
