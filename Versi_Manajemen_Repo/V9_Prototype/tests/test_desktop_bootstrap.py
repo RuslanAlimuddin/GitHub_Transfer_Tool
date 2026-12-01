@@ -85,11 +85,13 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
         self.app = RecoveryCenterApplication(self.root, self.host)
         self.ready = []
         self.blocked = []
+        self.closing = []
         self.bootstrap = AsyncDesktopBootstrap(
             self.root,
             self.app,
             on_ready=lambda: self.ready.append(threading.get_ident()),
             on_blocked=lambda message: self.blocked.append((message, threading.get_ident())),
+            on_closing=lambda message: self.closing.append((message, threading.get_ident())),
             poll_interval_ms=2,
         )
 
@@ -179,6 +181,35 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
         self.assertEqual(attempts, ["attempt", "attempt"])
         self.assertFalse(self.guard.is_held)
         self.assertEqual(self.root.destroy_thread, self.main_thread)
+
+    def test_status_changes_to_closing_before_normal_shutdown_and_retry(self):
+        self.bootstrap.start()
+        self.root.fire_one()
+        self.pump_until(lambda: self.bootstrap.state is DesktopBootstrapState.RUNNING)
+        self.root.close()
+        self.assertTrue(self.closing)
+        self.assertIn("Menutup aplikasi", self.closing[-1][0])
+        self.pump_until(lambda: self.root.destroyed)
+
+    def test_startup_cleanup_retry_announces_retry_and_reports_blocked_again(self):
+        self.app._diagnostics_factory = lambda host: (_ for _ in ()).throw(RuntimeError("private diagnostic detail"))
+        original_shutdown = self.host.shutdown
+        attempts = []
+
+        def fail_once(*args, **kwargs):
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise RuntimeError("private cleanup detail")
+            return original_shutdown(*args, **kwargs)
+
+        self.host.shutdown = fail_once
+        self.bootstrap.start()
+        self.root.fire_one()
+        self.pump_until(lambda: self.bootstrap.state is DesktopBootstrapState.STARTUP_BLOCKED)
+        self.root.close()
+        self.assertIn("Mencoba kembali cleanup startup", self.closing[-1][0])
+        self.pump_until(lambda: self.root.destroyed)
+        self.assertEqual(len(attempts), 2)
 
     def test_all_root_callbacks_and_destroy_remain_on_main_thread(self):
         self.bootstrap.start()
