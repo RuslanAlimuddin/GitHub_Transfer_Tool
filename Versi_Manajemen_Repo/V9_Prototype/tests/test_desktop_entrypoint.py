@@ -107,8 +107,8 @@ class DesktopEntrypointSmokeTests(unittest.TestCase):
             events,
             [
                 "root_created",
-                "shell_created",
                 "close_handler_installed",
+                "shell_created",
                 "status",
                 "application_created",
                 "after_0",
@@ -116,6 +116,28 @@ class DesktopEntrypointSmokeTests(unittest.TestCase):
             ],
         )
         self.assertEqual(len(composition), 4)
+
+    def test_safe_close_handler_exists_before_shell_factory_failure(self):
+        events = []
+        root = FakeRoot(events)
+
+        def fail_shell(_root):
+            events.append("shell_factory_failed")
+            raise RuntimeError("injected shell construction failure")
+
+        shell, adapter, application, bootstrap = ui.launch_desktop(
+            root,
+            shell_factory=fail_shell,
+            application_factory=lambda port: self.fail("application factory must not run"),
+            bootstrap_factory=FakeBootstrap,
+        )
+        self.assertIsNone(shell)
+        self.assertIsNone(application)
+        self.assertIsNone(bootstrap)
+        self.assertLess(events.index("close_handler_installed"), events.index("shell_factory_failed"))
+        root.protocols["WM_DELETE_WINDOW"]()
+        self.assertTrue(adapter.destroyed)
+        self.assertTrue(root.destroyed)
 
     def test_safe_close_handler_is_installed_before_application_factory(self):
         events = []
