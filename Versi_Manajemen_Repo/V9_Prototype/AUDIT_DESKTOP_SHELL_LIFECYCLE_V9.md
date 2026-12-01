@@ -101,3 +101,12 @@ Rancang bootstrap desktop yang aman:
 5. Rancang close-blocked message UI tanpa membuka akses ke internal engine.
 6. Tambahkan fake-root tests untuk startup close request, startup exception, dan retry.
 7. Jangan menambahkan Recovery Center page atau GitHub transport nyata.
+
+
+## Checkpoint 47 — entrypoint lifecycle wired
+
+Entry point sekarang memanggil satu runner `run_desktop()` yang membuat satu Tk root, satu shell, mengintegrasikan `TkinterRootLifecycleAdapter` + `AsyncDesktopBootstrap`, dan memanggil satu mainloop. Startup core/recovery diluncurkan dari `root.after(0)` ke worker. Status startup/sukses/blocked ditampilkan melalui status bar yang sudah ada. Skin/theme rebuild tetap mempertahankan root dan halaman aktif.
+
+Smoke tests headless berada di `tests/test_desktop_entrypoint.py`. CI run 46547381710: Ubuntu 283 tests (282 pass/1 skip), Windows 283/283, compileall kedua OS lulus. GUI/display test belum dilakukan. Tidak ada Recovery Center page, GitHub transport nyata, V8 change, atau main merge.
+
+Lihat `DESAIN_INTEGRASI_ENTRYPOINT_DESKTOP_V9.md`. Berikutnya audit failure paths startup dan retry pada Checkpoint 48.
