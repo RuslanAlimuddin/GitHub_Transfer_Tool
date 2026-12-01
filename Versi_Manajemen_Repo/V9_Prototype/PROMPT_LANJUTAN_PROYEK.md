@@ -1605,7 +1605,8 @@ Cakupan dan hasil:
 - Root adapter telah memiliki pengaman callback after setelah destroy, destroy idempotent, serta pembatasan main thread.
 - Worker yang belum selesai tetap membuat root/resources dipertahankan; tidak ada forced thread termination.
 - GUI display test Windows belum dilakukan.
-- CI Checkpoint 50 harus diperiksa sampai log Ubuntu dan Windows lengkap sebelum status akhir ditetapkan.
+- CI Run [46556076062](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46556076062): Ubuntu 293 tests (292 pass, 1 skip), Windows 293/293; compileall sukses.
+- CI Run [46556101426](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46556101426): Ubuntu 294 tests (293 pass, 1 skip), Windows 294/294; compileall sukses. Semua job SUCCESS.
 
 ### Tugas berikutnya — setelah Checkpoint 50 terverifikasi
 Lanjutkan secara terpisah ke **audit kontrak UI Recovery Center**, bukan langsung membangun halaman:
