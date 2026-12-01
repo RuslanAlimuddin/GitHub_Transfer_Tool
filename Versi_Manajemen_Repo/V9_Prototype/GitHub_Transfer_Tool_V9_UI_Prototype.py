@@ -9,6 +9,10 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from datetime import datetime
 
+from engine_v9.desktop_application_factory import create_default_v9_application
+from engine_v9.desktop_bootstrap import AsyncDesktopBootstrap
+from engine_v9.tkinter_root_adapter import TkinterRootLifecycleAdapter
+
 APP_TITLE = "GitHub Transfer Tool — Prototype"
 VERSION = "V9 UI Prototype"
 
@@ -44,6 +48,10 @@ class TransferToolPrototype:
         self._build_style()
         self._build_shell()
         self.show_page("Dashboard")
+
+    def set_lifecycle_status(self, message):
+        """Update the existing status bar; callers must be on the Tk main thread."""
+        self.status_var.set(message)
 
     def palette(self):
         palettes = {
@@ -668,10 +676,37 @@ class TransferToolPrototype:
             messagebox.showinfo("Simulasi", "Dialog pemulihan selesai. Tidak ada data yang berubah.")
 
 
+def launch_desktop(
+    root,
+    *,
+    shell_factory=TransferToolPrototype,
+    application_factory=create_default_v9_application,
+    bootstrap_factory=AsyncDesktopBootstrap,
+):
+    """Compose the existing shell with V9 lifecycle owners around one Tk root."""
+    shell = shell_factory(root)
+    root_adapter = TkinterRootLifecycleAdapter(root)
+    shell.set_lifecycle_status("Menyiapkan recovery lokal V9...")
+
+    application = application_factory(root_adapter)
+    bootstrap = bootstrap_factory(
+        root_adapter,
+        application,
+        on_ready=lambda: shell.set_lifecycle_status(
+            "Siap — recovery lokal V9 selesai. Mode GitHub masih nonaktif."
+        ),
+        on_blocked=lambda message: shell.set_lifecycle_status(message),
+    )
+    bootstrap.start()
+    return shell, root_adapter, application, bootstrap
+
+
 def main():
+    # Exactly one root, one shell, and one event loop for the desktop process.
     root = tk.Tk()
-    app = TransferToolPrototype(root)
+    launch_desktop(root)
     root.mainloop()
+
 
 if __name__ == "__main__":
     main()
