@@ -1619,3 +1619,41 @@ Lanjutkan secara terpisah ke **audit kontrak UI Recovery Center**, bukan langsun
 
 Kalimat pemanggil:
 **“Lanjutkan proyek GitHub Transfer Tool V9 setelah Checkpoint 50. Periksa hasil CI final dan commit terbaru, lalu audit kontrak UI Recovery Center: state, data read-only, redaksi, refresh, SAFE_MODE, journal corrupt, unresolved operation, remote outcome unknown, dan CLOSE_BLOCKED. Jangan implementasikan aksi recovery yang memutasi data dan jangan aktifkan GitHub transport nyata.”**
+
+
+## Checkpoint 51 — audit kontrak UI Recovery Center (1 Desember 2026)
+
+Baca:
+- `AUDIT_KONTRAK_UI_RECOVERY_CENTER_V9.md`
+- bagian 28 pada `STATUS_AUDIT_TERKINI.md`
+- `DESAIN_RECOVERY_CENTER_V9.md`
+- `DESAIN_INTEGRASI_RECOVERY_CENTER_V9.md`
+
+Hasil:
+- State host/application, SAFE_MODE, journal, unresolved operation, remote outcome, refresh, dan CLOSE_BLOCKED telah dipetakan.
+- READY harus dipisahkan dari izin menjalankan job; READY + SAFE_MODE tetap berarti pekerjaan diblokir.
+- Journal unavailable tidak boleh ditampilkan sebagai daftar operasi kosong.
+- Bug empty-state diperbaiki di `engine_v9/recovery_center_presentation.py`; regression test ditambahkan.
+- Remote outcome unknown harus selalu memperingatkan jangan ulangi otomatis.
+- UI perlu status refresh LOADING/LOADED/ERROR/STALE; timestamp snapshot belum tersedia.
+- `RecoveryDiagnosticsPort` saat ini juga mengekspos shutdown kepada client UI. Sebelum integrasi, pisahkan read-only port untuk page controller dari lifecycle port internal.
+- Identifier/resource text perlu pembatasan panjang dan karakter kontrol.
+- Belum membuat halaman GUI atau aksi recovery.
+
+CI:
+- Run [46557591763](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46557591763): Ubuntu 294 tests (293 pass, 1 skip); Windows 294/294; compileall sukses.
+- Run [46557595895](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46557595895): Ubuntu 295 tests (294 pass, 1 skip); Windows 295/295; compileall sukses. Semua job SUCCESS.
+
+### Tugas berikutnya — Checkpoint 52
+Hardening kontrak UI sebelum integrasi:
+1. Pisahkan read port UI dan lifecycle shutdown port.
+2. Validasi format/panjang operation ID, repository key, branch, serta karakter kontrol.
+3. Tambahkan refresh state dan snapshot timestamp; pertahankan view lama sebagai STALE jika refresh gagal.
+4. Tambahkan tes READY+SAFE_MODE, journal error, stale result, identifier, dan least privilege.
+5. Jangan buat halaman GUI sebelum kontrak ini lulus.
+6. Jangan implementasikan retry/reconcile/release/restore atau aksi yang mengubah journal.
+7. Jangan aktifkan GitHub HTTP/API, credentials, atau remote side effects.
+8. Jangan ubah V8 atau merge ke main tanpa persetujuan eksplisit.
+
+Kalimat pemanggil:
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 51. Periksa commit dan CI terbaru, lalu hardening kontrak UI Recovery Center: pisahkan read port dan lifecycle port, validasi identifier/resource, tambahkan refresh state serta timestamp snapshot, dan regression tests untuk READY+SAFE_MODE, journal unavailable, stale result, serta least privilege. Jangan buat halaman GUI atau aksi recovery dan jangan aktifkan GitHub transport nyata.”**
