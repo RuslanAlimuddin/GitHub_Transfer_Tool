@@ -2653,3 +2653,50 @@ Dokumen audit: `AUDIT_FINAL_LIFECYCLE_RACE_V9.md`
 
 ### Langkah berikutnya
 Tunggu CI Ubuntu dan Windows, periksa log lengkap serta jumlah tes/compileall, lalu finalisasi Checkpoint 50. Setelah itu, rencanakan audit/kontrak UI Recovery Center secara terpisah tanpa mengaktifkan transport GitHub.
+
+
+## 28. Checkpoint 51 — audit kontrak UI Recovery Center
+
+Status: **LULUS CI UBUNTU + WINDOWS; HALAMAN GUI BELUM DIBUAT**  
+Dokumen: `AUDIT_KONTRAK_UI_RECOVERY_CENTER_V9.md`
+
+### Audit kontrak
+- Memetakan state host/application, SAFE_MODE, status journal, unresolved operation, remote outcome, refresh, serta CLOSE_BLOCKED.
+- Menegaskan lifecycle READY berbeda dari izin menjalankan pekerjaan: READY + SAFE_MODE tetap harus terlihat sebagai kondisi diblokir.
+- Menetapkan refresh sebagai pembacaan snapshot lokal saja, bukan retry atau verifikasi remote.
+- Memastikan remote outcome unknown selalu memberi peringatan jangan mengulang operasi secara otomatis.
+- Menetapkan status refresh IDLE/LOADING/LOADED/ERROR/STALE/CLOSING/CLOSED; timestamp snapshot dan penanda stale masih perlu ditambahkan sebelum UI menampilkan waktu pembaruan.
+- Menemukan bahwa `RecoveryDiagnosticsPort` mengekspos `shutdown(deadline)` ke client UI meski controller halaman hanya memerlukan request/poll. Rekomendasi: pisahkan read port UI dari lifecycle port internal sebelum integrasi.
+- Mencatat perlunya batas panjang/karakter untuk operation ID dan resource text sebelum ditampilkan.
+- CLOSE_BLOCKED tetap menjadi state lifecycle aplikasi/status bar, bukan disimpulkan dari isi journal.
+
+### Perbaikan presentasi
+Ditemukan bug: ketika journal tidak tersedia, view-model masih dapat menampilkan empty-state seolah tidak ada operasi recovery. Diperbaiki:
+- Summary sekarang menyatakan daftar operasi belum dapat dipastikan.
+- Empty-state tidak ditampilkan jika journal unavailable.
+- Ditambahkan regression test `test_unavailable_journal_never_looks_like_an_empty_recovery_list`.
+
+### File
+- Diubah: `engine_v9/recovery_center_presentation.py`
+- Tes: `tests/test_recovery_center_presentation.py`
+- Audit: `AUDIT_KONTRAK_UI_RECOVERY_CENTER_V9.md`
+
+### CI final
+- Run [46557591763](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46557591763), commit `42ee07ef3dc7e8c3775fdd9eb0ff6195fa47808f`: Ubuntu 294 tests (293 passed, 1 skipped); Windows 294/294; compileall sukses.
+- Run [46557595895](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46557595895), commit `01d51c3387a2325dce3c12dbf5a7db8d155a41a9`: Ubuntu 295 tests (294 passed, 1 skipped); Windows 295/295; compileall sukses.
+- Kedua run dan seluruh job Ubuntu/Windows SUCCESS.
+
+### Batas
+- Tidak membuat halaman Recovery Center.
+- Tidak ada aksi retry/reconcile/release/restore atau mutasi journal.
+- Tidak ada GitHub HTTP/API, credentials, atau remote side effect.
+- V8 tidak diubah; tidak merge ke main.
+- GUI display test belum dilakukan.
+
+### Langkah berikutnya — Checkpoint 52
+Hardening kontrak sebelum integrasi GUI:
+1. Pisahkan read port UI dari lifecycle shutdown port.
+2. Validasi format dan panjang operation ID, repository key, dan branch; tangani karakter kontrol tanpa menampilkan data mentah berbahaya.
+3. Tambahkan status refresh dan waktu pengamatan snapshot secara eksplisit; pertahankan view terakhir sebagai STALE saat refresh gagal.
+4. Tambahkan regression tests READY+SAFE_MODE, journal error, stale result, identifier, dan least privilege.
+5. Setelah kontrak lolos, baru implementasikan satu halaman Recovery Center bersama untuk semua skin.
