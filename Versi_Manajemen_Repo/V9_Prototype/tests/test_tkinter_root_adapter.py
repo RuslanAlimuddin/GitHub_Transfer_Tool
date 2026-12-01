@@ -70,6 +70,14 @@ class TkinterRootLifecycleAdapterTests(unittest.TestCase):
             self.adapter.install_close_handler(lambda: None)
         self.assertEqual(self.root.protocol_calls, ["WM_DELETE_WINDOW"])
 
+    def test_close_handler_can_be_safely_replaced_without_second_protocol_registration(self):
+        events = []
+        self.adapter.install_close_handler(lambda: events.append("fallback"))
+        self.adapter.set_close_handler(lambda: events.append("bootstrap"))
+        self.root.protocols["WM_DELETE_WINDOW"]()
+        self.assertEqual(events, ["bootstrap"])
+        self.assertEqual(self.root.protocol_calls, ["WM_DELETE_WINDOW"])
+
     def test_destroy_is_idempotent_and_disables_scheduling(self):
         self.adapter.destroy()
         self.adapter.destroy()
