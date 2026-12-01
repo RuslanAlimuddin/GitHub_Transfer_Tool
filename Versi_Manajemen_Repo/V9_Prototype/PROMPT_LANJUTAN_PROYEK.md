@@ -1489,3 +1489,38 @@ Audit/wire lifecycle bootstrap ke desktop entrypoint:
 
 Kalimat pemanggil:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 46. Audit dan integrasikan asynchronous bootstrap ke entrypoint desktop dengan satu Tk root, satu shell, satu mainloop, serta smoke harness lifecycle dan skin/page rebuild pada Checkpoint 47. Jangan tambahkan halaman Recovery Center atau GitHub transport nyata.”**
+
+
+## Checkpoint 47 — entrypoint desktop wired (1 Desember 2026)
+
+Desain: `DESAIN_INTEGRASI_ENTRYPOINT_DESKTOP_V9.md`  
+Commit kode diuji: `dd5435290bcce1a8be6dc0e268687bcecae7a21c`  
+CI: https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46547381710
+
+Perubahan:
+- Entry `GitHub_Transfer_Tool_V9_UI_Prototype.py` sekarang memakai `launch_desktop()` dan `run_desktop()`.
+- Tetap satu Tk root, satu shell, satu mainloop.
+- Shell dibuat di main thread, root adapter membungkus root yang sama, composition dibuat melalui default factory.
+- Bootstrap memasang WM_DELETE_WINDOW lalu menjadwalkan startup dengan after(0).
+- Status bar menunjukkan startup lokal, selesai, atau cleanup blocked.
+- Core startup/recovery berjalan di worker; controller Tk dipasang di main thread.
+- Tidak ada GitHub API/HTTP/credentials atau remote side effects.
+
+Tes baru `tests/test_desktop_entrypoint.py`: urutan root/shell/close-handler/after/mainloop, skin rebuild, theme rebuild, invalid skin. Fake root/headless; GUI display belum diuji.
+
+CI 46547381710:
+- Ubuntu 283 tests: 282 pass, 1 skip.
+- Windows 283/283 pass.
+- compileall sukses kedua OS.
+- Kedua job SUCCESS.
+
+### Batasan
+- Recovery Center page belum dibuat.
+- Belum ada GUI/display smoke test nyata.
+- V8 tidak diubah; tidak merge ke main.
+
+### Tugas berikutnya — Checkpoint 48
+Audit startup UX dan kegagalan: LOCALAPPDATA hilang, journal corrupt, single-instance conflict, diagnostics failure, retry cleanup/shutdown, dan status bar stale. Tambahkan regression tests. Periksa juga startup factory failure sebelum handler terpasang. GUI Windows hanya diuji jika lingkungan tersedia. Jangan buat Recovery Center page atau GitHub transport nyata.
+
+Kalimat pemanggil:
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 47. Audit startup UX dan seluruh failure path (LOCALAPPDATA, journal corrupt, single-instance conflict, diagnostics failure, retry cleanup/shutdown), perbaiki temuan dengan regression tests pada Checkpoint 48. Jangan tambahkan halaman Recovery Center atau GitHub transport nyata.”**
