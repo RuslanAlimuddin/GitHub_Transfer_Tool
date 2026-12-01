@@ -138,9 +138,10 @@ class ApplicationHostTests(unittest.TestCase):
         )
         with self.assertRaises(ApplicationStartupError):
             host.start()
-        self.assertEqual(events, ["guard_acquire", "guard_release"])
+        self.assertEqual(events, ["guard_acquire"])
         self.assertFalse(self.path.exists())
         self.assertEqual(host.state, HostState.FAILED)
+        self.assertIsNone(host.guard)
 
     def test_worker_start_failure_stops_ui_and_releases_guard(self):
         events = []
