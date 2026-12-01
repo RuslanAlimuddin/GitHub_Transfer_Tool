@@ -197,7 +197,12 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
     else:
         footer = action_guidance
 
-    if operations:
+    if not report.journal_available:
+        # An unavailable journal is not an empty journal. Never imply that
+        # unresolved work is absent when the source of truth could not be read.
+        empty = ""
+        summary = "Daftar operasi belum dapat dipastikan karena journal tidak tersedia."
+    elif operations:
         empty = ""
         summary = f"{len(operations)} operasi memerlukan peninjauan."
     else:
