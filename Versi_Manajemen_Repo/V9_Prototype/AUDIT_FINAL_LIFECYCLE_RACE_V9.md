@@ -55,4 +55,12 @@ Tes yang sudah ada dan tetap relevan:
 
 ## Verifikasi
 
-Hasil CI harus dicatat setelah kedua job Ubuntu dan Windows selesai, termasuk jumlah tes dan hasil compileall. Checkpoint tidak dianggap final sebelum log kedua job diperiksa.
+## CI final
+
+Dua commit tes Checkpoint 50 diuji pada GitHub Actions:
+
+- Run [46556076062](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46556076062), commit `53556273883780f1b2975c4ee99503c411b0af51`: Ubuntu 293 tests (292 passed, 1 skipped), Windows 293/293 passed. Compileall sukses pada keduanya.
+- Run [46556101426](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46556101426), commit `b12b2ec1510faf378d0a422704039f86988be2f0`: Ubuntu 294 tests (293 passed, 1 skipped), Windows 294/294 passed. Compileall sukses pada keduanya.
+- Semua job Ubuntu dan Windows berstatus SUCCESS.
+
+Commit kedua menjalankan keseluruhan suite setelah kedua regression tests ditambahkan. Checkpoint 50 dinyatakan lulus CI.
