@@ -168,6 +168,22 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         self.assertEqual(events[-1], ("destroy", main_id))
         self.assertNotEqual(orchestrator.calls[0], main_id)
 
+    def test_repeated_close_while_shutdown_worker_is_alive_does_not_spawn_retry(self):
+        gate = threading.Event()
+        orchestrator = FakeOrchestrator(gate=gate)
+        controller, scheduler, diagnostics, events, _ = self.make_controller(orchestrator)
+        controller.begin_shutdown(0.01)
+        self.assertEqual(controller.state, RecoveryCenterControllerState.CLOSING)
+        controller.begin_shutdown(0.01)
+        controller.begin_shutdown(0.01)
+        self.assertEqual(len(orchestrator.calls), 1)
+        self.assertFalse(any(event[0] == "destroy" for event in events))
+        self.assertEqual(len(orchestrator.deadlines), 1)
+        gate.set()
+        self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSED)
+        self.assertEqual(len(orchestrator.calls), 1)
+        self.assertEqual(events[-1][0], "destroy")
+
     def test_shutdown_failure_keeps_root_and_retry_uses_new_deadline(self):
         orchestrator = FakeOrchestrator(failures=1)
         controller, scheduler, diagnostics, events, main_id = self.make_controller(orchestrator)
