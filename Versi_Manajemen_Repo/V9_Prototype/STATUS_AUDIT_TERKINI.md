@@ -2552,7 +2552,7 @@ Audit startup UX dan failure paths:
 
 ## 25. Checkpoint 48 — audit startup UX dan failure paths
 
-Status: **PERBAIKAN + REGRESSION TEST DITAMBAHKAN; MENUNGGU VERIFIKASI CI FINAL**  
+Status: **LULUS CI UBUNTU + WINDOWS; GUI DISPLAY TEST BELUM DILAKUKAN**  
 Dokumen audit: `AUDIT_STARTUP_FAILURE_PATHS_V9.md`
 
 ### Temuan yang diperbaiki
