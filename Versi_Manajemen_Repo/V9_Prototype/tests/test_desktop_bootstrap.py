@@ -137,6 +137,36 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
         self.assertEqual(self.root.destroy_thread, self.main_thread)
         self.assertFalse(self.guard.is_held)
 
+    def test_repeated_close_during_startup_is_coalesced_into_one_shutdown(self):
+        gate = threading.Event()
+        self.guard.gate = gate
+        self.bootstrap.start()
+        self.root.fire_one()
+        self.assertTrue(self.guard.entered.wait(1))
+        self.root.close()
+        self.root.close()
+        self.root.close()
+        self.assertTrue(self.bootstrap.close_requested_during_startup)
+        self.assertFalse(self.root.destroyed)
+        gate.set()
+        self.pump_until(lambda: self.root.destroyed)
+        self.assertEqual(self.ready, [])
+        self.assertEqual(self.root.calls.count(("destroy", self.main_thread)), 1)
+        self.assertEqual(self.bootstrap.state, DesktopBootstrapState.CLOSED)
+
+    def test_repeated_close_while_closing_does_not_start_duplicate_shutdown(self):
+        self.bootstrap.start()
+        self.root.fire_one()
+        self.pump_until(lambda: self.bootstrap.state is DesktopBootstrapState.RUNNING)
+        self.root.close()
+        self.assertEqual(self.bootstrap.state, DesktopBootstrapState.CLOSING)
+        close_messages = len(self.closing)
+        self.root.close()
+        self.root.close()
+        self.assertEqual(len(self.closing), close_messages)
+        self.pump_until(lambda: self.root.destroyed)
+        self.assertEqual(self.root.calls.count(("destroy", self.main_thread)), 1)
+
     def test_successful_startup_attaches_controller_and_calls_ready_on_main_thread(self):
         self.bootstrap.start()
         self.root.fire_one()
