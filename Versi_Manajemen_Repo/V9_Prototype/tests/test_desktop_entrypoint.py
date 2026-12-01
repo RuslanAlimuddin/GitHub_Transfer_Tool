@@ -62,11 +62,12 @@ class FakeShell:
 
 
 class FakeBootstrap:
-    def __init__(self, root_port, application, *, on_ready, on_blocked):
+    def __init__(self, root_port, application, *, on_ready, on_blocked, on_closing=lambda message: None):
         self.root_port = root_port
         self.application = application
         self.on_ready = on_ready
         self.on_blocked = on_blocked
+        self.on_closing = on_closing
 
     def start(self):
         if getattr(self.root_port, "close_handler_installed", False):
@@ -116,6 +117,26 @@ class DesktopEntrypointSmokeTests(unittest.TestCase):
             ],
         )
         self.assertEqual(len(composition), 4)
+
+    def test_application_status_callback_is_connected_to_existing_status_bar(self):
+        events = []
+        root = FakeRoot(events)
+
+        class FakeApplication:
+            def set_lifecycle_status_callback(self, callback):
+                self.status_callback = callback
+
+        app = FakeApplication()
+        shell = FakeShell(root, events)
+        result = ui.launch_desktop(
+            root,
+            shell_factory=lambda r: shell,
+            application_factory=lambda port: app,
+            bootstrap_factory=FakeBootstrap,
+        )
+        self.assertIs(result[2], app)
+        app.status_callback("Penutupan belum aman. Resources dan guard dipertahankan.")
+        self.assertEqual(shell.status_messages[-1], "Penutupan belum aman. Resources dan guard dipertahankan.")
 
     def test_safe_close_handler_exists_before_shell_factory_failure(self):
         events = []
