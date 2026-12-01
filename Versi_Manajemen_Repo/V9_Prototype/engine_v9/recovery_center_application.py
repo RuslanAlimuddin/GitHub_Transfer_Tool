@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from enum import Enum
 from typing import Callable, Protocol
+from threading import get_ident
 
 from .application_host import ApplicationHost, HostState
 from .recovery_diagnostics import RecoveryDiagnostics
@@ -58,6 +59,7 @@ class RecoveryCenterApplication:
             raise TypeError("host harus ApplicationHost.")
         self._root = root
         self._host = host
+        self._ui_thread_id = get_ident()
         self._diagnostics_factory = diagnostics_factory
         self._service_factory = service_factory
         self._on_result = on_result
@@ -90,6 +92,16 @@ class RecoveryCenterApplication:
     @property
     def startup_cleanup_error_codes(self) -> tuple[str, ...]:
         return self._startup_cleanup_error_codes
+
+    def set_lifecycle_status_callback(self, callback: Callable[[str], object]) -> None:
+        """Connect generic lifecycle feedback before startup, on the UI thread."""
+        if get_ident() != self._ui_thread_id:
+            raise RuntimeError("Callback status UI hanya boleh diatur dari main thread.")
+        if self._state is not RecoveryCenterApplicationState.NEW:
+            raise RuntimeError("Callback status harus diatur sebelum startup.")
+        if not callable(callback):
+            raise TypeError("Callback status harus callable.")
+        self._on_shutdown_blocked = callback
 
     def start(self, *, defer_ui: bool = False) -> "RecoveryCenterApplication":
         """Start durable host/diagnostics; optionally defer Tk binding to main thread."""
