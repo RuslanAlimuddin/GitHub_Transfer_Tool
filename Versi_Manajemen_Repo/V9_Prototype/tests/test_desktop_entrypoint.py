@@ -108,9 +108,9 @@ class DesktopEntrypointSmokeTests(unittest.TestCase):
             [
                 "root_created",
                 "shell_created",
+                "close_handler_installed",
                 "status",
                 "application_created",
-                "close_handler_installed",
                 "after_0",
                 "mainloop",
             ],
