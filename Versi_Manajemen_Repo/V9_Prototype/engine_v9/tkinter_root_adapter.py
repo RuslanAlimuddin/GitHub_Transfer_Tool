@@ -69,6 +69,22 @@ class TkinterRootLifecycleAdapter:
         self._root.protocol("WM_DELETE_WINDOW", self._dispatch_close)
         self._close_installed = True
 
+    def set_close_handler(self, callback: Callable[[], object]) -> None:
+        """Replace the active callback without registering WM_DELETE_WINDOW twice.
+
+        The entrypoint installs a safe root-destroy fallback before constructing
+        the application. Bootstrap later replaces that fallback with its
+        coordinated shutdown handler.
+        """
+        self._assert_main_thread()
+        if not callable(callback):
+            raise TypeError("close handler harus callable.")
+        if self._destroyed:
+            raise RuntimeError("Tidak dapat mengubah handler pada root yang sudah dihancurkan.")
+        if not self._close_installed:
+            raise RuntimeError("WM_DELETE_WINDOW handler belum dipasang.")
+        self._close_handler = callback
+
     def _dispatch_close(self) -> None:
         self._assert_main_thread()
         if self._destroyed or self._close_handler is None:
