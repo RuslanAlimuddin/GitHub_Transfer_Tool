@@ -2483,3 +2483,68 @@ Audit kesiapan entrypoint wiring:
 4. Tambahkan smoke harness urutan root → shell → close handler → after(0) → mainloop.
 5. Uji pergantian skin/halaman saat bootstrap RUNNING.
 6. Belum menambah halaman Recovery Center atau GitHub transport nyata.
+
+
+## 24. Checkpoint 47 — integrasi asynchronous bootstrap ke entrypoint desktop
+
+Status: **ENTRYPOINT WIRED + SMOKE TEST HEADLESS LULUS; GUI DISPLAY TEST BELUM DILAKUKAN**  
+Desain: `DESAIN_INTEGRASI_ENTRYPOINT_DESKTOP_V9.md`  
+CI: [46547381710](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46547381710)
+
+### A. Perubahan entrypoint
+
+File `GitHub_Transfer_Tool_V9_UI_Prototype.py`:
+- Menambahkan import `create_default_v9_application`, `AsyncDesktopBootstrap`, dan `TkinterRootLifecycleAdapter`.
+- Menambahkan `set_lifecycle_status()` untuk memperbarui status bar shell.
+- Menambahkan `launch_desktop(root)`: membangun shell satu kali, membungkus root yang sama, membuat composition, menampilkan status startup, membangun bootstrap, lalu memulai bootstrap.
+- Menambahkan `run_desktop()` sebagai runner injectable untuk pengujian.
+- `main()` hanya memanggil `run_desktop()`.
+- Runner membuat satu `tk.Tk()`, satu shell, dan satu `root.mainloop()`.
+
+Urutan runtime: root → shell → root adapter → composition factory → WM_DELETE_WINDOW → root.after(0) → mainloop. Bootstrap worker diluncurkan oleh callback after, bukan sebelum event loop.
+
+### B. Status UI dan thread boundary
+
+- Status bar menunjukkan "Menyiapkan recovery lokal V9..." selama startup.
+- Jika startup selesai: status menyatakan recovery lokal selesai dan GitHub masih nonaktif.
+- Jika cleanup tidak aman: status bar menampilkan pesan blocked generik.
+- Tidak ada detail exception, path lokal, journal, atau kredensial ditampilkan.
+- Shell dan widget tetap main-thread-only.
+- Worker startup menjalankan core composition/recovery; controller Tk dipasang dari main thread.
+- Callback host desktop tetap no-op dan tidak menyentuh Tk.
+
+### C. Pengujian baru
+
+File `tests/test_desktop_entrypoint.py`:
+1. Satu root, satu shell, satu close handler, satu after(0), satu mainloop dalam urutan yang ditentukan.
+2. Skin rebuild mempertahankan halaman aktif dan menggunakan root yang sama.
+3. Theme rebuild mempertahankan skin dan halaman aktif.
+4. Skin ID tidak dikenal tidak menyebabkan rebuild.
+
+Tes memakai fake root/headless harness. Tes ini tidak menggantikan pengujian GUI pada Windows.
+
+### D. CI final
+
+Run [46547381710](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46547381710), commit kode diuji `dd5435290bcce1a8be6dc0e268687bcecae7a21c`:
+- Ubuntu: **283 tests, 282 passed, 1 skipped**.
+- Windows: **283/283 passed**.
+- `python -m compileall -q engine_v9 tests` sukses pada kedua OS.
+- Kedua job SUCCESS.
+
+### E. Batas keselamatan
+
+- Entrypoint sekarang sudah menghubungkan bootstrap dan composition lokal, tetapi UI Recovery Center belum dibuat.
+- GUI/display Windows belum dijalankan secara langsung; smoke test hanya fake root.
+- Tidak ada GitHub HTTP/API/credentials/remote side effect.
+- Tidak ada perubahan implementasi V8.
+- Tidak ada merge ke main.
+
+### Langkah berikutnya — Checkpoint 48
+
+Audit startup UX dan failure paths:
+1. Audit startup ketika LOCALAPPDATA tidak tersedia, journal rusak, single-instance conflict, dan diagnostics failure.
+2. Pastikan retry dari STARTUP_BLOCKED/CLOSE_BLOCKED dan status bar tidak stale.
+3. Periksa potensi kegagalan saat root/application factory dibangun sebelum bootstrap handler terpasang.
+4. Tambahkan regression tests untuk failure path yang ditemukan.
+5. Jika lingkungan Windows tersedia, lakukan GUI smoke test nyata tanpa mengklaim hasil sebelum bukti tersedia.
+6. Belum membuat Recovery Center page atau GitHub transport nyata.
