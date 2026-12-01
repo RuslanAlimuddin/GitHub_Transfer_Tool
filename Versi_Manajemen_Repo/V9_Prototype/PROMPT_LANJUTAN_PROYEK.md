@@ -1560,3 +1560,33 @@ Run [46548881936](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/action
 3. Periksa ulang apakah failure path menampilkan pesan generik yang cukup jelas tanpa exception/path lokal.
 4. Jangan menambah halaman Recovery Center, GitHub transport/API, credentials, atau remote side effect.
 5. Jangan mengubah V8 atau merge ke main tanpa persetujuan eksplisit.
+
+
+## Checkpoint 49 — status bar lifecycle desktop (1 Desember 2026)
+
+Baca `AUDIT_STATUSBAR_LIFECYCLE_V9.md` dan bagian 26 pada `STATUS_AUDIT_TERKINI.md`.
+
+Perubahan:
+- Callback status lifecycle aplikasi disambungkan ke status bar shell.
+- CLOSE_BLOCKED kini terlihat; pesan tidak memuat exception, SQL, path lokal, atau credential.
+- Status "menutup aplikasi" dan "mencoba kembali cleanup startup" ditampilkan pada transisi yang tepat.
+- Setter callback dibatasi sebelum startup dan main thread.
+- Regression tests fake-root menutup celah status stale.
+
+CI run [46554533860](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46554533860), commit kode `6b45d6e2f1185f609995e3449ae3270b03cbf134`:
+- Ubuntu 291 tests: 290 pass, 1 skip.
+- Windows 291/291 pass.
+- Compileall sukses pada kedua platform; kedua job SUCCESS.
+- GUI display test belum dilakukan.
+
+### Tugas berikutnya — Checkpoint 50
+Audit race final lifecycle desktop pada event loop:
+1. Close request pada START_SCHEDULED/STARTING/RUNNING/STARTUP_BLOCKED/CLOSING/CLOSE_BLOCKED.
+2. Pastikan callback after yang terlambat tidak mengubah status atau menghancurkan root dua kali.
+3. Pastikan status UI tidak dipanggil setelah root destroy.
+4. Periksa retry cleanup, timeout, worker masih hidup, dan penutupan berulang.
+5. Tambahkan regression tests pada fake-root; GUI display test hanya jika lingkungan tersedia.
+6. Tetap satu Tk root/mainloop; jangan buat Recovery Center page atau GitHub transport nyata; jangan ubah V8 atau merge main.
+
+Kalimat pemanggil:
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 49. Audit race final lifecycle desktop pada event loop, termasuk close berulang, callback after terlambat, status UI setelah destroy, retry cleanup, timeout, dan worker yang masih hidup. Tambahkan regression tests pada Checkpoint 50. Jangan tambahkan halaman Recovery Center atau GitHub transport nyata.”**
