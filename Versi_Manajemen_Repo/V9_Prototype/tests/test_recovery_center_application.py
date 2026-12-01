@@ -118,6 +118,28 @@ class RecoveryCenterApplicationLifecycleTests(unittest.TestCase):
             time.sleep(0.002)
         self.fail("Lifecycle tidak mencapai kondisi yang diharapkan.")
 
+    def test_lifecycle_status_callback_receives_close_blocked_without_private_details(self):
+        statuses = []
+        app = self.make_app(on_blocked=lambda message: statuses.append(message))
+        app.set_lifecycle_status_callback(lambda message: statuses.append(message))
+        app.start(defer_ui=True)
+        app.attach_ui_controller()
+        app._controller_shutdown_blocked("Penutupan belum aman. Resources dan guard dipertahankan; coba tutup kembali.")
+        self.assertEqual(app.state, RecoveryCenterApplicationState.CLOSE_BLOCKED)
+        self.assertEqual(len(statuses), 1)
+        self.assertIn("Penutupan belum aman", statuses[0])
+        self.assertNotIn("RuntimeError", statuses[0])
+        self.assertNotIn(str(self.host.database_path), statuses[0])
+        app.begin_shutdown(1)
+        self.pump_until(lambda: self.root.destroyed)
+
+    def test_lifecycle_status_callback_must_be_configured_before_startup_on_ui_thread(self):
+        app = self.make_app()
+        app.start(defer_ui=True)
+        with self.assertRaises(RuntimeError):
+            app.set_lifecycle_status_callback(lambda message: None)
+        app.retry_partial_startup_cleanup()
+
     def test_startup_order_and_narrow_ui_dependency_boundary(self):
         app = self.make_app().start()
         self.assertEqual(
