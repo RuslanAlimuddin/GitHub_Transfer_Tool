@@ -2579,3 +2579,41 @@ Dokumen audit: `AUDIT_STARTUP_FAILURE_PATHS_V9.md`
 
 ### Langkah berikutnya
 Lanjutkan audit konsistensi status bar untuk startup sukses, STARTUP_BLOCKED, CLOSE_BLOCKED, dan cleanup retry. Tambahkan regression tests fake-root; jangan menyebutnya GUI display test dan jangan menambah halaman Recovery Center.
+
+
+## 26. Checkpoint 49 — konsistensi status bar lifecycle desktop
+
+Status: **LULUS CI UBUNTU + WINDOWS; GUI DISPLAY TEST BELUM DILAKUKAN**  
+Dokumen: `AUDIT_STATUSBAR_LIFECYCLE_V9.md`
+
+### Temuan
+Callback blocked dari shutdown controller sebelumnya berakhir pada `RecoveryCenterApplication._on_shutdown_blocked` yang default-nya no-op. Akibatnya status CLOSE_BLOCKED dapat tidak tampil pada status bar. Selain itu, ketika pengguna meminta retry cleanup, pesan blocked sebelumnya dapat tetap terlihat saat retry sedang berlangsung.
+
+### Perbaikan
+- `RecoveryCenterApplication.set_lifecycle_status_callback()` menghubungkan status aplikasi ke status bar. Setter hanya boleh digunakan di main thread sebelum startup.
+- Entrypoint menghubungkan callback tersebut ke `shell.set_lifecycle_status`.
+- `AsyncDesktopBootstrap` menambahkan callback `on_closing` untuk pesan penutupan normal, close saat startup selesai, dan retry cleanup startup.
+- CLOSE_BLOCKED kini diteruskan ke status bar melalui callback aplikasi. Pesan tetap generik dan tidak membocorkan exception/path/SQL/credential.
+- Status "Siap" hanya diberikan setelah startup dan attach UI controller berhasil. Retry cleanup yang berhasil menghancurkan root setelah cleanup, bukan meninggalkan status lama pada jendela.
+
+### Tes regresi
+- Callback status aplikasi hanya dapat diatur sebelum startup dan pada main thread.
+- CLOSE_BLOCKED diteruskan ke status bar tanpa detail privat.
+- Status "menutup" muncul sebelum shutdown normal.
+- Status retry cleanup muncul ketika startup blocked dicoba kembali.
+- Entrypoint menghubungkan callback aplikasi ke status bar shell.
+
+### CI final
+Run [46554533860](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/46554533860), commit kode diuji `6b45d6e2f1185f609995e3449ae3270b03cbf134`:
+- Ubuntu: **291 tests, 290 passed, 1 skipped**.
+- Windows: **291/291 passed**.
+- `python -m compileall -q engine_v9 tests` sukses pada kedua OS.
+- Kedua job SUCCESS.
+
+### Batas
+- Fake-root/headless, bukan GUI display test Windows.
+- Tidak ada halaman Recovery Center atau GitHub transport nyata.
+- V8 tidak diubah; tidak merge ke main.
+
+### Langkah berikutnya
+Audit final race lifecycle desktop pada event loop: startup/close request, callback polling, status callback, dan destroy. Tetap pertahankan satu Tk root/mainloop dan jangan mengaktifkan GitHub transport nyata.
