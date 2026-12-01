@@ -684,11 +684,16 @@ def launch_desktop(
     bootstrap_factory=AsyncDesktopBootstrap,
 ):
     """Compose the existing shell with V9 lifecycle owners around one Tk root."""
-    shell = shell_factory(root)
     root_adapter = TkinterRootLifecycleAdapter(root)
-    # Install a safe exit path before path resolution or composition can fail.
-    # Bootstrap will replace this fallback with coordinated shutdown.
+    # Install a safe exit path before shell construction, path resolution, or
+    # composition can fail. Bootstrap later replaces it with coordinated shutdown.
     root_adapter.install_close_handler(root_adapter.destroy)
+    try:
+        shell = shell_factory(root)
+    except Exception:
+        root.title(APP_TITLE + " — startup gagal")
+        return None, root_adapter, None, None
+
     shell.set_lifecycle_status("Menyiapkan recovery lokal V9...")
 
     try:
