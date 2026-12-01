@@ -701,11 +701,27 @@ def launch_desktop(
     return shell, root_adapter, application, bootstrap
 
 
-def main():
-    # Exactly one root, one shell, and one event loop for the desktop process.
-    root = tk.Tk()
-    launch_desktop(root)
+def run_desktop(
+    *,
+    root_factory=tk.Tk,
+    shell_factory=TransferToolPrototype,
+    application_factory=create_default_v9_application,
+    bootstrap_factory=AsyncDesktopBootstrap,
+):
+    """Create one root, compose once, then enter exactly one mainloop."""
+    root = root_factory()
+    composition = launch_desktop(
+        root,
+        shell_factory=shell_factory,
+        application_factory=application_factory,
+        bootstrap_factory=bootstrap_factory,
+    )
     root.mainloop()
+    return root, composition
+
+
+def main():
+    run_desktop()
 
 
 if __name__ == "__main__":
