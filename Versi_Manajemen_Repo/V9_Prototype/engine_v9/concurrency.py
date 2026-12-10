@@ -16,6 +16,7 @@ class CoordinatorBusy(CoordinatorError): pass
 class CoordinatorTimeout(CoordinatorError): pass
 class CoordinatorClosing(CoordinatorError): pass
 class CoordinatorSafeMode(CoordinatorError): pass
+class CoordinatorSnapshotLimitExceeded(CoordinatorError): pass
 class LeaseOwnershipError(CoordinatorError): pass
 class ReconciliationError(CoordinatorError): pass
 
@@ -57,6 +58,13 @@ class QuarantineRecord:
 class _Waiter:
     operation_id: UUID
     resources: tuple[BranchResource, ...]
+
+MAX_SNAPSHOT_LOCKED_RESOURCES = 2000
+MAX_SNAPSHOT_QUARANTINED_RESOURCES = 2000
+MAX_SNAPSHOT_QUEUED_OPERATIONS = 500
+MAX_SNAPSHOT_DIAGNOSTIC_MESSAGES = 500
+MAX_SNAPSHOT_RECOVERY_RECORDS = 500
+
 
 class ConcurrencyCoordinator:
     """FIFO atomic lock manager. No TTL expiry, network, or worker creation."""
@@ -293,7 +301,18 @@ class ConcurrencyCoordinator:
             return tuple(records)
 
     def snapshot(self):
+        """Return a bounded immutable snapshot or reject it without partial copies."""
         with self._cv:
+            counts = (
+                (len(self._owners), MAX_SNAPSHOT_LOCKED_RESOURCES),
+                (len(self._quarantine), MAX_SNAPSHOT_QUARANTINED_RESOURCES),
+                (len(self._waiters), MAX_SNAPSHOT_QUEUED_OPERATIONS),
+                (len(self._diagnostics), MAX_SNAPSHOT_DIAGNOSTIC_MESSAGES),
+                (len(self._recovery), MAX_SNAPSHOT_RECOVERY_RECORDS),
+            )
+            if any(actual > limit for actual, limit in counts):
+                raise CoordinatorSnapshotLimitExceeded("Coordinator snapshot exceeds a configured safety limit.")
+            # Check collection sizes before sorting, copying, or materializing.
             return {"closing": self._closing, "safe_mode": self._safe_mode_reason is not None,
                 "safe_mode_reason": self._safe_mode_reason, "active_leases": len(self._leases),
                 "locked_resources": tuple(sorted(self._owners)),
