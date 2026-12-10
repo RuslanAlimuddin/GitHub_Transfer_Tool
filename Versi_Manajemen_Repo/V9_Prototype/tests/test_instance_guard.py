@@ -1,6 +1,7 @@
 """Deterministic native Windows mutex lifecycle contract tests."""
 import threading
 import unittest
+from unittest.mock import patch
 
 from engine_v9.instance_guard import _WindowsMutexBackend
 
@@ -56,8 +57,9 @@ class WindowsMutexThreadAffinityTests(unittest.TestCase):
         kernel = FakeKernel32(close=False)
         backend = make_backend(kernel)
 
-        with self.assertRaises(OSError):
-            backend.close()
+        with patch("engine_v9.instance_guard.ctypes.get_last_error", return_value=5, create=True):
+            with self.assertRaises(OSError):
+                backend.close()
         self.assertEqual(kernel.calls, [("release", 123), ("close", 123)])
         self.assertTrue(backend._mutex_released)
         self.assertEqual(backend._handle, 123)
@@ -87,8 +89,9 @@ class WindowsMutexThreadAffinityTests(unittest.TestCase):
         kernel = FakeKernel32(release=False)
         backend = make_backend(kernel)
 
-        with self.assertRaises(OSError):
-            backend.close()
+        with patch("engine_v9.instance_guard.ctypes.get_last_error", return_value=5, create=True):
+            with self.assertRaises(OSError):
+                backend.close()
 
         self.assertEqual(kernel.calls, [("release", 123)])
         self.assertFalse(backend._mutex_released)
