@@ -86,19 +86,26 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
             return original_dumps(*args, **kwargs)
 
         result = []
-        with patch("engine_v9.recovery_diagnostics.json.dumps", side_effect=blocking_dumps):
-            worker = threading.Thread(target=lambda: result.append(report.to_dict()))
-            worker.start()
-            self.assertTrue(entered.wait(1))
-            # If serialization retained the coordinator lock, this bounded
-            # acquire/release operation would block until release is signalled.
+        acquired = threading.Event()
+        def contender():
             lease = self.coordinator.acquire(uuid4(), [
                 BranchResource("github-repo-id:9001", "main")
             ])
             self.coordinator.release(lease, OperationStatus.SUCCESS)
+            acquired.set()
+        with patch("engine_v9.recovery_diagnostics.json.dumps", side_effect=blocking_dumps):
+            worker = threading.Thread(target=lambda: result.append(report.to_dict()))
+            worker.start()
+            self.assertTrue(entered.wait(1))
+            contender_thread = threading.Thread(target=contender)
+            contender_thread.start()
+            progressed_without_serializer_release = acquired.wait(0.5)
             release.set()
             worker.join(1)
+            contender_thread.join(1)
+        self.assertTrue(progressed_without_serializer_release)
         self.assertFalse(worker.is_alive())
+        self.assertFalse(contender_thread.is_alive())
         self.assertEqual(len(result), 1)
 
     def test_report_is_read_only_and_contains_allowlisted_fields_only(self):
