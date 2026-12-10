@@ -1872,3 +1872,17 @@ Baca `AUDIT_REFRESH_CALLBACK_GENERATION_V9.md`.
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 66. Audit lifecycle retry setelah state ERROR/STALE: pastikan refresh baru memulihkan LOADING lalu LOADED hanya setelah consumer berhasil menerima hasil, tidak ada snapshot lama yang keliru dianggap current, dan request yang gagal/queue kosong tidak mengubah status tanpa bukti. Periksa juga callback blocked/exception berulang dan shutdown saat polling dijadwalkan. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 67 — refresh retry lifecycle dan state commit
+
+Controller mempertahankan LOADING selama callback consumer berjalan. LOADED hanya dikomit setelah callback sukses; STALE setelah snapshot stale diterima; ERROR setelah hasil error atau callback gagal. Retry baru memulihkan LOADING, queue kosong tidak mengubah state, last-good snapshot tidak dipromosikan menjadi current, dan polling tetap berjalan setelah callback/poll exception. Shutdown tetap membatalkan timer diagnostics.
+
+Regression tests mencakup LOADED/STALE/ERROR yang diamati selama callback, retry dari ERROR, queue kosong, callback failure berulang, serta shutdown lifecycle.
+
+CI final Run [48571249481](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48571249481) SUCCESS: Ubuntu 363 tests (362 pass + 1 skip), Windows 363 pass; compileall sukses pada kedua OS.
+
+Baca `AUDIT_REFRESH_RETRY_LIFECYCLE_V9.md`.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 67. Audit atomicity presentasi ketika callback consumer memperbarui beberapa widget/komponen dan salah satu pembaruan gagal. Pastikan UI tidak menyisakan tampilan campuran dua request, status tidak mengklaim current setelah render gagal, dan last-good snapshot dipertahankan secara read-only. Tambahkan test adapter deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**

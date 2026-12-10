@@ -2948,3 +2948,18 @@ Audit kontrak state refresh di controller dan callback consumer: pastikan LOADIN
 
 ### Tugas berikutnya — Checkpoint 67
 Audit lifecycle retry setelah state ERROR/STALE: pastikan refresh baru memulihkan LOADING lalu LOADED hanya setelah consumer berhasil menerima hasil, tidak ada snapshot lama yang keliru dianggap current, dan request yang gagal/queue kosong tidak mengubah status tanpa bukti. Periksa juga callback blocked/exception berulang dan shutdown saat polling dijadwalkan. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 67 — refresh retry lifecycle dan state commit
+
+- Ditemukan celah semantik: controller menetapkan LOADED/STALE sebelum callback consumer selesai. Callback dapat mengamati state seolah hasil sudah diterima, padahal callback masih berjalan atau kemudian gagal.
+- State kini dikomit setelah callback: LOADING selama callback; LOADED hanya setelah penerimaan sukses; STALE hanya setelah snapshot stale diterima; callback exception menghasilkan ERROR. Last-good snapshot tidak diperbarui saat callback gagal.
+- Error diagnostics tetap ERROR walaupun callback berhasil menerima error. Queue kosong tidak mengubah state. Retry baru memulihkan LOADING setelah request diterima; hasil valid berikutnya memulihkan LOADED.
+- Poll exception dan callback exception tidak menghentikan polling; detail privat tidak diteruskan. Shutdown tetap membatalkan diagnostics polling.
+- Lima regression tests baru mencakup state yang diamati selama callback, stale/error acceptance, retry dari ERROR, queue kosong, dan callback failure berulang.
+- CI Run [48571249481](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48571249481) SUCCESS: Ubuntu 363 tests (362 passed, 1 skipped), Windows 363/363 passed; compileall sukses pada kedua OS.
+- Commit controller: `8520cc345be52a1252d02a87a261e767dc38cd66`; tests: `cbd73fb63c49f723c61d07e080c8a3bcd98b72db`; final clarification: `520ff595d6da42b9aa59a192acd5b56cee8f0acb`.
+- Detail: `AUDIT_REFRESH_RETRY_LIFECYCLE_V9.md`.
+
+### Tugas berikutnya — Checkpoint 68
+Audit atomicity presentasi ketika callback consumer memperbarui beberapa widget/komponen dan salah satu pembaruan gagal. Pastikan UI tidak menyisakan tampilan campuran dua request, status tidak mengklaim current setelah render gagal, dan last-good snapshot dipertahankan secara read-only. Tambahkan test adapter deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
