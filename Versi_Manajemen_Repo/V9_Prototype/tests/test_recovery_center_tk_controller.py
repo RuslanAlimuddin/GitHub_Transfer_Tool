@@ -399,7 +399,7 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         controller._on_owner_dispatch = lambda: calls.append("drain")
         controller.begin_shutdown(1)
         token = controller.shutdown_after_id
-        late_callback = scheduler.callbacks.pop(token)
+        late_callback = scheduler.callbacks[token]
         self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSED)
         count = len(calls)
         late_callback()
