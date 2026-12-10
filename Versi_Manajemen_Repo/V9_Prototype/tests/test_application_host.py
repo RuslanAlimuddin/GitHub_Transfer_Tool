@@ -70,6 +70,58 @@ class ApplicationHostTests(unittest.TestCase):
         )
         return operation_id
 
+
+    def test_startup_failure_releases_guard_on_acquiring_thread(self):
+        events = []
+        owner = threading.get_ident()
+
+        class ThreadRecordingGuard(RecordingGuard):
+            def acquire(self):
+                super().acquire()
+                self.owner = threading.get_ident()
+                return self
+            def close(self):
+                if threading.get_ident() != self.owner:
+                    raise RuntimeError("wrong cleanup thread")
+                super().close()
+                events.append(("release_thread", threading.get_ident()))
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: ThreadRecordingGuard(events, "host-startup-owner-thread"),
+            ui_start=lambda: (_ for _ in ()).throw(RuntimeError("startup fault")),
+        )
+        with self.assertRaises(ApplicationStartupError):
+            host.start()
+        self.assertEqual(host.state, HostState.FAILED)
+        self.assertIn(("release_thread", owner), events)
+        self.assertIsNone(host.guard)
+
+    def test_context_manager_releases_guard_on_owner_thread(self):
+        events = []
+        owner = threading.get_ident()
+
+        class ThreadRecordingGuard(RecordingGuard):
+            def acquire(self):
+                super().acquire()
+                self.owner = threading.get_ident()
+                return self
+            def close(self):
+                if threading.get_ident() != self.owner:
+                    raise RuntimeError("wrong context cleanup thread")
+                super().close()
+                events.append(("release_thread", threading.get_ident()))
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: ThreadRecordingGuard(events, "host-context-owner-thread"),
+        )
+        with host as entered:
+            self.assertIs(entered, host)
+            self.assertEqual(host.state, HostState.READY)
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertIn(("release_thread", owner), events)
+
     def test_startup_sequence_recovers_before_ui_and_worker_activation(self):
         operation_id = self.make_unresolved()
         events = []
