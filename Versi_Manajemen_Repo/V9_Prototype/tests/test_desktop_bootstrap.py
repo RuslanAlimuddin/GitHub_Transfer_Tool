@@ -123,6 +123,7 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
         self.assertTrue(self.root.destroyed)
         self.assertEqual(self.bootstrap.state, DesktopBootstrapState.CLOSED)
         self.assertEqual(self.host.state.value, "new")
+        self.assertTrue(self.bootstrap._owner_dispatcher.is_closed)
 
     def test_close_during_startup_is_deferred_until_core_ready_then_shutdown(self):
         gate = threading.Event()
@@ -194,6 +195,7 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
         self.assertEqual(self.root.destroy_thread, self.main_thread)
         self.assertEqual(self.guard.acquire_thread_id, self.main_thread)
         self.assertEqual(self.guard.release_thread_id, self.main_thread)
+        self.assertTrue(self.bootstrap._owner_dispatcher.is_closed)
 
     def test_startup_exception_cleans_up_in_worker_but_destroys_root_on_main(self):
         self.host._ui_start = lambda: (_ for _ in ()).throw(RuntimeError("injected UI activation failure"))
@@ -223,11 +225,13 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
         self.assertFalse(self.root.destroyed)
         self.assertTrue(self.guard.is_held)
         self.assertEqual(self.host.state.value, "ready")
+        self.assertFalse(self.bootstrap._owner_dispatcher.is_closed)
         self.assertTrue(self.blocked)
         self.root.close()
         self.pump_until(lambda: self.root.destroyed)
         self.assertEqual(attempts, ["attempt", "attempt"])
         self.assertFalse(self.guard.is_held)
+        self.assertTrue(self.bootstrap._owner_dispatcher.is_closed)
         self.assertEqual(self.root.destroy_thread, self.main_thread)
 
     def test_status_changes_to_closing_before_normal_shutdown_and_retry(self):
