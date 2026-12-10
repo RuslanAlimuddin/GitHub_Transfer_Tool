@@ -260,9 +260,11 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         self.assertTrue(service.is_stopping)
         with self.assertRaises(RecoveryDiagnosticsServiceError):
             service.request_refresh()
+        guard = self.host.guard
         orchestrator.shutdown(ShutdownDeadline.after(2))
         self.assertEqual(self.host.state, HostState.STOPPED)
-        self.assertFalse(self.host.guard.is_held)
+        self.assertFalse(guard.is_held)
+        self.assertIsNone(self.host.guard)
 
     def test_admission_close_service_failure_still_closes_host(self):
         service = self.make_service()
