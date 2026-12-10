@@ -368,6 +368,37 @@ os._exit(77)
         self.assertEqual(self.journal.prune_terminal_history(), 0)
 
 
+    def test_checkpoint_reports_busy_reader_and_succeeds_after_reader_closes(self):
+        self.create()
+        reader = sqlite3.connect(self.path, isolation_level=None)
+        try:
+            reader.execute("BEGIN")
+            reader.execute("SELECT COUNT(*) FROM operations").fetchone()
+            self.journal.append_event(
+                self.operation_id, idempotency_key="lease-for-checkpoint",
+                event_type="lease_acquired", stage="lease",
+                new_state="LEASED", remote_outcome="not_started",
+                resource_state="locked",
+            )
+
+            # TRUNCATE must not claim success while a concurrent reader pins
+            # an older WAL snapshot. The caller must retain the journal/guard.
+            with self.assertRaisesRegex(JournalIntegrityError, "WAL masih digunakan"):
+                self.journal.checkpoint()
+
+            reader.execute("ROLLBACK")
+            result = self.journal.checkpoint()
+            self.assertEqual(result[0], 0)
+            self.assertEqual(result[1], 0)
+            self.assertEqual(result[2], 0)
+            self.journal.validate()
+            self.assertEqual(self.journal.get_operation(self.operation_id)["state"], "LEASED")
+        finally:
+            if reader.in_transaction:
+                reader.execute("ROLLBACK")
+            reader.close()
+
+
     def test_schema_v2_migrates_retention_index_to_terminal_timestamp(self):
         with _sqlite_connection(self.path) as conn:
             conn.execute("DROP INDEX idx_operations_retention")
