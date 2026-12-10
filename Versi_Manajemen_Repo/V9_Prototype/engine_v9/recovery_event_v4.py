@@ -110,6 +110,8 @@ class OperationSnapshot:
             raise EventContractError("last_stage harus berupa string.")
         if not isinstance(self.resources, tuple) or not self.resources:
             raise EventContractError("Snapshot harus memiliki tuple resource nonkosong.")
+        if any(not isinstance(r, ResourceSnapshot) for r in self.resources):
+            raise EventContractError("Setiap resource harus berupa ResourceSnapshot.")
         identities = [(r.repository_key, r.branch_name) for r in self.resources]
         if len(identities) != len(set(identities)):
             raise EventContractError("Identitas resource duplikat.")
@@ -143,6 +145,10 @@ class EventEnvelope:
             raise EventContractError("event_type tidak termasuk katalog v4.")
         if not isinstance(self.stage, str):
             raise EventContractError("stage harus berupa string.")
+        if self.event_type != "operation_created" and not self.stage.strip():
+            raise EventContractError("stage wajib nonkosong setelah operation_created.")
+        if not isinstance(self.before, OperationSnapshot) or not isinstance(self.after, OperationSnapshot):
+            raise EventContractError("before/after harus berupa OperationSnapshot.")
         if not _canonical_timestamp(self.created_at_utc):
             raise EventContractError("created_at_utc harus ISO-8601 UTC kanonis dengan mikrodetik.")
         if not isinstance(self.metadata, tuple):
@@ -235,6 +241,16 @@ def parse_canonical_envelope(serialized: str) -> EventEnvelope:
     if canonical_envelope(event) != serialized:
         raise EventContractError("JSON envelope bukan representasi kanonis.")
     return event
+
+
+def _validate_remote_transition(before: str, after: str) -> None:
+    allowed = {
+        "not_started": frozenset({"not_started", "unknown", "known"}),
+        "unknown": frozenset({"unknown", "known"}),
+        "known": frozenset({"known"}),
+    }
+    if after not in allowed[before]:
+        raise EventContractError("remote_outcome tidak boleh mundur dari known/unknown.")
 
 
 def _validate_resource_transition(before: OperationSnapshot, after: OperationSnapshot) -> None:
@@ -362,6 +378,7 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
         if event.before != expected:
             raise EventContractError("Before snapshot tidak cocok dengan hasil replay sebelumnya.")
         _validate_resource_transition(event.before, event.after)
+        _validate_remote_transition(event.before.remote_outcome, event.after.remote_outcome)
         if event.after.state != event.before.state:
             allowed = ALLOWED_TRANSITIONS.get(event.before.state, frozenset())
             if event.after.state not in allowed:
