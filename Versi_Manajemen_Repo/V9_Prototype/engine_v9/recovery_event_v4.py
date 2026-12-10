@@ -198,12 +198,14 @@ def validate_event_semantics(event: EventEnvelope) -> None:
     before, after = event.before, event.after
     meta = dict(event.metadata)
     if event.event_type == "operation_created":
-        if event.sequence_no != 1 or before != after or before.state != "PENDING":
+        if event.sequence_no != 1 or event.stage != "" or before != after or before.state != "PENDING":
             raise EventContractError("operation_created harus menjadi event pertama tanpa perubahan.")
         if before.remote_outcome != "not_started" or any(r.recovery_state != "locked" for r in before.resources) or meta:
             raise EventContractError("Snapshot awal operation_created tidak valid.")
         return
     if event.event_type == "lease_acquired":
+        if after.last_stage != event.stage:
+            raise EventContractError("lease_acquired harus memperbarui last_stage sesuai stage.")
         if meta.keys() != {"lease_id"} or not isinstance(meta["lease_id"], str) or not meta["lease_id"]:
             raise EventContractError("lease_acquired wajib memiliki lease_id.")
         if before.state != "PENDING" or after.state != "LEASED" or after.remote_outcome != "not_started":
@@ -212,6 +214,8 @@ def validate_event_semantics(event: EventEnvelope) -> None:
             raise EventContractError("lease_acquired tidak boleh mengubah resource.")
         return
     if event.event_type == "mutation_boundary":
+        if after.last_stage != event.stage:
+            raise EventContractError("mutation_boundary harus memperbarui last_stage sesuai stage.")
         if meta.keys() != {"lease_id", "stage"} or not all(isinstance(meta[k], str) and meta[k] for k in meta):
             raise EventContractError("mutation_boundary wajib memiliki lease_id dan stage.")
         if meta["stage"] != event.stage or before.state not in {"LEASED", "MUTATION_STARTED"}:
@@ -225,6 +229,8 @@ def validate_event_semantics(event: EventEnvelope) -> None:
             raise EventContractError("Semua resource harus dikarantina pada batas mutasi.")
         return
     if event.event_type == "terminal_result":
+        if after.last_stage != event.stage:
+            raise EventContractError("terminal_result harus memperbarui last_stage sesuai stage.")
         if meta.keys() != {"status", "summary"} or not isinstance(meta["status"], str) or not isinstance(meta["summary"], str):
             raise EventContractError("terminal_result wajib memiliki status dan summary.")
         if before.state not in {"MUTATION_STARTED", "LEASED", "PENDING"}:
@@ -239,6 +245,8 @@ def validate_event_semantics(event: EventEnvelope) -> None:
             raise EventContractError("State terminal tidak dikenal.")
         return
     if event.event_type == "workflow_exception":
+        if after.last_stage != event.stage:
+            raise EventContractError("workflow_exception harus memperbarui last_stage sesuai stage.")
         if meta.keys() != {"exception_type", "phase"} or not all(isinstance(meta[k], str) and meta[k] for k in meta):
             raise EventContractError("workflow_exception wajib memiliki exception_type dan phase.")
         if meta["phase"] == "pre_mutation":
