@@ -1,4 +1,4 @@
-"""Uji kontrak event v4 terisolasi; tidak membuat atau membuka database."""
+"""Uji kontrak event v5 terisolasi; tidak membuat atau membuka database."""
 import unittest
 from dataclasses import FrozenInstanceError
 
@@ -43,7 +43,7 @@ def happy_path():
     ]
 
 
-class RecoveryEventV4Tests(unittest.TestCase):
+class RecoveryEventV5Tests(unittest.TestCase):
     def test_happy_path_replays_deterministically(self):
         initial, events = happy_path()
         result = replay_events(initial, events, current=events[-1].after)
