@@ -132,7 +132,6 @@ class RecoveryDiagnostics:
         coordinator_snapshot_valid = True
         coordinator_snapshot_at_utc = None
         coordinator_completed = None
-        coordinator_started = monotonic()
         try:
             coordinator = host.coordinator.snapshot_for_diagnostics()
             coordinator_snapshot_at_utc = datetime.now(timezone.utc).isoformat()
@@ -173,29 +172,7 @@ class RecoveryDiagnostics:
                 journal_snapshot_at_utc = datetime.now(timezone.utc).isoformat()
                 journal_completed = monotonic()
 
-        raw_safe_mode = coordinator.get("safe_mode")
-        safe_mode = raw_safe_mode if isinstance(raw_safe_mode, bool) else True
-        host_state = host.state.value if isinstance(host.state, HostState) else "unknown"
-        reason_code = (
-            "DIAGNOSTICS_SOURCE_INVALID"
-            if not coordinator_snapshot_valid
-            else ("DIAGNOSTICS_SOURCE_INVALID" if not isinstance(raw_safe_mode, bool)
-            else ("SAFE_MODE_ACTIVE" if safe_mode else "NONE"))
-        )
-        journal_available = False
-        journal_error_code = (
-            "COORDINATOR_SNAPSHOT_LIMIT_EXCEEDED"
-            if not coordinator_snapshot_valid else "JOURNAL_NOT_ATTACHED"
-        )
-        operations: list[DiagnosticOperation] = []
-        journal = host.journal
 
-        if journal is not None:
-            try:
-                # Normal refresh uses one bounded, consistent read transaction.
-                # Full integrity validation belongs to startup/recovery bootstrap,
-                # not every diagnostics refresh.
-                snapshots = journal.list_unresolved_operations_snapshot()
                 if not isinstance(snapshots, (list, tuple)):
                     raise ValueError("Malformed unresolved-operation collection.")
                 if len(snapshots) > _MAX_UNRESOLVED_OPERATIONS:
