@@ -8,6 +8,8 @@ from engine_v9.recovery_event_v5 import (
     parse_canonical_envelope, replay_events, _validate_resource_transition,
     ENVELOPE_VERSION, ALLOWED_TRANSITIONS, TERMINAL_STATES,
     EVENT_METADATA_SCHEMA, MAX_METADATA_CANONICAL_BYTES,
+    MAX_ENVELOPE_CANONICAL_BYTES, MAX_JSON_NESTING_DEPTH,
+    MAX_RESOURCES_PER_OPERATION,
 )
 from engine_v9.recovery_event_v4 import (
     EventContractError as EventContractErrorV4,
@@ -521,6 +523,72 @@ class RecoveryEventV5Tests(unittest.TestCase):
         expected_v4 = '{"after":{"last_stage":"","remote_outcome":"not_started","resources":[{"branch_name":"main","recovery_state":"locked","repository_key":"repo:1","resource_role":"source"},{"branch_name":"main","recovery_state":"locked","repository_key":"repo:2","resource_role":"destination"}],"state":"PENDING"},"before":{"last_stage":"","remote_outcome":"not_started","resources":[{"branch_name":"main","recovery_state":"locked","repository_key":"repo:1","resource_role":"source"},{"branch_name":"main","recovery_state":"locked","repository_key":"repo:2","resource_role":"destination"}],"state":"PENDING"},"created_at_utc":"2026-12-11T00:00:00.000000Z","envelope_version":4,"event_type":"operation_created","idempotency_key":"key-1","metadata":{},"operation_id":"00000000-0000-0000-0000-000000000001","sequence_no":1,"stage":""}'
         self.assertEqual(canonical_envelope_v4(created), expected_v4)
         self.assertEqual(parse_canonical_envelope_v4(expected_v4), created)
+
+
+    def test_non_metadata_text_fields_enforce_character_and_utf8_limits(self):
+        initial, events = happy_path()
+        base = events[0]
+        with self.assertRaisesRegex(EventContractError, "operation_id melampaui"):
+            EventEnvelope("x" * 257, 1, "key", "operation_created", "", STAMP,
+                          initial, initial)
+        with self.assertRaisesRegex(EventContractError, "idempotency_key melampaui"):
+            EventEnvelope(base.operation_id, 1, "k" * 257, "operation_created", "",
+                          STAMP, initial, initial)
+        with self.assertRaisesRegex(EventContractError, "stage melampaui"):
+            EventEnvelope(base.operation_id, 2, "key", "lease_acquired", "s" * 129,
+                          STAMP, initial, initial, metadata=(("lease_id", "L"),))
+        with self.assertRaisesRegex(EventContractError, "last_stage melampaui"):
+            OperationSnapshot("PENDING", "not_started", "s" * 129, initial.resources)
+        with self.assertRaisesRegex(EventContractError, "repository_key melampaui"):
+            ResourceSnapshot("r" * 257, "main", "source", "locked")
+        with self.assertRaisesRegex(EventContractError, "branch_name melampaui"):
+            ResourceSnapshot("repo", "b" * 257, "source", "locked")
+        with self.assertRaisesRegex(EventContractError, "UTF-8 valid"):
+            ResourceSnapshot("\\ud800", "main", "source", "locked")
+
+    def test_resource_count_limit_is_enforced(self):
+        too_many = tuple(
+            ResourceSnapshot(f"repo:{i:02d}", "main", "other", "locked")
+            for i in range(MAX_RESOURCES_PER_OPERATION + 1)
+        )
+        with self.assertRaisesRegex(EventContractError, "Jumlah resource"):
+            OperationSnapshot("PENDING", "not_started", "", too_many)
+
+    def test_envelope_canonical_byte_limit_is_enforced(self):
+        huge_resources = tuple(
+            ResourceSnapshot("😀" * 256, f"b{i}-" + "😀" * 250, "other", "locked")
+            for i in range(MAX_RESOURCES_PER_OPERATION)
+        )
+        huge_snapshot = OperationSnapshot("PENDING", "not_started", "", huge_resources)
+        with self.assertRaisesRegex(EventContractError, "Envelope melampaui"):
+            EventEnvelope("op", 1, "key", "operation_created", "", STAMP,
+                          huge_snapshot, huge_snapshot)
+
+    def test_parser_rejects_oversized_payload_before_json_decode(self):
+        payload = " " * (MAX_ENVELOPE_CANONICAL_BYTES + 1)
+        with self.assertRaisesRegex(EventContractError, "melampaui batas ukuran"):
+            parse_canonical_envelope(payload)
+
+    def test_parser_rejects_excessive_nesting_and_handles_escaped_quotes(self):
+        depth = MAX_JSON_NESTING_DEPTH + 1
+        payload = "[" * depth + "0" + "]" * depth
+        with self.assertRaisesRegex(EventContractError, "batas nesting"):
+            parse_canonical_envelope(payload)
+        initial, events = happy_path()
+        escaped = EventEnvelope(
+            operation_id=events[0].operation_id, sequence_no=1,
+            idempotency_key=events[0].idempotency_key, event_type="operation_created",
+            stage="", created_at_utc=STAMP, before=initial, after=initial,
+            metadata=(),
+        )
+        encoded = canonical_envelope(escaped)
+        self.assertEqual(parse_canonical_envelope(encoded), escaped)
+
+    def test_parser_rejects_invalid_utf8_surrogate_and_malformed_deep_json(self):
+        with self.assertRaisesRegex(EventContractError, "bukan UTF-8 valid"):
+            parse_canonical_envelope('"\\ud800"')
+        with self.assertRaises(EventContractError):
+            parse_canonical_envelope('{"x":')
 
 if __name__ == "__main__":
     unittest.main()
