@@ -2122,3 +2122,15 @@ Metadata v5 kini flat dan event-specific, key wajib tepat, semua value string, n
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 97 pada branch v9-engine-foundation. CI source/test commit sudah terverifikasi: Run 48659895315 SUCCESS, Ubuntu 506 tests (2 skipped), Windows 506 tests (0 skipped), compileall sukses. Lanjut audit batas ukuran untuk field envelope non-metadata (operation_id, idempotency_key, stage, timestamp, repository_key, branch_name) serta pembatasan parser JSON untuk payload besar/deep nesting. Tambahkan tes deterministik. Jangan ubah kontrak v4, jangan integrasikan ke SQLite v3/produksi, jangan sentuh main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
+## Checkpoint 98 — titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_98_ENVELOPE_PARSER_LIMITS.md`.
+
+v5 sekarang membatasi operation_id/idempotency_key 256 karakter; stage/last_stage 128; repository_key/branch_name 256; resource maksimal 32; timestamp canonical UTC 27 karakter; canonical envelope 65536 UTF-8 bytes; metadata 4096 UTF-8 bytes. Field teks wajib strict UTF-8. Parser menolak payload terlalu besar dan JSON nesting di atas 16 sebelum decode, dengan scanner yang menghormati quoted/escaped strings.
+
+CI source/test commit `6aa99295ccaf19c7ab039f8a8d2fa750c4292995`: Run [48661459490](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48661459490) SUCCESS; Ubuntu 512 tests (2 skipped), Windows 512 tests (0 skipped), compileall sukses kedua OS. Kontrak v4 tetap tidak berubah.
+
+### Kalimat pemanggil berikutnya
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 98 pada branch v9-engine-foundation. Audit batas agregat event count dan total canonical bytes pada replay_events(), serta biaya komputasi validasi sequence/idempotency/timestamp. Tetapkan perilaku fail-closed untuk iterable/generator yang menghasilkan event berlebihan atau terpotong. Tambahkan tes deterministik untuk batas tepat, satu di atas batas, dan stream terpotong. Pertahankan replay read-only, golden compatibility v4/v5, dan seluruh batas integrasi. Jangan ubah source v4, SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
