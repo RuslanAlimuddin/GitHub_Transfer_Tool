@@ -24,18 +24,8 @@ _ALLOWED_STAGES = {
     "source_refresh", "delete", "shutdown",
 }
 _ALLOWED_RESOURCE_STATES = {"locked", "quarantined", "reconciled"}
-_SAFE_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _MAX_REPOSITORY_KEY = 200
 _MAX_BRANCH_NAME = 200
-
-
-def _safe_identifier(value: object, *, maximum: int) -> str | None:
-    if not isinstance(value, str):
-        return None
-    value = value.strip()
-    if not value or len(value) > maximum or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
-        return None
-    return value
 
 
 def _safe_resource_identifier(value: object, *, maximum: int) -> str | None:
