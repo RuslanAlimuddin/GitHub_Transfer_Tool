@@ -2146,3 +2146,13 @@ CI source/test commit `05d06072d26fd23d32bfe4a8665d796c0c5d9fc7`: Run [486642930
 ### Kalimat pemanggil berikutnya
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 99 pada branch v9-engine-foundation. Audit adversarial replay: iterable non-repeatable, iterator berhenti normal, generator error, current snapshot mismatch, exception dari equality/iterasi, validasi timestamp kanonis dan sequence integer ekstrem. Pastikan replay tetap read-only dan fail-closed, ukur batas memori 4096 idempotency keys/16 MiB stream, pertahankan golden compatibility v4/v5. Jangan ubah source v4, SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
+
+## Checkpoint 100 — titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_100_ADVERSARIAL_REPLAY.md`.
+
+Hardening tipe replay v5 menolak subclass snapshot/resource/event yang dapat mengganti equality. Iterable one-shot didukung melalui satu pemanggilan `iter()`; current mismatch tetap read-only. Enam tes adversarial baru ditambahkan (target suite 524). Generator tetap kode pemanggil yang dipercaya, bukan sandbox. CI untuk source/test commit `5393dbc1b6031c2c3b9ce4ce2df9e859d8714507` masih pending/unverified ketika checkpoint dicatat.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 100 pada branch v9-engine-foundation. Verifikasi CI Ubuntu dan Windows untuk commit source/test Checkpoint 100; jangan klaim lulus sebelum log kedua job diperiksa. Jika hijau, audit parser canonical v5 terhadap duplicate JSON keys, angka ekstrem/non-standard constants, Unicode/surrogate/escape round-trip, dan konsistensi replay dari list, tuple, serta generator. Pertahankan golden compatibility v4/v5 dan replay read-only. Jangan ubah source v4, SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
