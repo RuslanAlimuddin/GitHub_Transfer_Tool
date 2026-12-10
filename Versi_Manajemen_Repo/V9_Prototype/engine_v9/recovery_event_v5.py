@@ -448,7 +448,7 @@ def validate_event_semantics(event: EventEnvelope) -> None:
             raise EventContractError("phase workflow_exception tidak dikenal.")
 
 
-def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope>,
+def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
                   current: OperationSnapshot | None = None,
                   expected_event_count: int | None = None) -> ReplayResult:
     """Replay bounded, deterministik, dan read-only.
