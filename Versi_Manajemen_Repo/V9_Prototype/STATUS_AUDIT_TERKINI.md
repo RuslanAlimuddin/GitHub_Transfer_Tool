@@ -3179,7 +3179,7 @@ Implementasikan owner-thread dispatcher konkret untuk bootstrap desktop. Pastika
 - Tes baru mencakup queue saturation, close berulang, dispatch pasca-close, timeout race saat callback RUNNING, event-loop stall yang menyebabkan owner-thread release timeout, guard/root tetap dipertahankan, dan retry berhasil setelah event loop kembali dipompa.
 - Timeout worker adalah deadline shutdown, bukan force-kill thread. Worker/callback yang sudah berjalan harus mencapai outcome terminal; tidak ada klaim cleanup sukses hanya karena timeout.
 - Detail audit: `AUDIT_DISPATCHER_DISPOSAL_EVENT_LOOP_TEARDOWN_V9.md`.
-- CI final: masih menunggu verifikasi run Ubuntu/Windows untuk commit implementasi dan test terbaru.
+- CI final Run [48618051816](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48618051816) SUCCESS: Ubuntu 418 tests (417 passed, 1 skipped), Windows 418/418 passed; compileall sukses pada kedua OS. Dua percobaan test awal gagal karena test harness salah mengasumsikan dispatch owner-thread masuk antrean dan drain pasca-close melempar exception; test diperbaiki, final run hijau.
 
 ### Tugas berikutnya — Checkpoint 82
 Audit startup/shutdown worker liveness dan callback admission saat aplikasi sedang mengalami event-loop stall berkepanjangan: pastikan tidak ada worker daemon yang tertinggal tanpa status terpantau, tidak ada timer baru setelah CLOSED, dan retry tidak membuat dua worker lifecycle aktif. Periksa kegagalan `root.after`/`after_cancel`, thread factory/start failure, serta shutdown saat startup belum menghasilkan worker result. Tambahkan deterministic tests; jangan force-kill thread, jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
