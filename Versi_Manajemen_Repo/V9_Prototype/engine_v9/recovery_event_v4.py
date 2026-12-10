@@ -26,7 +26,7 @@ TERMINAL_STATES = frozenset({"SUCCEEDED", "FAILED", "CANCELLED", "RECONCILED"})
 ALLOWED_TRANSITIONS = {
     "PENDING": frozenset({"LEASED", "FAILED", "CANCELLED"}),
     "LEASED": frozenset({"MUTATION_STARTED", "FAILED", "CANCELLED", "QUARANTINED"}),
-    "MUTATION_STARTED": frozenset({"MUTATION_STARTED", "SUCCEEDED", "PARTIAL", "UNCERTAIN", "QUARANTINED"}),
+    "MUTATION_STARTED": frozenset({"MUTATION_STARTED", "SUCCEEDED", "FAILED", "PARTIAL", "UNCERTAIN", "QUARANTINED"}),
     "PARTIAL": frozenset({"RECONCILED", "QUARANTINED"}),
     "UNCERTAIN": frozenset({"RECONCILED", "QUARANTINED"}),
     "QUARANTINED": frozenset({"RECONCILED"}),
@@ -233,14 +233,16 @@ def validate_event_semantics(event: EventEnvelope) -> None:
             raise EventContractError("terminal_result harus memperbarui last_stage sesuai stage.")
         if meta.keys() != {"status", "summary"} or not isinstance(meta["status"], str) or not isinstance(meta["summary"], str):
             raise EventContractError("terminal_result wajib memiliki status dan summary.")
-        if before.state not in {"MUTATION_STARTED", "LEASED", "PENDING"}:
+        if before.state not in {"MUTATION_STARTED", "LEASED", "PENDING", "QUARANTINED"}:
             raise EventContractError("terminal_result tidak dapat mengikuti state ini.")
         if before.state in {"PENDING", "LEASED"} and after.state not in {"FAILED", "CANCELLED"}:
             raise EventContractError("Tanpa mutation_boundary, hasil hanya boleh FAILED/CANCELLED.")
+        if before.state == "QUARANTINED" and after.state != "RECONCILED":
+            raise EventContractError("Operasi quarantine hanya boleh berakhir RECONCILED.")
         if after.state == "QUARANTINED":
             if after.remote_outcome != "unknown" or any(r.recovery_state != "quarantined" for r in after.resources):
                 raise EventContractError("Terminal uncertain wajib mempertahankan quarantine.")
-        elif after.state in {"SUCCEEDED", "FAILED", "CANCELLED", "PARTIAL"}:
+        elif after.state in {"SUCCEEDED", "FAILED", "CANCELLED", "PARTIAL", "RECONCILED"}:
             if after.remote_outcome != "known" or any(r.recovery_state != "reconciled" for r in after.resources):
                 raise EventContractError("Terminal known wajib merekonsiliasi semua resource.")
         else:
