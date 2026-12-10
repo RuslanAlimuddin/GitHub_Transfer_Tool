@@ -3297,3 +3297,15 @@ Ditambahkan `expected_event_count` opsional untuk mendeteksi stream yang terpoto
 Enam tes deterministik baru; total 518 tests. Run [48664293043](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48664293043) SUCCESS untuk source/test commit `05d06072d26fd23d32bfe4a8665d796c0c5d9fc7`: Ubuntu 518 tests (2 skipped), Windows 518 tests (0 skipped), compileall sukses kedua OS. Laporan: `CHECKPOINT_99_REPLAY_STREAM_BOUNDS.md`.
 
 v5 tetap read-only dan terisolasi. Source v4, SQLite v3, produksi, V8, main, transport GitHub nyata, recovery mutatif, dan force-kill worker tidak diubah.
+
+
+## Checkpoint 100 — audit adversarial replay v5
+
+Replay kini mensyaratkan model `OperationSnapshot`, `ResourceSnapshot`, dan `EventEnvelope` v5 konkret, bukan subclass yang dapat mengganti equality. Iterable one-shot tetap diterima dengan satu pemanggilan `iter()`. Current snapshot mismatch ditolak read-only. Sequence integer ekstrem ditolak tanpa konversi format besar. Enam tes baru ditambahkan; suite diharapkan menjadi 524, menunggu verifikasi CI.
+
+Penting: iterable/generator tetap kode pemanggil. Pemanggilan `iter()`/`next()` dapat menjalankan side effect milik generator; replay bukan sandbox. Pemanggil wajib menyediakan iterable tepercaya dan aman dibaca. Tanpa `expected_event_count` dari manifest tepercaya, EOF normal tidak membuktikan truncation historis.
+
+Laporan: `CHECKPOINT_100_ADVERSARIAL_REPLAY.md`. Source/test commits: source `7ed95a325736dbc031f26af5ed9536d8215cadb7`, tests `5393dbc1b6031c2c3b9ce4ce2df9e859d8714507`. CI push run untuk commit test belum ditemukan saat catatan ini dibuat; status pending/unverified. Jangan klaim tes atau compileall lulus sampai Ubuntu dan Windows selesai dan log diperiksa. v4, SQLite v3, workflow produksi, V8, dan main tidak diubah.
+
+### Tugas berikutnya — Checkpoint 101
+Setelah CI Checkpoint 100 hijau, audit parser canonical v5 untuk duplicate JSON keys, angka/non-standard constants, Unicode/surrogate/escape round-trip, dan konsistensi hasil replay untuk list, tuple, serta generator. Pertahankan golden v4/v5 dan seluruh batas isolasi.
