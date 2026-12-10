@@ -2700,3 +2700,21 @@ Hardening kontrak sebelum integrasi GUI:
 3. Tambahkan status refresh dan waktu pengamatan snapshot secara eksplisit; pertahankan view terakhir sebagai STALE saat refresh gagal.
 4. Tambahkan regression tests READY+SAFE_MODE, journal error, stale result, identifier, dan least privilege.
 5. Setelah kontrak lolos, baru implementasikan satu halaman Recovery Center bersama untuk semua skin.
+
+
+## Checkpoint 52 — hardening kontrak UI Recovery Center (10 Desember 2026)
+
+Dokumen audit: `AUDIT_HARDENING_KONTRAK_RECOVERY_CENTER_V9.md`.
+
+- Memisahkan `RecoveryDiagnosticsReadPort` (request/poll saja) dari `RecoveryDiagnosticsLifecyclePort` (shutdown internal).
+- `RecoveryDiagnosticsClient` tidak lagi mengekspos shutdown; controller menerima read-only port. Composition root memegang lifecycle service untuk orchestrator.
+- Operation ID divalidasi sebagai UUID. Repository key dan branch dibatasi panjangnya, menolak karakter kontrol dan karakter berisiko; branch bertingkat tetap didukung. Nilai invalid tidak ditampilkan.
+- Snapshot diberi `snapshot_at_utc` ISO-8601 UTC dan timestamp diteruskan ke view model.
+- Refresh state: IDLE, LOADING, LOADED, ERROR, STALE, CLOSING, CLOSED. Jika refresh gagal, last-good snapshot dipertahankan sebagai STALE dan request ID diperbarui.
+- Regression tests: least privilege, READY+SAFE_MODE, timestamp, invalid identifier/resource, journal unavailable, dan stale result.
+- Tidak ada halaman GUI atau aksi recovery yang memutasi data. Tidak ada GitHub transport nyata, credentials, remote side effects, perubahan V8, atau merge main.
+
+CI final: menunggu kedua job Ubuntu dan Windows untuk commit kode terbaru; hasil dan hitungan tes akan ditambahkan setelah log diverifikasi.
+
+### Tugas berikutnya — Checkpoint 53
+Audit ketahanan kontrak diagnostics terhadap journal records yang malformed/parsial dan konsistensi timestamp/refresh lifecycle. Fokus hanya pada pembacaan, validasi, redaksi, dan test; jangan buat Recovery Center page, jangan buat aksi recovery, dan jangan aktifkan GitHub transport nyata.
