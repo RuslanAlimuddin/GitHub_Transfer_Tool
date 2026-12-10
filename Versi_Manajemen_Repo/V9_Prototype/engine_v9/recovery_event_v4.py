@@ -1,0 +1,292 @@
+"""Kontrak event journal v4 yang immutable dan replay murni.
+
+Modul ini sengaja terpisah dari SQLiteRecoveryJournal v3. Ia tidak membaca,
+menulis, memigrasikan, atau memperbaiki database maupun memanggil transport.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+import json
+import math
+from typing import Any, Iterable
+
+ENVELOPE_VERSION = 4
+OPERATION_STATES = frozenset({
+    "PENDING", "LEASED", "MUTATION_STARTED", "SUCCEEDED", "FAILED",
+    "CANCELLED", "PARTIAL", "UNCERTAIN", "QUARANTINED", "RECONCILED",
+})
+REMOTE_OUTCOMES = frozenset({"not_started", "unknown", "known"})
+RESOURCE_STATES = frozenset({"locked", "quarantined", "reconciled"})
+EVENT_TYPES = frozenset({
+    "operation_created", "lease_acquired", "mutation_boundary",
+    "terminal_result", "workflow_exception",
+})
+TERMINAL_STATES = frozenset({"SUCCEEDED", "FAILED", "CANCELLED", "RECONCILED"})
+ALLOWED_TRANSITIONS = {
+    "PENDING": frozenset({"LEASED", "FAILED", "CANCELLED"}),
+    "LEASED": frozenset({"MUTATION_STARTED", "FAILED", "CANCELLED", "QUARANTINED"}),
+    "MUTATION_STARTED": frozenset({"MUTATION_STARTED", "SUCCEEDED", "PARTIAL", "UNCERTAIN", "QUARANTINED"}),
+    "PARTIAL": frozenset({"RECONCILED", "QUARANTINED"}),
+    "UNCERTAIN": frozenset({"RECONCILED", "QUARANTINED"}),
+    "QUARANTINED": frozenset({"RECONCILED"}),
+}
+
+
+class EventContractError(ValueError):
+    """Envelope or replay violates the v4 contract."""
+
+
+def _canonical_timestamp(value: str) -> bool:
+    if not isinstance(value, str) or not value.endswith("Z"):
+        return False
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError:
+        return False
+    return parsed.strftime("%Y-%m-%dT%H:%M:%S.%fZ") == value
+
+
+def _json_safe(value: Any) -> None:
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise EventContractError("NaN/Infinity tidak diizinkan dalam metadata.")
+        return
+    if isinstance(value, list):
+        for item in value:
+            _json_safe(item)
+        return
+    if isinstance(value, dict):
+        if any(not isinstance(key, str) for key in value):
+            raise EventContractError("Semua key metadata harus berupa string.")
+        for item in value.values():
+            _json_safe(item)
+        return
+    raise EventContractError("Metadata hanya boleh berisi nilai JSON kanonis.")
+
+
+def canonical_json(value: Any) -> str:
+    """Serialisasi deterministik UTF-8-compatible; tidak menerima nilai non-JSON."""
+    _json_safe(value)
+    try:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise EventContractError("Nilai tidak dapat diserialisasi secara kanonis.") from exc
+
+
+@dataclass(frozen=True, order=True)
+class ResourceSnapshot:
+    repository_key: str
+    branch_name: str
+    resource_role: str
+    recovery_state: str
+
+    def __post_init__(self) -> None:
+        if not all(isinstance(v, str) and v.strip() for v in
+                   (self.repository_key, self.branch_name, self.resource_role)):
+            raise EventContractError("Identitas resource wajib berupa teks nonkosong.")
+        if self.resource_role not in {"source", "destination", "other"}:
+            raise EventContractError("resource_role tidak dikenal.")
+        if self.recovery_state not in RESOURCE_STATES:
+            raise EventContractError("recovery_state tidak dikenal.")
+
+
+@dataclass(frozen=True)
+class OperationSnapshot:
+    state: str
+    remote_outcome: str
+    last_stage: str
+    resources: tuple[ResourceSnapshot, ...]
+
+    def __post_init__(self) -> None:
+        if self.state not in OPERATION_STATES:
+            raise EventContractError("State operasi tidak dikenal.")
+        if self.remote_outcome not in REMOTE_OUTCOMES:
+            raise EventContractError("remote_outcome tidak dikenal.")
+        if not isinstance(self.last_stage, str):
+            raise EventContractError("last_stage harus berupa string.")
+        if not isinstance(self.resources, tuple) or not self.resources:
+            raise EventContractError("Snapshot harus memiliki tuple resource nonkosong.")
+        identities = [(r.repository_key, r.branch_name) for r in self.resources]
+        if len(identities) != len(set(identities)):
+            raise EventContractError("Identitas resource duplikat.")
+        if tuple(sorted(self.resources)) != self.resources:
+            raise EventContractError("Resource harus disusun secara kanonis.")
+
+
+@dataclass(frozen=True)
+class EventEnvelope:
+    operation_id: str
+    sequence_no: int
+    idempotency_key: str
+    event_type: str
+    stage: str
+    created_at_utc: str
+    before: OperationSnapshot
+    after: OperationSnapshot
+    metadata: tuple[tuple[str, Any], ...] = ()
+    envelope_version: int = ENVELOPE_VERSION
+
+    def __post_init__(self) -> None:
+        if self.envelope_version != ENVELOPE_VERSION:
+            raise EventContractError("Versi envelope bukan v4.")
+        if not isinstance(self.operation_id, str) or not self.operation_id.strip():
+            raise EventContractError("operation_id wajib diisi.")
+        if isinstance(self.sequence_no, bool) or not isinstance(self.sequence_no, int) or self.sequence_no < 1:
+            raise EventContractError("sequence_no harus integer positif.")
+        if not isinstance(self.idempotency_key, str) or not self.idempotency_key.strip():
+            raise EventContractError("idempotency_key wajib diisi.")
+        if self.event_type not in EVENT_TYPES:
+            raise EventContractError("event_type tidak termasuk katalog v4.")
+        if not isinstance(self.stage, str):
+            raise EventContractError("stage harus berupa string.")
+        if not _canonical_timestamp(self.created_at_utc):
+            raise EventContractError("created_at_utc harus ISO-8601 UTC kanonis dengan mikrodetik.")
+        if not isinstance(self.metadata, tuple):
+            raise EventContractError("metadata harus tuple pasangan key/value immutable.")
+        keys = [pair[0] for pair in self.metadata if isinstance(pair, tuple) and len(pair) == 2]
+        if len(keys) != len(self.metadata) or len(keys) != len(set(keys)) or any(not isinstance(k, str) for k in keys):
+            raise EventContractError("Metadata harus memiliki key string unik.")
+        if tuple(sorted(self.metadata, key=lambda pair: pair[0])) != self.metadata:
+            raise EventContractError("Key metadata harus terurut.")
+        canonical_json(dict(self.metadata))
+
+
+@dataclass(frozen=True)
+class ReplayResult:
+    snapshot: OperationSnapshot
+    event_count: int
+    last_sequence: int
+
+
+def snapshot_to_dict(snapshot: OperationSnapshot) -> dict[str, Any]:
+    return {
+        "state": snapshot.state,
+        "remote_outcome": snapshot.remote_outcome,
+        "last_stage": snapshot.last_stage,
+        "resources": [
+            {"repository_key": r.repository_key, "branch_name": r.branch_name,
+             "resource_role": r.resource_role, "recovery_state": r.recovery_state}
+            for r in snapshot.resources
+        ],
+    }
+
+
+def envelope_to_dict(event: EventEnvelope) -> dict[str, Any]:
+    return {
+        "envelope_version": event.envelope_version,
+        "operation_id": event.operation_id,
+        "sequence_no": event.sequence_no,
+        "idempotency_key": event.idempotency_key,
+        "event_type": event.event_type,
+        "stage": event.stage,
+        "created_at_utc": event.created_at_utc,
+        "before": snapshot_to_dict(event.before),
+        "after": snapshot_to_dict(event.after),
+        "metadata": dict(event.metadata),
+    }
+
+
+def canonical_envelope(event: EventEnvelope) -> str:
+    return canonical_json(envelope_to_dict(event))
+
+
+def validate_event_semantics(event: EventEnvelope) -> None:
+    before, after = event.before, event.after
+    meta = dict(event.metadata)
+    if event.event_type == "operation_created":
+        if event.sequence_no != 1 or before != after or before.state != "PENDING":
+            raise EventContractError("operation_created harus menjadi event pertama tanpa perubahan.")
+        if before.remote_outcome != "not_started" or any(r.recovery_state != "locked" for r in before.resources) or meta:
+            raise EventContractError("Snapshot awal operation_created tidak valid.")
+        return
+    if event.event_type == "lease_acquired":
+        if meta.keys() != {"lease_id"} or not isinstance(meta["lease_id"], str) or not meta["lease_id"]:
+            raise EventContractError("lease_acquired wajib memiliki lease_id.")
+        if before.state != "PENDING" or after.state != "LEASED" or after.remote_outcome != "not_started":
+            raise EventContractError("Transisi lease_acquired tidak valid.")
+        if before.resources != after.resources or any(r.recovery_state != "locked" for r in after.resources):
+            raise EventContractError("lease_acquired tidak boleh mengubah resource.")
+        return
+    if event.event_type == "mutation_boundary":
+        if meta.keys() != {"lease_id", "stage"} or not all(isinstance(meta[k], str) and meta[k] for k in meta):
+            raise EventContractError("mutation_boundary wajib memiliki lease_id dan stage.")
+        if meta["stage"] != event.stage or before.state not in {"LEASED", "MUTATION_STARTED"}:
+            raise EventContractError("mutation_boundary tidak sesuai stage/state.")
+        if after.state != "MUTATION_STARTED" or after.remote_outcome != "unknown":
+            raise EventContractError("mutation_boundary wajib menandai remote unknown.")
+        if tuple((r.repository_key, r.branch_name, r.resource_role, r.recovery_state)
+                 for r in after.resources) != tuple(
+                 (r.repository_key, r.branch_name, r.resource_role, "quarantined")
+                 for r in before.resources):
+            raise EventContractError("Semua resource harus dikarantina pada batas mutasi.")
+        return
+    if event.event_type == "terminal_result":
+        if meta.keys() != {"status", "summary"} or not isinstance(meta["status"], str) or not isinstance(meta["summary"], str):
+            raise EventContractError("terminal_result wajib memiliki status dan summary.")
+        if before.state not in {"MUTATION_STARTED", "LEASED", "PENDING"}:
+            raise EventContractError("terminal_result tidak dapat mengikuti state ini.")
+        if after.state == "QUARANTINED":
+            if after.remote_outcome != "unknown" or any(r.recovery_state != "quarantined" for r in after.resources):
+                raise EventContractError("Terminal uncertain wajib mempertahankan quarantine.")
+        elif after.state in {"SUCCEEDED", "FAILED", "CANCELLED", "PARTIAL"}:
+            if after.remote_outcome != "known" or any(r.recovery_state != "reconciled" for r in after.resources):
+                raise EventContractError("Terminal known wajib merekonsiliasi semua resource.")
+        else:
+            raise EventContractError("State terminal tidak dikenal.")
+        return
+    if event.event_type == "workflow_exception":
+        if meta.keys() != {"exception_type", "phase"} or not all(isinstance(meta[k], str) and meta[k] for k in meta):
+            raise EventContractError("workflow_exception wajib memiliki exception_type dan phase.")
+        if meta["phase"] == "pre_mutation":
+            if before.state not in {"PENDING", "LEASED"} or after.state != "FAILED" or after.remote_outcome != "not_started":
+                raise EventContractError("Exception pra-mutasi harus gagal tanpa mutasi.")
+            if any(r.recovery_state != "reconciled" for r in after.resources):
+                raise EventContractError("Exception pra-mutasi harus melepaskan resource secara aman.")
+        elif meta["phase"] == "post_mutation":
+            if before.state != "MUTATION_STARTED" or after.state != "QUARANTINED" or after.remote_outcome != "unknown":
+                raise EventContractError("Exception pasca-mutasi harus quarantine.")
+            if any(r.recovery_state != "quarantined" for r in after.resources):
+                raise EventContractError("Exception pasca-mutasi tidak boleh melepaskan resource.")
+        else:
+            raise EventContractError("phase workflow_exception tidak dikenal.")
+
+
+def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
+                  current: OperationSnapshot | None = None) -> ReplayResult:
+    """Replay deterministik tanpa I/O; current hanya dibandingkan, tidak pernah diperbaiki."""
+    if not isinstance(initial, OperationSnapshot):
+        raise EventContractError("Initial snapshot tidak valid.")
+    expected = initial
+    count = 0
+    seen_keys: dict[str, str] = {}
+    for event in events:
+        if not isinstance(event, EventEnvelope):
+            raise EventContractError("Replay hanya menerima EventEnvelope.")
+        if event.sequence_no != count + 1:
+            raise EventContractError("Sequence event berlubang atau tidak berurutan.")
+        canonical = canonical_envelope(event)
+        previous = seen_keys.get(event.idempotency_key)
+        if previous is not None:
+            if previous != canonical:
+                raise EventContractError("Idempotency key dipakai untuk envelope berbeda.")
+            raise EventContractError("Duplikasi event tidak boleh muncul dalam stream replay.")
+        seen_keys[event.idempotency_key] = canonical
+        if event.before != expected:
+            raise EventContractError("Before snapshot tidak cocok dengan hasil replay sebelumnya.")
+        if event.after.state != event.before.state:
+            allowed = ALLOWED_TRANSITIONS.get(event.before.state, frozenset())
+            if event.after.state not in allowed:
+                raise EventContractError("Transisi state operasi tidak diizinkan.")
+        if event.after.remote_outcome != event.before.remote_outcome:
+            if event.after.remote_outcome not in REMOTE_OUTCOMES:
+                raise EventContractError("remote_outcome setelah event tidak valid.")
+        validate_event_semantics(event)
+        expected = event.after
+        count += 1
+    if current is not None and expected != current:
+        raise EventContractError("Current-state snapshot berbeda dari hasil replay; read-only mismatch.")
+    return ReplayResult(expected, count, count)
