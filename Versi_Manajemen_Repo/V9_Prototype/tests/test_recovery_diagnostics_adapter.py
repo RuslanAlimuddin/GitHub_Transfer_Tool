@@ -196,7 +196,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         service = self.make_service()
         service.start()
         client = RecoveryDiagnosticsClient(service)
-        orchestrator = RecoveryCenterShutdownOrchestrator(client, self.host)
+        orchestrator = RecoveryCenterShutdownOrchestrator(service, self.host)
         guard = self.host.guard
         original_checkpoint = self.host.journal.checkpoint
 
@@ -217,7 +217,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         service = self.make_service()
         service.start()
         client = RecoveryDiagnosticsClient(service)
-        orchestrator = RecoveryCenterShutdownOrchestrator(client, self.host)
+        orchestrator = RecoveryCenterShutdownOrchestrator(service, self.host)
         original_shutdown = self.host.shutdown
         observed = []
 
