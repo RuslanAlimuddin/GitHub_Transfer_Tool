@@ -120,8 +120,10 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         second_report = RecoveryDiagnostics(self.host).snapshot()
         first_payload = report.to_dict()
         second_payload = second_report.to_dict()
-        first_payload.pop("snapshot_at_utc")
-        second_payload.pop("snapshot_at_utc")
+        for temporal_field in ("snapshot_at_utc", "journal_snapshot_at_utc",
+                               "coordinator_snapshot_at_utc", "snapshot_skew_ms"):
+            first_payload.pop(temporal_field)
+            second_payload.pop(temporal_field)
         self.assertEqual(first_payload, second_payload)
         after = (
             self.host.journal.list_recovery_operations(),
