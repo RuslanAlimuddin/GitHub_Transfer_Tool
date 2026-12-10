@@ -300,6 +300,66 @@ class SQLiteRecoveryJournal:
             fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
             if fk_errors:
                 raise JournalIntegrityError("Foreign key journal rusak; SAFE_MODE global wajib diaktifkan.")
+
+            # SQLite structural checks cannot detect deleted or reordered logical
+            # events. Every retained operation must have a complete 1..N sequence,
+            # and event insertion order must agree with that sequence.
+            sequence_errors = conn.execute(
+                """SELECT o.operation_id
+                FROM operations AS o
+                LEFT JOIN (
+                    SELECT operation_id, COUNT(*) AS event_count,
+                        MIN(sequence_no) AS first_sequence,
+                        MAX(sequence_no) AS last_sequence
+                    FROM operation_events
+                    GROUP BY operation_id
+                ) AS e ON e.operation_id = o.operation_id
+                WHERE e.operation_id IS NULL
+                   OR e.first_sequence != 1
+                   OR e.last_sequence != e.event_count
+                LIMIT 1"""
+            ).fetchone()
+            if sequence_errors:
+                raise JournalIntegrityError(
+                    "Urutan atau kelengkapan event journal rusak; SAFE_MODE global wajib diaktifkan."
+                )
+
+            insertion_order_errors = conn.execute(
+                """SELECT 1
+                FROM operation_events AS earlier
+                JOIN operation_events AS later
+                  ON later.operation_id = earlier.operation_id
+                 AND later.event_id > earlier.event_id
+                WHERE later.sequence_no <= earlier.sequence_no
+                LIMIT 1"""
+            ).fetchone()
+            if insertion_order_errors:
+                raise JournalIntegrityError(
+                    "Urutan fisik event tidak sesuai sequence; SAFE_MODE global wajib diaktifkan."
+                )
+
+            operation_event_errors = conn.execute(
+                """SELECT o.operation_id
+                FROM operations AS o
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM operation_events AS first_event
+                    WHERE first_event.operation_id = o.operation_id
+                      AND first_event.sequence_no = 1
+                      AND first_event.idempotency_key = 'operation-created'
+                      AND first_event.event_type = 'operation_created'
+                )
+                OR o.last_stage != COALESCE((
+                    SELECT latest.stage FROM operation_events AS latest
+                    WHERE latest.operation_id = o.operation_id
+                    ORDER BY latest.sequence_no DESC LIMIT 1
+                ), '')
+                LIMIT 1"""
+            ).fetchone()
+            if operation_event_errors:
+                raise JournalIntegrityError(
+                    "Metadata operasi tidak cocok dengan event journal; SAFE_MODE global wajib diaktifkan."
+                )
+
             # Validate required tables and columns by executing harmless reads.
             conn.execute("SELECT operation_id FROM operations LIMIT 0")
             conn.execute("SELECT operation_id FROM operation_resources LIMIT 0")
