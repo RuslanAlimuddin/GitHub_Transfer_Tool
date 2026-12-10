@@ -19,7 +19,7 @@ class TkOwnerThreadDispatcherTests(unittest.TestCase):
         )
         worker.start()
         deadline = time.monotonic() + 1
-        while self.dispatcher._pending == () and time.monotonic() < deadline:
+        while not self.dispatcher._pending and time.monotonic() < deadline:
             time.sleep(0.001)
         self.assertFalse(returned.is_set())
         self.assertEqual(self.dispatcher.drain(), 1)
