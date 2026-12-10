@@ -112,7 +112,7 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
     def test_polling_runs_and_delivers_result_only_on_main_thread(self):
         controller, scheduler, diagnostics, events, main_id = self.make_controller()
         request_id = controller.request_refresh()
-        diagnostics.result = type("Result", (), {"request_id": request_id})()
+        diagnostics.result = RecoveryDiagnosticsResult(request_id, "ok", object(), "NONE")
         controller.start_polling()
         scheduler.fire_next()
         self.assertEqual(events[0][0], "result")
