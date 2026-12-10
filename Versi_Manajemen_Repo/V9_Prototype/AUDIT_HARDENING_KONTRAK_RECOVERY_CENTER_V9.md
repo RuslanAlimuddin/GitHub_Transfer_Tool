@@ -130,3 +130,38 @@ Metode `SQLiteRecoveryJournal.list_unresolved_operations_snapshot()` memakai `fe
 ## CI
 
 CI final Checkpoint 54 — Run [48476618891](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48476618891), commit kode `dee20cdfe7a68b50982460c53f00a32fd53bf3ee`: Ubuntu SUCCESS, 305 tests (304 passed, 1 skipped), compileall sukses; Windows SUCCESS, 305/305 passed, compileall sukses. Kedua job SUCCESS. Commit dokumentasi setelahnya tidak mengubah kode yang diuji.
+
+
+# CHECKPOINT 55 — BOUNDED COORDINATOR SNAPSHOT DAN PAYLOAD
+
+Tanggal: 10 Desember 2026  
+Branch: `v9-engine-foundation`
+
+## Temuan dan perubahan
+
+- Snapshot coordinator lama menyalin seluruh `_owners`, `_quarantine`, diagnostics history, dan recovery history sebelum batas UI diperiksa.
+- Ditambahkan `snapshot_for_diagnostics()`: hanya menyediakan status SAFE_MODE, jumlah lease aktif, dan quarantine resource yang dibutuhkan diagnostics. Tidak menyalin internal diagnostics/recovery history.
+- Sebelum membuat tuple quarantine, coordinator memeriksa jumlah locked resource dan quarantine. Batas masing-masing 2.000. Jika terlampaui, `CoordinatorSnapshotLimitExceeded` dilempar dan tidak ada tuple parsial.
+- `snapshot()` umum juga memeriksa ukuran semua collection (locked/quarantine 2.000; antrean 500; diagnostics 500; recovery history 500) sebelum menyalin.
+- RecoveryDiagnostics memakai API minimal tersebut. Jika coordinator menolak snapshot, diagnostics fail-closed: SAFE_MODE true, reason code `DIAGNOSTICS_SOURCE_INVALID`, quarantine tidak ditampilkan sebagai daftar kosong yang valid.
+- `RecoveryDiagnosticReport.to_dict()` mengukur JSON UTF-8 dan menolak payload di atas 1.500.000 byte.
+- `build_recovery_center_view()` menerapkan budget JSON UTF-8 yang sama. Diagnostics service menangkap kegagalan build dan mengembalikan error generik, tidak melempar exception ke Tk UI.
+
+## Regression tests
+
+- Active resources dan quarantine overflow ditolak sebelum materialisasi.
+- Coordinator diagnostics snapshot tidak menerima data berlebih.
+- Diagnostics coordinator overflow menghasilkan SAFE_MODE dan tidak membocorkan pesan exception.
+- Payload JSON report dan Recovery Center view menolak ukuran di atas budget.
+- Existing tests untuk redaksi, bounded journal, SAFE_MODE, refresh service, dan shutdown tetap dijalankan.
+
+## Catatan desain
+
+- Batas 2.000 berlaku sebelum coordinator membuat tuple untuk diagnostics. Coordinator tetap menyimpan state operasional internal; perubahan ini membatasi salinan snapshot, bukan membatasi jumlah operasi yang dapat hidup di memori selama runtime.
+- API diagnostics tidak lagi menyalin diagnostics/recovery history karena kedua histori tidak digunakan oleh report UI. Ini menghindari salinan data internal yang dapat memuat teks bukti atau alasan panjang.
+- Budget 1.500.000 byte diukur pada representasi JSON UTF-8 aktual, bukan perkiraan jumlah karakter.
+- Tidak ada halaman GUI, aksi recovery mutatif, GitHub transport nyata, credentials, remote side effects, perubahan V8, atau merge ke main.
+
+## CI
+
+Hasil CI Checkpoint 55 dicatat setelah Ubuntu dan Windows selesai dan log diverifikasi.
