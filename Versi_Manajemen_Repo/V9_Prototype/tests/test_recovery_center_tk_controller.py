@@ -328,6 +328,21 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         self.assertEqual(len(orchestrator.calls), 1)
         self.assertEqual(events[-1][0], "destroy")
 
+    def test_late_diagnostics_poll_callback_is_inert_after_shutdown(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        drains = []
+        controller._on_owner_dispatch = lambda: drains.append("drain")
+        controller.start_polling()
+        token = controller.poll_after_id
+        late_callback = scheduler.callbacks.pop(token)
+        controller.begin_shutdown(1)
+        self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSED)
+        before = len(drains)
+        late_callback()
+        self.assertEqual(len(drains), before)
+        self.assertIsNone(controller.poll_after_id)
+        self.assertEqual(controller.state, RecoveryCenterControllerState.CLOSED)
+
     def test_shutdown_result_is_not_terminal_until_worker_thread_exits(self):
         published = threading.Event()
         release_thread = threading.Event()
