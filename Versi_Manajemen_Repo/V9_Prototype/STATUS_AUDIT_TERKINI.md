@@ -3094,3 +3094,17 @@ Audit shutdown ketika guard backend close() gagal atau melempar setelah sebagian
 
 ### Tugas berikutnya — Checkpoint 77
 Audit thread-affinity dan lifecycle native Windows mutex: apakah acquire dan release selalu terjadi pada thread yang sama, bagaimana shutdown lintas-thread ditangani, serta bagaimana kegagalan native ReleaseMutex/CloseHandle dan kondisi abandoned mutex harus diklasifikasikan. Tambahkan tes deterministik berbasis mock tanpa memerlukan Windows nyata. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 77 — thread-affinity native Windows mutex
+
+- Backend Windows merekam thread ID yang memperoleh mutex dan menolak ReleaseMutex dari thread berbeda sebelum native call. Handle tetap ada untuk retry oleh owner thread.
+- Jalur ERROR_ALREADY_EXISTS tidak memperoleh mutex; hanya menutup handle tambahan. Kegagalan CloseHandle pada jalur ini kini tidak diabaikan.
+- Jika ReleaseMutex sukses tetapi CloseHandle gagal, retry CloseHandle boleh berjalan di thread lain tanpa mengulang ReleaseMutex.
+- Current backend tidak memakai WaitForSingleObject; WAIT_ABANDONED tidak terjadi pada jalur implementasi ini dan tidak boleh diklaim telah dideteksi. Jika kelak ditambahkan wait, abandoned harus memicu safe-mode/integrity validation.
+- Shutdown lintas-thread dengan native guard belum dimarshal otomatis. Penolakan thread salah adalah fail-closed; guard/journal harus tetap dipertahankan sampai owner thread menyelesaikan release.
+- Ditambahkan 3 mock tests untuk non-owner release, retry CloseHandle lintas-thread setelah mutex dilepas, dan ReleaseMutex failure.
+- Audit: AUDIT_THREAD_AFFINITY_MUTEX_V9.md.
+
+### Tugas berikutnya — Checkpoint 78
+Audit strategi lifecycle untuk memastikan native guard release benar-benar dijalankan pada owner thread ketika shutdown dipicu dari worker/background thread. Tentukan kontrak dispatcher/callback yang aman dan idempotent, termasuk timeout, owner thread sudah tidak responsif, serta host tetap STOPPING dan journal/guard tetap tertahan bila marshal gagal. Tambahkan tests deterministik tanpa GUI page, aksi recovery mutatif, atau GitHub transport nyata.
