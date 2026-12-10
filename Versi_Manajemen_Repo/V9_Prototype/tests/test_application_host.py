@@ -575,21 +575,25 @@ class ApplicationHostTests(unittest.TestCase):
             host.submit_job(lambda: None)
 
 
-    def test_guard_release_dispatcher_runs_from_background_shutdown_request(self):
+    def test_guard_release_dispatcher_marshals_background_shutdown_to_owner_thread(self):
+        import queue
         events = []
-        dispatch_threads = []
+        pending = queue.Queue()
+        shutdown_errors = []
+        owner_thread_id = threading.get_ident()
 
         def dispatcher(callback, timeout):
-            dispatch_threads.append(threading.get_ident())
             self.assertGreater(timeout, 0)
-            callback()
+            completed = threading.Event()
+            pending.put((callback, completed))
+            if not completed.wait(timeout):
+                raise TimeoutError("owner thread dispatch timed out")
 
         host = ApplicationHost(
             self.path,
             guard_factory=lambda: RecordingGuard(events, "host-dispatched-release"),
             guard_release_dispatcher=dispatcher,
         ).start()
-        shutdown_errors = []
 
         def stop():
             try:
@@ -597,17 +601,97 @@ class ApplicationHostTests(unittest.TestCase):
             except Exception as exc:
                 shutdown_errors.append(exc)
 
-        caller_id = threading.get_ident()
         thread = threading.Thread(target=stop)
         thread.start()
+        callback, completed = pending.get(timeout=2)
+        self.assertEqual(threading.get_ident(), owner_thread_id)
+        callback()
+        completed.set()
         thread.join(2)
 
         self.assertFalse(thread.is_alive())
         self.assertEqual(shutdown_errors, [])
-        self.assertEqual(dispatch_threads, [thread.ident])
-        self.assertNotEqual(dispatch_threads[0], caller_id)
         self.assertEqual(host.state, HostState.STOPPED)
         self.assertEqual(events[-1], "guard_release")
+
+    def test_wrong_thread_dispatch_is_rejected_and_guard_is_retained(self):
+        events = []
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-wrong-thread-dispatch"),
+            guard_release_dispatcher=lambda callback, timeout: self._run_callback_on_thread(callback),
+        ).start()
+        guard = host.guard
+        journal = host.journal
+
+        with self.assertRaisesRegex(RuntimeError, "belum aman"):
+            host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPING)
+        self.assertIs(host.guard, guard)
+        self.assertIs(host.journal, journal)
+        self.assertTrue(guard.is_held)
+        self.assertEqual(events.count("guard_release"), 0)
+
+    @staticmethod
+    def _run_callback_on_thread(callback):
+        errors = []
+        thread = threading.Thread(target=lambda: ApplicationHostTests._capture_callback(callback, errors))
+        thread.start()
+        thread.join(2)
+        if errors:
+            raise errors[0]
+
+    @staticmethod
+    def _capture_callback(callback, errors):
+        try:
+            callback()
+        except Exception as exc:
+            errors.append(exc)
+
+    def test_cancelled_callback_cannot_release_guard_late(self):
+        events = []
+        callbacks = []
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-late-callback"),
+            guard_release_dispatcher=lambda callback, timeout: callbacks.append(callback),
+        ).start()
+        guard = host.guard
+        with self.assertRaisesRegex(RuntimeError, "belum aman"):
+            host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPING)
+        with self.assertRaisesRegex(RuntimeError, "dibatalkan"):
+            callbacks[0]()
+        self.assertTrue(guard.is_held)
+        self.assertEqual(events.count("guard_release"), 0)
+
+        host.guard_release_dispatcher = lambda callback, timeout: callback()
+        host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertEqual(events.count("guard_release"), 1)
+
+    def test_duplicate_callback_is_one_shot_and_completion_wins_dispatch_timeout(self):
+        events = []
+        duplicate_errors = []
+        def dispatcher(callback, timeout):
+            callback()
+            try:
+                callback()
+            except Exception as exc:
+                duplicate_errors.append(exc)
+            raise TimeoutError("dispatcher reported timeout after callback completion")
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-duplicate-callback"),
+            guard_release_dispatcher=dispatcher,
+        ).start()
+        host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertEqual(events.count("guard_release"), 1)
+        self.assertEqual(len(duplicate_errors), 1)
+        self.assertIsInstance(duplicate_errors[0], RuntimeError)
+
 
     def test_guard_dispatch_timeout_retains_guard_and_journal_until_retry(self):
         events = []
