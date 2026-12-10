@@ -587,7 +587,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertIn("UNRESOLVED_OPERATION_HAS_RECONCILED_RESOURCE", report.consistency_warnings)
 
     def test_terminal_journal_operation_still_active_in_coordinator_is_unknown(self):
-        operation_id = self._add_operation("LEASED", "github-repo-id:terminal-active", "main")
+        operation_id = self._add_operation("MUTATION_STARTED", "github-repo-id:terminal-active", "main")
         self.host.journal.append_event(
             operation_id, idempotency_key="operation-succeeded",
             event_type="operation_succeeded", stage="source_refresh",
