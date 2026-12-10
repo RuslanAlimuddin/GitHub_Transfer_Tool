@@ -3234,3 +3234,15 @@ Audit apakah kontrak event v4 memiliki transisi state yang lengkap dan dapat dic
 
 
 Addendum Checkpoint 94: CI Run 48655601132 menguji commit tes `93dfd8a88c1f2807df814e6d8f9407d11027027c`. Tiga tes matriks baru terdeteksi lulus di kedua platform. Laporan lengkap diperbarui pada `CHECKPOINT_94_TRANSITION_REACHABILITY_AUDIT.md`. Temuan semantik tetap terbuka; status kontrak tetap PERLU PERBAIKAN.
+
+
+## Checkpoint 95 — kandidat event journal v5 (isolated)
+
+- Laporan: `CHECKPOINT_95_EVENT_JOURNAL_V5.md`.
+- Kandidat kontrak: `engine_v9/recovery_event_v5.py`; tes: `tests/test_recovery_event_v5.py`.
+- v4 tidak diubah. v5 memakai envelope_version=5 untuk mencegah reinterpretasi data historis.
+- Lifecycle v5: PARTIAL terminal; UNCERTAIN dan QUARANTINED nonterminal dan dapat direkonsiliasi; pra-mutasi tetap remote_outcome=not_started; LEASED→QUARANTINED dan direct MUTATION_STARTED→RECONCILED ditolak.
+- CI untuk commit test `6666c63a919f60869d07b0730c5704c0244dff6f`: Run 48657523645 SUCCESS, 496 tests pada Ubuntu (2 skipped) dan Windows (0 skipped).
+- Koreksi dokumentasi: laporan Checkpoint 94 sebelumnya mengandung klaim yang tidak sesuai source; rincian koreksi dicatat pada laporan Checkpoint 95.
+- Commit pembetulan dokumentasi source v5: `bf6f41ebebb8350d49b89fe6614fc084c78cb721`; CI Run 48657788493 sedang diverifikasi saat catatan ini ditulis.
+- Belum ada adapter durable, migrasi v4→v5, SQLite v3, atau integrasi workflow produksi.
