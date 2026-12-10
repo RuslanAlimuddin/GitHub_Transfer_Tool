@@ -678,3 +678,23 @@ if __name__ == "__main__":
         self.assertIs(host.journal, journal)
         self.assertEqual(len(attempts), 2)
         self.assertEqual(events.count("guard_release"), 1)
+
+
+    def test_guard_dispatcher_return_without_callback_is_not_treated_as_release(self):
+        events = []
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-dispatch-no-callback"),
+            guard_release_dispatcher=lambda callback, timeout: None,
+        ).start()
+        guard = host.guard
+        journal = host.journal
+
+        with self.assertRaisesRegex(RuntimeError, "belum aman"):
+            host.shutdown()
+
+        self.assertEqual(host.state, HostState.STOPPING)
+        self.assertIs(host.guard, guard)
+        self.assertIs(host.journal, journal)
+        self.assertTrue(guard.is_held)
+        self.assertEqual(events.count("guard_release"), 0)
