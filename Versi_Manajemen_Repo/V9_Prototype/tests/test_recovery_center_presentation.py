@@ -180,15 +180,24 @@ class RecoveryCenterPresentationTests(unittest.TestCase):
             return original_dumps(*args, **kwargs)
 
         result = []
+        acquired = threading.Event()
+        def contender():
+            lease = coordinator.acquire(uuid4(), [BranchResource("github-repo-id:9002", "main")])
+            coordinator.release(lease, OperationStatus.SUCCESS)
+            acquired.set()
         with patch("engine_v9.recovery_center_presentation.json.dumps", side_effect=blocking_dumps):
             worker = threading.Thread(target=lambda: result.append(build_recovery_center_view(report)))
             worker.start()
             self.assertTrue(entered.wait(1))
-            lease = coordinator.acquire(uuid4(), [BranchResource("github-repo-id:9002", "main")])
-            coordinator.release(lease, OperationStatus.SUCCESS)
+            contender_thread = threading.Thread(target=contender)
+            contender_thread.start()
+            progressed_without_serializer_release = acquired.wait(0.5)
             release.set()
             worker.join(1)
+            contender_thread.join(1)
+        self.assertTrue(progressed_without_serializer_release)
         self.assertFalse(worker.is_alive())
+        self.assertFalse(contender_thread.is_alive())
         self.assertEqual(len(result), 1)
 
     def test_rejects_non_diagnostics_input(self):
