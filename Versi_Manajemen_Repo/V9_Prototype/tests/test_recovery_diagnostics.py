@@ -373,6 +373,9 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         lease = self.coordinator.acquire(operation_id, [resource])
         self.coordinator.quarantine(lease, "test quarantine", "copy")
         report = RecoveryDiagnostics(self.host).snapshot()
+        print("DEBUG_CROSS_SOURCE", report.journal_available, report.journal_error_code,
+              report.safe_mode, report.consistency_warnings,
+              self.coordinator.snapshot_for_diagnostics())
         self.assertEqual(report.cross_source_status, "MISMATCH", report.consistency_warnings)
         self.assertIn(
             "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
