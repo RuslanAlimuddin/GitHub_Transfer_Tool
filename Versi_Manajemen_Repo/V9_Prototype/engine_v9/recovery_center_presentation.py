@@ -206,19 +206,6 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
             report.journal_error_code,
         ))
 
-    if cross_source_status == "MISMATCH":
-        banners.append(RecoveryCenterBanner(
-            "warning", "Status journal dan coordinator berbeda",
-            "Pasangan operasi/resource tidak cocok pada dua snapshot. Kedua sumber bersifat non-atomik; jangan menganggap salah satunya pasti benar. Periksa secara manual dan jangan melakukan perubahan otomatis.",
-            "CROSS_SOURCE_MISMATCH",
-        ))
-    elif cross_source_status != "CONSISTENT":
-        banners.append(RecoveryCenterBanner(
-            "warning", "Konsistensi lintas sumber belum dapat dipastikan",
-            "Satu atau lebih sumber tidak tersedia atau tidak valid. Tidak ada kesimpulan bahwa status operasi dan resource cocok. Pertahankan mutasi dalam keadaan nonaktif.",
-            "CROSS_SOURCE_UNKNOWN",
-        ))
-
     if report.journal_available:
         journal_label = "Tersedia dan dapat dibaca"
     elif report.journal_error_code == "JOURNAL_NOT_ATTACHED":
@@ -272,6 +259,19 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
         consistency_warnings += ("COORDINATOR_RESOURCE_SNAPSHOT_INVALID",)
     if (not valid_cross_source_status or not warnings_collection_valid) and "CROSS_SOURCE_COMPARISON_UNAVAILABLE" not in consistency_warnings:
         consistency_warnings += ("CROSS_SOURCE_COMPARISON_UNAVAILABLE",)
+
+    if cross_source_status == "MISMATCH":
+        banners.append(RecoveryCenterBanner(
+            "warning", "Status journal dan coordinator berbeda",
+            "Pasangan operasi/resource tidak cocok pada dua snapshot. Kedua sumber bersifat non-atomik; jangan menganggap salah satunya pasti benar. Periksa secara manual dan jangan melakukan perubahan otomatis.",
+            "CROSS_SOURCE_MISMATCH",
+        ))
+    elif cross_source_status != "CONSISTENT":
+        banners.append(RecoveryCenterBanner(
+            "warning", "Konsistensi lintas sumber belum dapat dipastikan",
+            "Satu atau lebih sumber tidak tersedia atau tidak valid. Tidak ada kesimpulan bahwa status operasi dan resource cocok. Pertahankan mutasi dalam keadaan nonaktif.",
+            "CROSS_SOURCE_UNKNOWN",
+        ))
 
     if report.safe_mode:
         footer = "Pengamanan aktif: pekerjaan baru harus tetap dihentikan sampai penyebab dan status recovery diperiksa."
