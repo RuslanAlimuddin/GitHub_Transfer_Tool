@@ -360,6 +360,95 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIsInstance(errors[0], RuntimeError)
 
+    def test_loaded_state_is_committed_only_after_consumer_returns(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        request_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(
+            request_id, "ok", make_view(), "NONE"
+        )
+        observed = []
+        controller._on_result = lambda result: observed.append(controller.refresh_state)
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(observed, [RecoveryCenterRefreshState.LOADING])
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADED)
+
+    def test_stale_state_is_committed_only_after_consumer_returns(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        first_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(first_id, "ok", make_view(), "NONE")
+        controller.start_polling()
+        scheduler.fire_next()
+        second_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(
+            second_id, "error", None, "DIAGNOSTICS_REFRESH_FAILED"
+        )
+        observed = []
+        controller._on_result = lambda result: observed.append(
+            (result.status, controller.refresh_state)
+        )
+        scheduler.fire_next()
+        self.assertEqual(
+            observed, [("stale", RecoveryCenterRefreshState.LOADING)]
+        )
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.STALE)
+        self.assertEqual(controller.last_good_result.request_id, first_id)
+
+    def test_error_state_is_not_committed_before_error_consumer_returns(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        request_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(
+            request_id, "error", None, "DIAGNOSTICS_REFRESH_FAILED"
+        )
+        observed = []
+        controller._on_result = lambda result: observed.append(controller.refresh_state)
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(observed, [RecoveryCenterRefreshState.LOADING])
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+
+    def test_empty_queue_preserves_loading_and_retry_recovers_after_error(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        first_id = controller.request_refresh()
+        diagnostics.poll_error = RuntimeError("private detail")
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+        diagnostics.poll_error = None
+        second_id = controller.request_refresh()
+        self.assertGreater(second_id, first_id)
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADING)
+        scheduler.fire_next()  # Empty queue is not evidence of success or failure.
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADING)
+        diagnostics.result = RecoveryDiagnosticsResult(
+            second_id, "ok", make_view(), "NONE"
+        )
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADED)
+        self.assertEqual(controller.last_good_result.request_id, second_id)
+
+    def test_repeated_callback_failures_keep_error_and_polling_alive(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        controller._on_result = lambda result: (_ for _ in ()).throw(
+            RuntimeError("private identifier must not escape")
+        )
+        first_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(
+            first_id, "ok", make_view(), "NONE"
+        )
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+        self.assertIsNone(controller.last_good_result)
+        second_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(
+            second_id, "error", None, "DIAGNOSTICS_REFRESH_FAILED"
+        )
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+        self.assertIsNotNone(controller.poll_after_id)
+        self.assertEqual(len(scheduler.callbacks), 1)
+
     @staticmethod
     def _capture(errors, callback):
         try:
