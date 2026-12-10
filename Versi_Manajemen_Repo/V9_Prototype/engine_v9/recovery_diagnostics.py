@@ -169,10 +169,6 @@ class RecoveryDiagnostics:
                 # operations/resources. Its timestamp is captured after that
                 # source read completes, independently from coordinator time.
                 snapshots = journal.list_unresolved_operations_snapshot()
-                journal_snapshot_at_utc = datetime.now(timezone.utc).isoformat()
-                journal_completed = monotonic()
-
-
                 if not isinstance(snapshots, (list, tuple)):
                     raise ValueError("Malformed unresolved-operation collection.")
                 if len(snapshots) > _MAX_UNRESOLVED_OPERATIONS:
@@ -219,6 +215,8 @@ class RecoveryDiagnostics:
                     operations.append(DiagnosticOperation(
                         operation_id, state, stage, outcome, tuple(resources), action
                     ))
+                journal_snapshot_at_utc = datetime.now(timezone.utc).isoformat()
+                journal_completed = monotonic()
                 journal_available = True
                 journal_error_code = "NONE"
             except Exception:
