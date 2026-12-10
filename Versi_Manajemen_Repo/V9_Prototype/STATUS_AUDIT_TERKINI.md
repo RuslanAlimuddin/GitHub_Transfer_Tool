@@ -3110,3 +3110,18 @@ Audit thread-affinity dan lifecycle native Windows mutex: apakah acquire dan rel
 
 ### Tugas berikutnya — Checkpoint 78
 Audit strategi lifecycle untuk memastikan native guard release benar-benar dijalankan pada owner thread ketika shutdown dipicu dari worker/background thread. Tentukan kontrak dispatcher/callback yang aman dan idempotent, termasuk timeout, owner thread sudah tidak responsif, serta host tetap STOPPING dan journal/guard tetap tertahan bila marshal gagal. Tambahkan tests deterministik tanpa GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 78 — owner-thread guard release dispatcher
+
+- ApplicationHost menerima optional `guard_release_dispatcher(callback, timeout_seconds)` untuk memindahkan guard.close() ke owner thread.
+- Dispatcher harus menjalankan callback pada thread acquire dan hanya kembali setelah callback selesai; host memverifikasi callback benar-benar dipanggil. Return kosong tidak dianggap release.
+- Timeout sebelum callback berjalan wajib membatalkan pending dispatch. Callback yang sudah berjalan harus mencapai outcome terminal; tidak boleh ada callback lama yang tertunda lalu berjalan setelah retry.
+- Timeout/dispatcher exception/callback failure membuat host tetap STOPPING dan mempertahankan guard serta journal. Retry memakai objek guard yang sama; tidak ada fallback ReleaseMutex dari background thread.
+- Sisa waktu absolute ShutdownDeadline diteruskan ke dispatcher.
+- Empat tes baru mencakup shutdown dari background thread, timeout + retry, callback failure + retry, serta dispatcher yang kembali tanpa mengeksekusi callback.
+- Batas: belum ada dispatcher Tkinter/event-loop konkret. Fake dispatcher menguji kontrak host, bukan bukti integrasi UI atau Windows kernel. Integrasi UI nanti wajib memastikan owner event loop tetap memproses request sampai guard release terminal.
+- Audit: AUDIT_OWNER_THREAD_GUARD_DISPATCHER_V9.md.
+
+### Tugas berikutnya — Checkpoint 79
+Audit implementasi native backend terhadap lifetime proses dan owner-thread dispatcher registration. Rancang kontrak registrasi owner thread sejak acquire, pastikan dispatcher tidak bisa salah mengirim callback ke thread lain, dan tinjau startup failure/context-manager cleanup yang berjalan pada thread pemilik. Tambahkan tests deterministik untuk dispatcher identity mismatch, duplicate/late callback, serta callback completion/timeout race. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
