@@ -35,7 +35,10 @@ Audit meliputi disposal owner-thread dispatcher, callback pending/running, queue
 - FakeRoot/headless tests memverifikasi urutan lifecycle, bukan native Windows kernel mutex atau perilaku Tk OS-level.
 
 ## Hasil CI
-Menunggu workflow untuk commit implementasi dan regression tests terbaru. Catatan final akan diperbarui setelah run dan job Ubuntu/Windows diverifikasi.
+- Final Run [48618051816](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48618051816) SUCCESS pada tree yang sama dengan branch HEAD final.
+- Ubuntu: 418 tests, 417 passed, 1 skipped; compileall sukses.
+- Windows: 418/418 tests passed; compileall sukses.
+- Ada dua percobaan awal yang gagal karena asumsi test keliru (owner-thread dispatch dieksekusi inline; drain setelah close mengembalikan 0). Test diperbaiki agar queue saturation diuji dari worker kedua dan drain tertutup dinilai tidak memproses task. Implementasi tidak memerlukan perubahan tambahan untuk kegagalan test tersebut.
 
 ## Batas dan tindak lanjut
 - Belum ada uji manual pada aplikasi Tk nyata di Windows.
