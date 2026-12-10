@@ -2055,3 +2055,22 @@ Titik akhir: Checkpoint 92 — kontrak event journal v4 terisolasi.
 GitHub Actions Run [48650994807](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48650994807) **SUCCESS** pada Ubuntu dan Windows. Kedua job berhasil menjalankan compile engine/tests dan complete V9 test suite. Run menguji kode/tes commit `168bcb5eba6b17d410c3f050dc148c53c4f06c5d`; commit dokumentasi sesudahnya tidak mengubah kode. Tes manual lokal belum dilakukan. Karena itu, kalimat pada bagian Checkpoint 92 di atas yang menyebut CI belum dijalankan sudah superseded oleh addendum ini.
 
 Titik lanjut tetap Checkpoint 93: audit coverage transisi dan batas integrasi, tanpa mengubah SQLite v3 atau workflow produksi sebelum keputusan desain dan tes tambahan lengkap.
+
+
+## Checkpoint 93 — titik lanjut aktif
+
+Repository: `RuslanAlimuddin/GitHub_Transfer_Tool`
+Branch: `v9-engine-foundation`
+Checkpoint: 93 — audit deterministic replay dan snapshot v4.
+Rincian: `CHECKPOINT_93_REPLAY_AUDIT.md`.
+
+Perubahan penting:
+- Deserializer ketat dan canonical round-trip untuk snapshot/envelope.
+- Replay menolak empty stream, operation_id drift, sequence/idempotency conflict, timestamp mundur, before/current mismatch, stage invalid, perubahan identitas resource, resource-state regression, dan remote outcome regression.
+- Multi-stage mutation serta jalur quarantine → reconciliation diuji.
+- CI Run [48652379593](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48652379593): Ubuntu telah sukses (459 tests, 2 skipped); status Windows menunggu addendum hasil akhir.
+- Jangan menganggap v4 durable/authenticated; tidak ada hash chain/signature/durable uniqueness index.
+- Tidak ada integrasi ke SQLite v3/produksi, migrasi, transport GitHub nyata, recovery mutatif, force-kill worker, perubahan V8, atau perubahan main.
+
+### Kalimat pemanggil berikutnya — Checkpoint 94
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 93 pada branch v9-engine-foundation. Audit kelengkapan dan keterjangkauan seluruh transisi event v4: buat matriks event × before-state × after-state × remote outcome × resource state; temukan state/event yang tidak reachable, terminal yang tidak dapat direkonsiliasi, serta ambiguitas idempotency/duplicate. Tambahkan table-driven/property-style tests deterministik dan tetapkan kontrak versioning sebelum durable storage. Jangan integrasikan ke SQLite journal v3 atau workflow produksi. Jangan menyentuh main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
