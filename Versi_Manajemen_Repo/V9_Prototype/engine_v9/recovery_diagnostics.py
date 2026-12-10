@@ -34,6 +34,8 @@ def _safe_identifier(value: object, *, maximum: int) -> str | None:
     value = value.strip()
     if not value or len(value) > maximum or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
         return None
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}', value):
+        return None
     return value
 
 
@@ -57,7 +59,6 @@ class DiagnosticOperation:
 @dataclass(frozen=True)
 class RecoveryDiagnosticReport:
     contract_version: int
-    snapshot_at_utc: str
     host_state: str
     safe_mode: bool
     safe_reason_code: str
@@ -66,6 +67,7 @@ class RecoveryDiagnosticReport:
     unresolved_operations: tuple[DiagnosticOperation, ...]
     quarantined_resources: tuple[DiagnosticResource, ...]
     next_action: str
+    snapshot_at_utc: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         """Return only explicitly declared contract fields; never raw source dicts."""
