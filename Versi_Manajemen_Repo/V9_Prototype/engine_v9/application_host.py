@@ -55,6 +55,7 @@ class ApplicationHost:
         worker_stop: Callable[[], object] | None = None,
         job_queue=None,
         worker_executor: WorkerExecutor | None = None,
+        guard_release_dispatcher: Callable[[Callable[[], object], float], object] | None = None,
         shutdown_timeout_seconds: float = 5.0,
         retention_days: int = 90,
     ):
@@ -79,6 +80,9 @@ class ApplicationHost:
             raise ValueError("worker_executor harus memakai job_queue yang sama dengan host.")
         self.job_queue = job_queue
         self.worker_executor = worker_executor
+        if guard_release_dispatcher is not None and not callable(guard_release_dispatcher):
+            raise TypeError("guard_release_dispatcher harus callable.")
+        self.guard_release_dispatcher = guard_release_dispatcher
         self.shutdown_timeout_seconds = float(shutdown_timeout_seconds)
         self.retention_days = retention_days
         self.state = HostState.NEW
@@ -237,14 +241,23 @@ class ApplicationHost:
             self.job_queue.close()
         self._job_queue_closed = True
 
-    def _release_guard(self) -> None:
+    def _release_guard(self, deadline: ShutdownDeadline | None = None) -> None:
         guard = self.guard
         if guard is not None:
             # A failed acquire never owns the OS mutex. Do not call close on an
             # unowned guard: injected/native backends may treat that as invalid.
             # Retain acquired ownership if close fails so shutdown can retry.
             if self._guard_acquired:
-                guard.close()
+                if self.guard_release_dispatcher is None:
+                    guard.close()
+                else:
+                    timeout = deadline.remaining() if deadline is not None else self.shutdown_timeout_seconds
+                    if timeout <= 0:
+                        raise TimeoutError("Waktu dispatch guard habis; guard dipertahankan.")
+                    # Dispatcher must execute on the acquiring thread and return
+                    # only after callback completion. Failure is ambiguous:
+                    # retain the exact guard for an explicit retry.
+                    self.guard_release_dispatcher(guard.close, timeout)
             self.guard = None
             self._guard_acquired = False
 
@@ -333,7 +346,7 @@ class ApplicationHost:
         )
         if phases_complete and not errors and not deadline.expired:
             try:
-                self._release_guard()
+                self._release_guard(deadline)
             except Exception as exc:
                 errors.append(exc)
                 self.coordinator.enter_safe_mode(
