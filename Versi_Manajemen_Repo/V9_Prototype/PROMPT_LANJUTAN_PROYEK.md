@@ -1960,7 +1960,7 @@ Orchestrator mencoba menutup admission host dan diagnostics secara independen. H
 - Queue close dan journal checkpoint kini menyimpan status sukses. Retry hanya mengulang fase yang gagal; checkpoint tidak diulang jika sudah berhasil. Quarantine juga memiliki penanda penyelesaian.
 - Fault injection mencakup queue close + worker component failure sekaligus, serta worker timeout dengan guard tetap held, callback worker/checkpoint tertunda, dan retry menyelesaikan fase yang tertunda. Deadline exception contract dipertahankan (ShutdownDeadlineExceeded / TimeoutError).
 - Catatan batas: callback eksternal yang melempar exception setelah melakukan efek samping tidak dapat diketahui apakah efeknya sudah terjadi; callback tersebut tetap retryable dan implementasinya wajib idempotent. Tidak ada klaim exactly-once untuk efek samping eksternal yang tidak transaksional.
-- CI final: menunggu verifikasi commit terakhir Checkpoint 75.
+- CI Run [48580713697](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48580713697) SUCCESS pada commit kode `81c0578d11734133e1fdba11d9700c3a3ee45f3d`: Ubuntu 394 tests (393 passed, 1 skipped), Windows 394/394 passed; compileall sukses pada kedua OS.
 - Detail: AUDIT_APPLICATION_HOST_SHUTDOWN_ORDER_V9.md.
 
 ### Tugas berikutnya — Checkpoint 76
