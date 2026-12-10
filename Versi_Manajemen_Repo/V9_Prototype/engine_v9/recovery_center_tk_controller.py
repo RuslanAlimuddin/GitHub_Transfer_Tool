@@ -181,8 +181,8 @@ class RecoveryCenterTkController:
                 # Keep the last trusted snapshot visible; mark it stale rather
                 # than replacing it with an empty/error page.
                 from dataclasses import replace
-                stale = replace(self._last_good_result, status="stale",
-                                error_code=result.error_code)
+                stale = replace(self._last_good_result, request_id=result.request_id,
+                                status="stale", error_code=result.error_code)
                 self._refresh_state = RecoveryCenterRefreshState.STALE
                 self._on_result(stale)
             else:
