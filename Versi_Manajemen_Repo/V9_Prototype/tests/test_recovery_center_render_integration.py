@@ -159,3 +159,56 @@ class ControllerRenderIntegrationTests(unittest.TestCase):
         self.deliver(RecoveryDiagnosticsResult(second, "error", None, "DIAGNOSTICS_REFRESH_FAILED"))
         self.assertEqual(self.controller.refresh_state, RecoveryCenterRefreshState.ERROR)
         self.assertIs(self.adapter.current_view, trusted)
+
+
+    def test_success_unknown_retry_success_then_stale_preserves_last_good_data(self):
+        first, original = self.controller.request_refresh(), make_view("original")
+        self.deliver(RecoveryDiagnosticsResult(first, "ok", original, "NONE"))
+        self.assertIs(self.controller.last_good_result.view, original)
+
+        second = self.controller.request_refresh()
+        self.port.fail_commit = self.port.fail_rollback = True
+        self.deliver(RecoveryDiagnosticsResult(second, "ok", make_view("partial"), "NONE"))
+        self.assertEqual(self.controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+        self.assertTrue(self.adapter.state_unknown)
+        self.assertIs(self.controller.last_good_result.view, original)
+
+        third, replacement = self.controller.request_refresh(), make_view("replacement")
+        self.port.fail_commit = self.port.fail_rollback = False
+        self.deliver(RecoveryDiagnosticsResult(third, "ok", replacement, "NONE"))
+        self.assertEqual(self.controller.refresh_state, RecoveryCenterRefreshState.LOADED)
+        self.assertFalse(self.adapter.state_unknown)
+        self.assertIs(self.controller.last_good_result.view, replacement)
+        self.assertIs(self.adapter.current_view, replacement)
+
+        fourth = self.controller.request_refresh()
+        self.deliver(RecoveryDiagnosticsResult(fourth, "error", None, "DIAGNOSTICS_REFRESH_FAILED"))
+        self.assertEqual(self.controller.refresh_state, RecoveryCenterRefreshState.STALE)
+        self.assertIs(self.controller.last_good_result.view, replacement)
+        self.assertIsNot(self.controller.last_good_result.view, self.adapter.current_view)
+        self.assertEqual(self.adapter.current_view.summary, "replacement")
+        self.assertEqual(self.adapter.current_view.banners[-1].code, "RECOVERY_CENTER_SNAPSHOT_STALE")
+
+    def test_invalid_diagnostics_payload_after_success_renders_stale_without_replacing_last_good(self):
+        first, trusted = self.controller.request_refresh(), make_view("trusted")
+        self.deliver(RecoveryDiagnosticsResult(first, "ok", trusted, "NONE"))
+        second = self.controller.request_refresh()
+        secret = "private-repo branch-secret 550e8400-e29b-41d4-a716-446655440000"
+        self.deliver(RecoveryDiagnosticsResult(second, "ok", {"bad": secret}, secret))
+        self.assertEqual(self.controller.refresh_state, RecoveryCenterRefreshState.STALE)
+        self.assertIs(self.controller.last_good_result.view, trusted)
+        self.assertEqual(self.adapter.current_view.summary, "trusted")
+        self.assertEqual(self.adapter.current_view.banners[-1].code, "RECOVERY_CENTER_SNAPSHOT_STALE")
+        self.assertNotIn(secret, repr(self.adapter.current_view))
+        self.assertNotIn(secret, repr(self.controller.last_good_result))
+
+    def test_stale_retry_commit_failure_keeps_both_last_good_records(self):
+        first, trusted = self.controller.request_refresh(), make_view("trusted")
+        self.deliver(RecoveryDiagnosticsResult(first, "ok", trusted, "NONE"))
+        second = self.controller.request_refresh()
+        self.port.fail_commit = True
+        self.deliver(RecoveryDiagnosticsResult(second, "error", None, "DIAGNOSTICS_REFRESH_FAILED"))
+        self.assertEqual(self.controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+        self.assertIs(self.controller.last_good_result.view, trusted)
+        self.assertIs(self.adapter.last_good_view, trusted)
+        self.assertIs(self.adapter.current_view, trusted)
