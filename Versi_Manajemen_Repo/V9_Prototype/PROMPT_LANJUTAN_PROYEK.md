@@ -1965,3 +1965,17 @@ Orchestrator mencoba menutup admission host dan diagnostics secara independen. H
 
 ### Tugas berikutnya — Checkpoint 76
 Audit shutdown ketika guard backend close() gagal atau melempar setelah sebagian efek terjadi. Pastikan host tidak salah mengklaim STOPPED, status kepemilikan guard tetap konservatif, retry tidak melepaskan guard milik proses lain, dan journal handle tetap terjaga sampai kepemilikan guard benar-benar diketahui. Tambahkan fault-injection tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 76 — partial failure saat guard close
+
+- SingleInstanceGuard.close() mempertahankan backend/handle sampai backend.close() berhasil. Kegagalan menandai ownership_state UNKNOWN; is_held konservatif true selama backend belum ditutup.
+- Backend Windows memeriksa ReleaseMutex dan CloseHandle secara terpisah. Flag _mutex_released mencegah ReleaseMutex dipanggil ulang jika CloseHandle gagal; handle hanya dikosongkan setelah CloseHandle sukses.
+- ApplicationHost tetap STOPPING serta mempertahankan guard dan journal ketika guard.close() gagal.
+- Fault injection mensimulasikan release parsial lalu exception, kemudian proses kompetitor memperoleh mutex. Retry host lama tidak boleh melepas mutex kompetitor.
+- Batas: backend injected wajib menyediakan close() idempotent dan dapat melanjutkan cleanup parsial. UNKNOWN bukan bukti mutex masih dimiliki.
+- CI Run [48596455760](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48596455760) SUCCESS: Ubuntu 395 tests (394 passed, 1 skipped), Windows 395/395 passed; compileall sukses pada kedua OS.
+- Detail: AUDIT_GUARD_PARTIAL_CLOSE_V9.md.
+
+### Tugas berikutnya — Checkpoint 77
+Audit thread-affinity dan lifecycle native Windows mutex: apakah acquire dan release selalu terjadi pada thread yang sama, bagaimana shutdown lintas-thread ditangani, serta bagaimana kegagalan native ReleaseMutex/CloseHandle dan kondisi abandoned mutex harus diklasifikasikan. Tambahkan tes deterministik berbasis mock tanpa memerlukan Windows nyata. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
