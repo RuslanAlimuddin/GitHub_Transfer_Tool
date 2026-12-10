@@ -46,13 +46,26 @@ class _WindowsMutexBackend:
             self._kernel32.CloseHandle(handle)
             raise InstanceAlreadyRunning("Aplikasi V9 sudah berjalan untuk pengguna ini.")
         self._handle = handle
+        self._mutex_released = False
 
     def close(self) -> None:
-        handle = getattr(self, "_handle", None)
-        if handle:
-            self._kernel32.ReleaseMutex(handle)
-            self._kernel32.CloseHandle(handle)
-            self._handle = None
+        """Release ownership and close the handle, preserving retry state.
+
+        ReleaseMutex and CloseHandle are separate native effects. If the first
+        succeeds but the second fails, a retry must not ReleaseMutex again.
+        """
+        handle = self._handle
+        if not handle:
+            return
+        if not self._mutex_released:
+            if not self._kernel32.ReleaseMutex(handle):
+                error = ctypes.get_last_error()
+                raise OSError(error, "ReleaseMutex gagal.")
+            self._mutex_released = True
+        if not self._kernel32.CloseHandle(handle):
+            error = ctypes.get_last_error()
+            raise OSError(error, "CloseHandle gagal.")
+        self._handle = None
 
 
 class SingleInstanceGuard:
@@ -62,10 +75,19 @@ class SingleInstanceGuard:
         self.name = name or default_mutex_name()
         self._backend_factory = backend_factory or _WindowsMutexBackend
         self._backend = None
+        self._ownership_uncertain = False
 
     @property
     def is_held(self) -> bool:
+        # Conservative: a backend reference retained after a failed close is
+        # not proof the mutex is still owned, but it is not proof of release.
         return self._backend is not None
+
+    @property
+    def ownership_state(self) -> str:
+        if self._backend is None:
+            return "RELEASED"
+        return "UNKNOWN" if self._ownership_uncertain else "HELD"
 
     def acquire(self) -> "SingleInstanceGuard":
         if self._backend is not None:
@@ -74,9 +96,18 @@ class SingleInstanceGuard:
         return self
 
     def close(self) -> None:
-        backend, self._backend = self._backend, None
-        if backend is not None:
+        backend = self._backend
+        if backend is None:
+            return
+        try:
             backend.close()
+        except Exception:
+            # Keep the exact backend/handle for a safe, idempotent retry.
+            self._ownership_uncertain = True
+            raise
+        else:
+            self._backend = None
+            self._ownership_uncertain = False
 
     def __enter__(self) -> "SingleInstanceGuard":
         return self.acquire()
