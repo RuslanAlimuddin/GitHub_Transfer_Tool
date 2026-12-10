@@ -196,6 +196,48 @@ os._exit(77)
         with self.assertRaisesRegex(JournalIntegrityError, "Header WAL tidak valid"):
             SQLiteRecoveryJournal(self.path)
 
+    def test_validate_rejects_missing_middle_event_sequence(self):
+        self.create()
+        self.journal.append_event(
+            self.operation_id, idempotency_key="lease", event_type="lease_acquired",
+            stage="lease", new_state="LEASED",
+        )
+        self.journal.append_event(
+            self.operation_id, idempotency_key="copy", event_type="mutation_boundary",
+            stage="copy", new_state="MUTATION_STARTED",
+        )
+        with _sqlite_connection(self.path) as conn:
+            conn.execute(
+                "DELETE FROM operation_events WHERE operation_id=? AND sequence_no=2",
+                (str(self.operation_id),),
+            )
+        with self.assertRaisesRegex(JournalIntegrityError, "Urutan atau kelengkapan event"):
+            self.journal.validate()
+
+    def test_validate_rejects_operation_without_event_history(self):
+        self.create()
+        with _sqlite_connection(self.path) as conn:
+            conn.execute(
+                "DELETE FROM operation_events WHERE operation_id=?",
+                (str(self.operation_id),),
+            )
+        with self.assertRaisesRegex(JournalIntegrityError, "Urutan atau kelengkapan event"):
+            self.journal.validate()
+
+    def test_validate_rejects_last_stage_that_disagrees_with_latest_event(self):
+        self.create()
+        self.journal.append_event(
+            self.operation_id, idempotency_key="lease", event_type="lease_acquired",
+            stage="lease", new_state="LEASED",
+        )
+        with _sqlite_connection(self.path) as conn:
+            conn.execute(
+                "UPDATE operations SET last_stage='fabricated-stage' WHERE operation_id=?",
+                (str(self.operation_id),),
+            )
+        with self.assertRaisesRegex(JournalIntegrityError, "Metadata operasi tidak cocok"):
+            self.journal.validate()
+
     def test_corrupt_existing_database_fails_closed(self):
         self.path.write_bytes(b"not a sqlite database")
         with self.assertRaises(JournalIntegrityError):
