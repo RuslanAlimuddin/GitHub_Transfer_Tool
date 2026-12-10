@@ -1983,3 +1983,7 @@ Audit thread-affinity dan lifecycle native Windows mutex: apakah acquire dan rel
 
 ### Kalimat pemanggil berikutnya — Checkpoint 78
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 77. Rancang dan audit dispatcher lifecycle agar native Windows mutex selalu dilepas pada owner thread meskipun shutdown dimulai dari background thread. Tangani timeout, owner thread tidak responsif, callback gagal, retry idempotent, serta retensi guard/journal sampai release terkonfirmasi. Tambahkan tests deterministik tanpa GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+### Kalimat pemanggil berikutnya — Checkpoint 79
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 78. Audit implementasi native backend terhadap lifetime proses dan owner-thread dispatcher registration. Rancang kontrak registrasi owner thread sejak acquire, pastikan dispatcher tidak bisa salah mengirim callback ke thread lain, dan tinjau startup failure/context-manager cleanup yang berjalan pada thread pemilik. Tambahkan tests deterministik untuk dispatcher identity mismatch, duplicate/late callback, serta callback completion/timeout race. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
