@@ -345,10 +345,15 @@ class ApplicationHost:
         self.state = HostState.STOPPED if safe_to_release else HostState.STOPPING
         if safe_to_release:
             self.shutdown_deadline = None
+        for error in errors:
+            if isinstance(error, ShutdownDeadlineExceeded):
+                raise error
         if errors:
             raise RuntimeError("Shutdown V9 belum aman diselesaikan; guard dipertahankan.") from errors[0]
+        if not safe_to_release and deadline.expired:
+            raise TimeoutError("Shutdown deadline habis; guard dipertahankan.")
         if not safe_to_release:
-            raise RuntimeError("Shutdown V9 belum selesai sebelum deadline; guard dipertahankan.")
+            raise RuntimeError("Shutdown V9 belum selesai; guard dipertahankan.")
     def __enter__(self) -> "ApplicationHost":
         return self.start()
 
