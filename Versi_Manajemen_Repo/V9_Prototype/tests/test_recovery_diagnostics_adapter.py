@@ -11,7 +11,7 @@ from engine_v9.recovery_diagnostics import RecoveryDiagnostics
 from engine_v9.recovery_diagnostics_adapter import (
     RecoveryCenterShutdownOrchestrator,
     RecoveryDiagnosticsClient,
-    RecoveryDiagnosticsPort,
+    RecoveryDiagnosticsReadPort,
 )
 from engine_v9.recovery_diagnostics_service import (
     RecoveryDiagnosticsService,
@@ -62,14 +62,15 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         service = self.make_service()
         service.start()
         client = RecoveryDiagnosticsClient(service)
-        self.assertIsInstance(client, RecoveryDiagnosticsPort)
+        self.assertIsInstance(client, RecoveryDiagnosticsReadPort)
         self.assertEqual(
             {name for name in dir(client) if not name.startswith("_")},
-            {"request_refresh", "poll_result", "shutdown"},
+            {"request_refresh", "poll_result"},
         )
         self.assertFalse(hasattr(client, "journal"))
         self.assertFalse(hasattr(client, "coordinator"))
-        client.shutdown(ShutdownDeadline.after(2))
+        self.assertFalse(hasattr(client, "shutdown"))
+        service.shutdown(ShutdownDeadline.after(2))
 
     def test_service_uses_real_diagnostics_and_sqlite_journal(self):
         operation_id = uuid4()
@@ -81,7 +82,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         service = self.make_service()
         service.start()
         client = RecoveryDiagnosticsClient(service)
-        self.addCleanup(lambda: client.shutdown(ShutdownDeadline.after(2)))
+        self.addCleanup(lambda: service.shutdown(ShutdownDeadline.after(2)))
         request_id = client.request_refresh()
         result = self.wait_result(client)
         self.assertEqual(result.request_id, request_id)
