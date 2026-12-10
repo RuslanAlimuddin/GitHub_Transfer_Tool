@@ -1848,3 +1848,15 @@ Audit batas data antara RecoveryDiagnosticsService result queue dan RecoveryCent
 
 Kalimat pemanggil:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 64. Audit alur result queue RecoveryDiagnosticsService ke view presentation: stale result tidak boleh menimpa status terbaru, payload invalid tidak boleh diteruskan sebagai view valid, dan error path tidak membocorkan identifier. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 65 — result queue dan presentation boundary
+
+Service membuang queued result lama dan hanya menerbitkan request ID terbaru; controller juga memeriksa request ID dan view generation. Audit menemukan controller sebelumnya belum memvalidasi bahwa payload sukses benar-benar `RecoveryCenterView`, serta belum membatasi error code yang diteruskan. Boundary kini memvalidasi tipe result/view, status, request ID, dan allowlist error; payload invalid menjadi `DIAGNOSTICS_RESULT_INVALID`. Last-good snapshot hanya boleh diteruskan sebagai `stale`, bukan current. Regression tests mencakup hasil out-of-order dan payload/error yang memuat identifier privat.
+
+CI final Run [48543675991](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48543675991) SUCCESS: Ubuntu 354 tests (353 pass + 1 skip), Windows 354 pass; compileall sukses. Satu CI antara pada commit implementasi awal gagal karena test lama menggunakan object() sebagai view; test diperbaiki dan CI final lulus.
+
+Baca `AUDIT_RESULT_QUEUE_PRESENTATION_V9.md`.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 65. Audit kontrak state refresh di controller dan callback consumer: pastikan LOADING/LOADED/STALE/ERROR konsisten ketika refresh beruntun, callback UI gagal, view generation dibatalkan, dan hasil tidak tersedia. Pastikan kegagalan callback tidak merusak polling atau menelan status error, serta tidak ada data sensitif pada jalur error. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
