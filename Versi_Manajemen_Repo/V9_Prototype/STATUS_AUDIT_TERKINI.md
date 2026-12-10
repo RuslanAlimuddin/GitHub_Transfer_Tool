@@ -3287,3 +3287,13 @@ Batas v5 non-metadata ditambahkan: operation_id/idempotency_key 256 karakter; st
 Enam tes deterministik baru menaikkan suite dari 506 menjadi 512. GitHub Actions Run [48661459490](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48661459490) SUCCESS: Ubuntu 512 tests (2 skipped), Windows 512 tests (0 skipped), compileall sukses pada kedua OS. Source/test commit yang diuji: `6aa99295ccaf19c7ab039f8a8d2fa750c4292995`. Laporan: `CHECKPOINT_98_ENVELOPE_PARSER_LIMITS.md`.
 
 Batas tersisa: belum ada batas agregat event count/bytes untuk seluruh stream replay; adapter masa depan wajib membatasi stream dan paging/chunking. Belum ada durable adapter atau integrasi SQLite v3/produksi. Tidak ada perubahan V8/main/transport nyata/recovery mutatif/force-kill worker.
+
+## Checkpoint 99 — batas stream replay v5
+
+Replay v5 dibatasi maksimum 4096 event dan 16 MiB canonical UTF-8 bytes per pemanggilan. Idempotency uniqueness stream-local menggunakan set key sehingga expected O(N), bukan pencarian linear/penyimpanan canonical envelope per key. Sequence check O(1); timestamp diproses satu kali per event; serialization/byte accounting O(B); pemeriksaan resource O(32) per event. Expected total O(N+B), dengan memori tambahan O(N) untuk set key.
+
+Ditambahkan `expected_event_count` opsional untuk mendeteksi stream yang terpotong dibanding manifest sumber; mismatch ditolak. Exception generator sebelum EOF juga fail-closed. Sequence gap/duplikasi tetap ditolak. Tanpa expected count, EOF normal pada prefix valid tidak dapat dibedakan dari stream operasi yang memang masih berjalan. Untuk mendeteksi batas event yang tepat, iterator dibaca satu item look-ahead; item tambahan tidak diproses dan replay gagal.
+
+Enam tes deterministik baru; total 518 tests. Run [48664293043](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48664293043) SUCCESS untuk source/test commit `05d06072d26fd23d32bfe4a8665d796c0c5d9fc7`: Ubuntu 518 tests (2 skipped), Windows 518 tests (0 skipped), compileall sukses kedua OS. Laporan: `CHECKPOINT_99_REPLAY_STREAM_BOUNDS.md`.
+
+v5 tetap read-only dan terisolasi. Source v4, SQLite v3, produksi, V8, main, transport GitHub nyata, recovery mutatif, dan force-kill worker tidak diubah.
