@@ -3216,7 +3216,7 @@ Jalankan tes khusus v4, seluruh suite, dan compileall pada Ubuntu + Windows. Per
 - Tambah coverage multi-stage mutation, post-mutation quarantine, reconciliation, dan klaim terminal yang tidak sah sebelum mutation boundary.
 - SQLite journal v3, database, workflow produksi, V8, dan main tidak disentuh. Tidak ada transport GitHub nyata, I/O replay, migrasi, recovery mutatif, atau force-kill worker.
 - Detail desain dan batasan: `CHECKPOINT_93_REPLAY_AUDIT.md`.
-- GitHub Actions Run [48652379593](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48652379593): Ubuntu compile sukses dan 459 tests OK (2 skipped). Status Windows menunggu addendum final.
+- GitHub Actions Run [48652379593](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48652379593) **SUCCESS** pada Ubuntu dan Windows. Keduanya compile sukses dan menjalankan 459 tests; Ubuntu 2 skipped, Windows 0 skipped. Kode/tes diuji pada commit `f4f21b711690f1ec412f90406d8bacb198962baa`; dokumentasi sesudahnya tidak mengubah kode/tes.
 - Tes manual lokal/native Windows belum dilakukan; v4 tetap eksperimental dan belum boleh diintegrasikan ke v3/produksi.
 
 ### Tugas berikutnya — Checkpoint 94
