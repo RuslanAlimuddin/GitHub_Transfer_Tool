@@ -71,10 +71,12 @@ class TkOwnerThreadDispatcher:
             try:
                 task["callback"]()
             except BaseException as exc:
-                task["error"] = exc
-                task["state"] = "FAILED"
+                with self._lock:
+                    task["error"] = exc
+                    task["state"] = "FAILED"
             else:
-                task["state"] = "COMPLETED"
+                with self._lock:
+                    task["state"] = "COMPLETED"
             finally:
                 task["done"].set()
             processed += 1
