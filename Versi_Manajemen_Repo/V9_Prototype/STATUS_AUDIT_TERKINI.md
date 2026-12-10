@@ -3244,5 +3244,8 @@ Addendum Checkpoint 94: CI Run 48655601132 menguji commit tes `93dfd8a88c1f2807d
 - Lifecycle v5: PARTIAL terminal; UNCERTAIN dan QUARANTINED nonterminal dan dapat direkonsiliasi; pra-mutasi tetap remote_outcome=not_started; LEASED→QUARANTINED dan direct MUTATION_STARTED→RECONCILED ditolak.
 - CI untuk commit test `6666c63a919f60869d07b0730c5704c0244dff6f`: Run 48657523645 SUCCESS, 496 tests pada Ubuntu (2 skipped) dan Windows (0 skipped).
 - Koreksi dokumentasi: laporan Checkpoint 94 sebelumnya mengandung klaim yang tidak sesuai source; rincian koreksi dicatat pada laporan Checkpoint 95.
-- Commit pembetulan dokumentasi source v5: `bf6f41ebebb8350d49b89fe6614fc084c78cb721`; CI Run 48657788493 sedang diverifikasi saat catatan ini ditulis.
+- Commit pembetulan dokumentasi source v5: `bf6f41ebebb8350d49b89fe6614fc084c78cb721`; CI Run [48657788493](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48657788493) SUCCESS: Ubuntu 496 tes (2 skipped), Windows 496/496 lulus.
 - Belum ada adapter durable, migrasi v4→v5, SQLite v3, atau integrasi workflow produksi.
+
+
+Addendum Checkpoint 95: CI terbaru Run 48657788493 selesai SUCCESS di Ubuntu dan Windows untuk commit source v5 `bf6f41ebebb8350d49b89fe6614fc084c78cb721`. Laporan rinci: `CHECKPOINT_95_EVENT_JOURNAL_V5.md`.
