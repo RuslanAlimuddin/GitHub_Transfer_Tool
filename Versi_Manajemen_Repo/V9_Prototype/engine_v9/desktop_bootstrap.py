@@ -324,5 +324,9 @@ class AsyncDesktopBootstrap:
             self._application.begin_shutdown()
             self._state = DesktopBootstrapState.CLOSING
             return
+        if state is DesktopBootstrapState.CLOSING:
+            # Manual observation path when root.after() could not be scheduled.
+            self._application.begin_shutdown()
+            return
         # Repeated close requests while CLOSING are intentionally ignored.
 
