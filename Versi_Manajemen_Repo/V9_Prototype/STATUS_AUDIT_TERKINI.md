@@ -3221,3 +3221,13 @@ Jalankan tes khusus v4, seluruh suite, dan compileall pada Ubuntu + Windows. Per
 
 ### Tugas berikutnya — Checkpoint 94
 Audit apakah kontrak event v4 memiliki transisi state yang lengkap dan dapat dicapai: buat matriks event × before-state × after-state × remote outcome × resource state; identifikasi state/event yang tidak reachable, terminal yang tidak dapat direkonsiliasi, dan jalur duplikasi/idempotency yang ambigu. Tambahkan property/table-driven tests dan putuskan kontrak versioning sebelum durable storage. Jangan integrasikan ke SQLite v3/produksi, jangan sentuh main/V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.
+
+
+## Checkpoint 94 — audit matriks transisi dan reachability (tahap audit)
+
+- Laporan: `CHECKPOINT_94_TRANSITION_REACHABILITY_AUDIT.md`; format: `CHECKPOINT_94_AUDIT_FORMAT.md`.
+- Temuan utama: PARTIAL reachable tetapi buntu; UNCERTAIN tidak reachable; MUTATION_STARTED→RECONCILED tidak konsisten antara semantik dan ALLOWED_TRANSITIONS; LEASED→QUARANTINED tercantum tetapi tidak punya jalur event semantik; terminal_result pra-mutasi memakai remote_outcome=known sedangkan workflow_exception pra-mutasi memakai not_started.
+- Tes deterministik matriks resource dan duplicate/idempotency ditambahkan di `tests/test_recovery_event_v4.py`.
+- Commit tes terbaru: `93dfd8a88c1f2807df814e6d8f9407d11027027c`; CI run masih berjalan saat catatan ini ditulis.
+- Status kontrak: PERLU PERBAIKAN; jangan integrasikan ke SQLite v3/produksi. Semantik PARTIAL/UNCERTAIN dan outcome pra-mutasi perlu keputusan sebelum perbaikan kode.
+- Tidak ada perubahan source engine, SQLite v3, main, V8, workflow produksi, transport GitHub nyata, recovery mutatif, atau force-kill worker.
