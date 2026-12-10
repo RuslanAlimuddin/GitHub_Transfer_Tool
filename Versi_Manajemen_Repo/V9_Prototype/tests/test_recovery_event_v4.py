@@ -4,7 +4,8 @@ from dataclasses import FrozenInstanceError
 
 from engine_v9.recovery_event_v4 import (
     EventContractError, EventEnvelope, OperationSnapshot, ResourceSnapshot,
-    canonical_envelope, replay_events,
+    canonical_envelope, envelope_from_dict, envelope_to_dict,
+    parse_canonical_envelope, replay_events,
 )
 
 STAMP = "2026-12-11T00:00:00.000000Z"
@@ -133,6 +134,118 @@ class RecoveryEventV4Tests(unittest.TestCase):
         with self.assertRaises(EventContractError):
             EventEnvelope("op", 1, "key", "operation_created", "", STAMP,
                           initial, initial, metadata=(("bad", object()),))
+
+
+    def test_canonical_serialization_round_trip(self):
+        initial, events = happy_path()
+        for original in events:
+            encoded = canonical_envelope(original)
+            restored = parse_canonical_envelope(encoded)
+            self.assertEqual(restored, original)
+            self.assertEqual(envelope_from_dict(envelope_to_dict(original)), original)
+
+    def test_noncanonical_or_extra_fields_are_rejected(self):
+        initial, events = happy_path()
+        raw = envelope_to_dict(events[0])
+        raw["unexpected"] = "tamper"
+        with self.assertRaises(EventContractError):
+            envelope_from_dict(raw)
+        with self.assertRaises(EventContractError):
+            parse_canonical_envelope(" " + canonical_envelope(events[0]))
+
+    def test_operation_id_cannot_change_mid_stream(self):
+        initial, events = happy_path()
+        changed = EventEnvelope(
+            operation_id="different-operation", sequence_no=2,
+            idempotency_key="different-key", event_type="lease_acquired",
+            stage="lease", created_at_utc=STAMP, before=events[1].before,
+            after=events[1].after, metadata=(("lease_id", "lease-1"),),
+        )
+        with self.assertRaisesRegex(EventContractError, "operation_id"):
+            replay_events(initial, [events[0], changed])
+
+    def test_timestamp_cannot_move_backwards(self):
+        initial, events = happy_path()
+        later = EventEnvelope(
+            operation_id=events[1].operation_id, sequence_no=2,
+            idempotency_key=events[1].idempotency_key, event_type="lease_acquired",
+            stage="lease", created_at_utc="2026-12-11T00:00:01.000000Z",
+            before=events[1].before, after=events[1].after,
+            metadata=events[1].metadata,
+        )
+        earlier = EventEnvelope(
+            operation_id=events[2].operation_id, sequence_no=3,
+            idempotency_key=events[2].idempotency_key, event_type="mutation_boundary",
+            stage="copy", created_at_utc=STAMP, before=events[2].before,
+            after=events[2].after, metadata=events[2].metadata,
+        )
+        with self.assertRaisesRegex(EventContractError, "Timestamp"):
+            replay_events(initial, [events[0], later, earlier])
+
+    def test_resource_identity_and_role_cannot_change(self):
+        initial, events = happy_path()
+        changed_resources = (
+            ResourceSnapshot("repo:1", "main", "destination", "quarantined"),
+            ResourceSnapshot("repo:2", "main", "destination", "quarantined"),
+        )
+        altered_after = OperationSnapshot(
+            "MUTATION_STARTED", "unknown", "copy", changed_resources
+        )
+        altered = event(3, "mutation_boundary", events[1].after, altered_after,
+                        (("lease_id", "lease-1"), ("stage", "copy")), "copy")
+        with self.assertRaisesRegex(EventContractError, "Identitas/role"):
+            replay_events(initial, [events[0], events[1], altered])
+
+    def test_resource_state_cannot_regress_after_quarantine(self):
+        initial, events = happy_path()
+        regressed_resources = (
+            ResourceSnapshot("repo:1", "main", "source", "locked"),
+            ResourceSnapshot("repo:2", "main", "destination", "locked"),
+        )
+        regressed = OperationSnapshot(
+            "MUTATION_STARTED", "unknown", "copy", regressed_resources
+        )
+        altered = event(4, "mutation_boundary", events[2].after, regressed,
+                        (("lease_id", "lease-1"), ("stage", "copy")), "copy")
+        with self.assertRaisesRegex(EventContractError, "Transisi resource"):
+            replay_events(initial, events[:3] + [altered])
+
+    def test_multi_stage_mutation_and_reconciliation_replay(self):
+        initial = snap()
+        leased = snap("LEASED", "not_started", "lease")
+        stage_one = snap("MUTATION_STARTED", "unknown", "copy-a", "quarantined")
+        stage_two = snap("MUTATION_STARTED", "unknown", "copy-b", "quarantined")
+        quarantined = snap("QUARANTINED", "unknown", "exception", "quarantined")
+        reconciled = snap("RECONCILED", "known", "reconcile", "reconciled")
+        events = [
+            event(1, "operation_created", initial, initial),
+            event(2, "lease_acquired", initial, leased, (("lease_id", "lease-1"),), "lease"),
+            event(3, "mutation_boundary", leased, stage_one,
+                  (("lease_id", "lease-1"), ("stage", "copy-a")), "copy-a"),
+            event(4, "mutation_boundary", stage_one, stage_two,
+                  (("lease_id", "lease-1"), ("stage", "copy-b")), "copy-b"),
+            event(5, "workflow_exception", stage_two, quarantined,
+                  (("exception_type", "OSError"), ("phase", "post_mutation")), "exception"),
+            event(6, "terminal_result", quarantined, reconciled,
+                  (("status", "RECONCILED"), ("summary", "operator confirmed")), "reconcile"),
+        ]
+        result = replay_events(initial, events)
+        self.assertEqual(result.snapshot, reconciled)
+        self.assertEqual(result.event_count, 6)
+
+    def test_empty_stream_is_rejected(self):
+        with self.assertRaisesRegex(EventContractError, "tidak boleh kosong"):
+            replay_events(snap(), [])
+
+    def test_success_cannot_be_claimed_before_mutation_boundary(self):
+        initial = snap()
+        created = event(1, "operation_created", initial, initial)
+        invalid = snap("SUCCEEDED", "known", "complete", "reconciled")
+        result = event(2, "terminal_result", initial, invalid,
+                       (("status", "SUCCESS"), ("summary", "done")), "complete")
+        with self.assertRaisesRegex(EventContractError, "Tanpa mutation_boundary"):
+            replay_events(initial, [created, result])
+
 
 
 if __name__ == "__main__":
