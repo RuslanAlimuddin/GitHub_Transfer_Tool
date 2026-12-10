@@ -174,7 +174,7 @@ class OperationSnapshot:
             raise EventContractError("Snapshot harus memiliki tuple resource nonkosong.")
         if len(self.resources) > MAX_RESOURCES_PER_OPERATION:
             raise EventContractError("Jumlah resource melampaui batas v5.")
-        if any(not isinstance(r, ResourceSnapshot) for r in self.resources):
+        if any(type(r) is not ResourceSnapshot for r in self.resources):
             raise EventContractError("Setiap resource harus berupa ResourceSnapshot.")
         identities = [(r.repository_key, r.branch_name) for r in self.resources]
         if len(identities) != len(set(identities)):
@@ -208,7 +208,7 @@ class EventEnvelope:
         _validate_text(self.stage, "stage", MAX_STAGE_CHARS, allow_empty=True)
         if self.event_type != "operation_created" and not self.stage.strip():
             raise EventContractError("stage wajib nonkosong setelah operation_created.")
-        if not isinstance(self.before, OperationSnapshot) or not isinstance(self.after, OperationSnapshot):
+        if type(self.before) is not OperationSnapshot or type(self.after) is not OperationSnapshot:
             raise EventContractError("before/after harus berupa OperationSnapshot.")
         if not _canonical_timestamp(self.created_at_utc):
             raise EventContractError("created_at_utc harus ISO-8601 UTC kanonis dengan mikrodetik.")
@@ -458,8 +458,10 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
     Tanpa manifest tersebut, EOF pada prefix valid tidak dapat dibedakan dari
     stream operasi yang memang masih berlangsung.
     """
-    if not isinstance(initial, OperationSnapshot):
-        raise EventContractError("Initial snapshot tidak valid.")
+    if type(initial) is not OperationSnapshot:
+        raise EventContractError("Initial snapshot harus OperationSnapshot v5 konkret.")
+    if current is not None and type(current) is not OperationSnapshot:
+        raise EventContractError("Current snapshot harus OperationSnapshot v5 konkret.")
     if expected_event_count is not None:
         if (isinstance(expected_event_count, bool)
                 or not isinstance(expected_event_count, int)
@@ -489,8 +491,8 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
 
         if count >= MAX_REPLAY_EVENTS:
             raise EventContractError("Jumlah event stream melampaui batas replay.")
-        if not isinstance(event, EventEnvelope):
-            raise EventContractError("Replay hanya menerima EventEnvelope.")
+        if type(event) is not EventEnvelope:
+            raise EventContractError("Replay hanya menerima EventEnvelope v5 konkret.")
 
         canonical = canonical_envelope(event)
         event_bytes = len(canonical.encode("utf-8", errors="strict"))
