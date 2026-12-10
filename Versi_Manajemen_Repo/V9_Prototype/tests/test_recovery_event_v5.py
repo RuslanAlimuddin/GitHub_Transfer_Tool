@@ -1,0 +1,402 @@
+"""Uji kontrak event v4 terisolasi; tidak membuat atau membuka database."""
+import unittest
+from dataclasses import FrozenInstanceError
+
+from engine_v9.recovery_event_v5 import (
+    EventContractError, EventEnvelope, OperationSnapshot, ResourceSnapshot,
+    canonical_envelope, envelope_from_dict, envelope_to_dict,
+    parse_canonical_envelope, replay_events, _validate_resource_transition, ENVELOPE_VERSION, ALLOWED_TRANSITIONS, TERMINAL_STATES,
+)
+
+STAMP = "2026-12-11T00:00:00.000000Z"
+
+
+def snap(state="PENDING", outcome="not_started", stage="", resource_state="locked"):
+    resources = (
+        ResourceSnapshot("repo:1", "main", "source", resource_state),
+        ResourceSnapshot("repo:2", "main", "destination", resource_state),
+    )
+    return OperationSnapshot(state, outcome, stage, resources)
+
+
+def event(seq, kind, before, after, metadata=(), stage=""):
+    return EventEnvelope(
+        operation_id="00000000-0000-0000-0000-000000000001",
+        sequence_no=seq, idempotency_key="key-" + str(seq),
+        event_type=kind, stage=stage, created_at_utc=STAMP,
+        before=before, after=after, metadata=tuple(sorted(metadata)),
+    )
+
+
+def happy_path():
+    initial = snap()
+    leased = snap("LEASED", "not_started", "lease")
+    mutating = snap("MUTATION_STARTED", "unknown", "copy", "quarantined")
+    done = snap("SUCCEEDED", "known", "complete", "reconciled")
+    return initial, [
+        event(1, "operation_created", initial, initial),
+        event(2, "lease_acquired", initial, leased, (("lease_id", "lease-1"),), "lease"),
+        event(3, "mutation_boundary", leased, mutating,
+              (("lease_id", "lease-1"), ("stage", "copy")), "copy"),
+        event(4, "terminal_result", mutating, done,
+              (("status", "SUCCESS"), ("summary", "complete")), "complete"),
+    ]
+
+
+class RecoveryEventV4Tests(unittest.TestCase):
+    def test_happy_path_replays_deterministically(self):
+        initial, events = happy_path()
+        result = replay_events(initial, events, current=events[-1].after)
+        self.assertEqual(result.event_count, 4)
+        self.assertEqual(result.last_sequence, 4)
+        self.assertEqual(result.snapshot, events[-1].after)
+        self.assertEqual(canonical_envelope(events[1]), canonical_envelope(events[1]))
+
+    def test_dataclasses_are_frozen(self):
+        initial, _ = happy_path()
+        with self.assertRaises(FrozenInstanceError):
+            initial.state = "FAILED"
+
+    def test_resource_order_must_be_canonical(self):
+        with self.assertRaises(EventContractError):
+            OperationSnapshot("PENDING", "not_started", "", tuple(reversed(snap().resources)))
+
+    def test_sequence_gap_is_rejected(self):
+        initial, events = happy_path()
+        broken = [events[0], events[2]]
+        with self.assertRaisesRegex(EventContractError, "Sequence"):
+            replay_events(initial, broken)
+
+    def test_before_snapshot_mismatch_is_rejected(self):
+        initial, events = happy_path()
+        altered = event(3, "mutation_boundary", snap("LEASED", "not_started", "wrong"),
+                        events[2].after, (("lease_id", "lease-1"), ("stage", "copy")), "copy")
+        with self.assertRaisesRegex(EventContractError, "Before snapshot"):
+            replay_events(initial, [events[0], events[1], altered])
+
+    def test_current_state_mismatch_is_read_only_error(self):
+        initial, events = happy_path()
+        with self.assertRaisesRegex(EventContractError, "read-only mismatch"):
+            replay_events(initial, events, current=snap("QUARANTINED", "unknown", "stale", "quarantined"))
+
+    def test_idempotency_key_reuse_with_changed_envelope_is_rejected(self):
+        initial, events = happy_path()
+        duplicate_key = EventEnvelope(
+            operation_id=events[1].operation_id, sequence_no=2,
+            idempotency_key=events[1].idempotency_key, event_type="lease_acquired",
+            stage="lease", created_at_utc=STAMP, before=events[1].before,
+            after=events[1].after, metadata=(("lease_id", "different-lease"),),
+        )
+        with self.assertRaises(EventContractError):
+            replay_events(initial, [events[0], events[1], duplicate_key])
+
+    def test_mutation_boundary_requires_quarantine(self):
+        initial, events = happy_path()
+        invalid_after = snap("MUTATION_STARTED", "unknown", "copy", "locked")
+        invalid = event(3, "mutation_boundary", events[1].after, invalid_after,
+                        (("lease_id", "lease-1"), ("stage", "copy")), "copy")
+        with self.assertRaisesRegex(EventContractError, "dikar"):
+            replay_events(initial, [events[0], events[1], invalid])
+
+    def test_pre_mutation_exception_is_distinct_from_post_mutation(self):
+        initial = snap()
+        created = event(1, "operation_created", initial, initial)
+        failed = snap("FAILED", "not_started", "preflight", "reconciled")
+        exc = event(2, "workflow_exception", initial, failed,
+                    (("exception_type", "OSError"), ("phase", "pre_mutation")), "preflight")
+        self.assertEqual(replay_events(initial, [created, exc]).snapshot, failed)
+
+        initial, path = happy_path()
+        started = path[2].after
+        quarantined = snap("QUARANTINED", "unknown", "copy", "quarantined")
+        post = event(4, "workflow_exception", started, quarantined,
+                     (("exception_type", "OSError"), ("phase", "post_mutation")), "copy")
+        self.assertEqual(replay_events(initial, path[:3] + [post]).snapshot, quarantined)
+
+    def test_terminal_event_after_mutation_cannot_claim_known_without_reconciliation(self):
+        initial, events = happy_path()
+        invalid_after = snap("SUCCEEDED", "known", "complete", "quarantined")
+        invalid = event(4, "terminal_result", events[2].after, invalid_after,
+                        (("status", "SUCCESS"), ("summary", "complete")), "complete")
+        with self.assertRaisesRegex(EventContractError, "merekonsiliasi"):
+            replay_events(initial, events[:3] + [invalid])
+
+    def test_unknown_event_type_and_noncanonical_timestamp_are_rejected(self):
+        initial = snap()
+        with self.assertRaises(EventContractError):
+            EventEnvelope("op", 1, "key", "arbitrary", "", STAMP, initial, initial)
+        with self.assertRaises(EventContractError):
+            EventEnvelope("op", 1, "key", "operation_created", "", "2026-12-11T00:00:00Z",
+                          initial, initial)
+
+    def test_non_json_metadata_is_rejected(self):
+        initial = snap()
+        with self.assertRaises(EventContractError):
+            EventEnvelope("op", 1, "key", "operation_created", "", STAMP,
+                          initial, initial, metadata=(("bad", object()),))
+
+
+    def test_canonical_serialization_round_trip(self):
+        initial, events = happy_path()
+        for original in events:
+            encoded = canonical_envelope(original)
+            restored = parse_canonical_envelope(encoded)
+            self.assertEqual(restored, original)
+            self.assertEqual(envelope_from_dict(envelope_to_dict(original)), original)
+
+    def test_noncanonical_or_extra_fields_are_rejected(self):
+        initial, events = happy_path()
+        raw = envelope_to_dict(events[0])
+        raw["unexpected"] = "tamper"
+        with self.assertRaises(EventContractError):
+            envelope_from_dict(raw)
+        with self.assertRaises(EventContractError):
+            parse_canonical_envelope(" " + canonical_envelope(events[0]))
+
+    def test_operation_id_cannot_change_mid_stream(self):
+        initial, events = happy_path()
+        changed = EventEnvelope(
+            operation_id="different-operation", sequence_no=2,
+            idempotency_key="different-key", event_type="lease_acquired",
+            stage="lease", created_at_utc=STAMP, before=events[1].before,
+            after=events[1].after, metadata=(("lease_id", "lease-1"),),
+        )
+        with self.assertRaisesRegex(EventContractError, "operation_id"):
+            replay_events(initial, [events[0], changed])
+
+    def test_timestamp_cannot_move_backwards(self):
+        initial, events = happy_path()
+        later = EventEnvelope(
+            operation_id=events[1].operation_id, sequence_no=2,
+            idempotency_key=events[1].idempotency_key, event_type="lease_acquired",
+            stage="lease", created_at_utc="2026-12-11T00:00:01.000000Z",
+            before=events[1].before, after=events[1].after,
+            metadata=events[1].metadata,
+        )
+        earlier = EventEnvelope(
+            operation_id=events[2].operation_id, sequence_no=3,
+            idempotency_key=events[2].idempotency_key, event_type="mutation_boundary",
+            stage="copy", created_at_utc=STAMP, before=events[2].before,
+            after=events[2].after, metadata=events[2].metadata,
+        )
+        with self.assertRaisesRegex(EventContractError, "Timestamp"):
+            replay_events(initial, [events[0], later, earlier])
+
+    def test_resource_identity_and_role_cannot_change(self):
+        initial, events = happy_path()
+        changed_resources = (
+            ResourceSnapshot("repo:1", "main", "destination", "quarantined"),
+            ResourceSnapshot("repo:2", "main", "destination", "quarantined"),
+        )
+        altered_after = OperationSnapshot(
+            "MUTATION_STARTED", "unknown", "copy", changed_resources
+        )
+        altered = event(3, "mutation_boundary", events[1].after, altered_after,
+                        (("lease_id", "lease-1"), ("stage", "copy")), "copy")
+        with self.assertRaisesRegex(EventContractError, "Identitas/role"):
+            replay_events(initial, [events[0], events[1], altered])
+
+    def test_resource_state_cannot_regress_after_quarantine(self):
+        initial, events = happy_path()
+        regressed_resources = (
+            ResourceSnapshot("repo:1", "main", "source", "locked"),
+            ResourceSnapshot("repo:2", "main", "destination", "locked"),
+        )
+        regressed = OperationSnapshot(
+            "MUTATION_STARTED", "unknown", "copy", regressed_resources
+        )
+        altered = event(4, "mutation_boundary", events[2].after, regressed,
+                        (("lease_id", "lease-1"), ("stage", "copy")), "copy")
+        with self.assertRaisesRegex(EventContractError, "Transisi resource"):
+            replay_events(initial, events[:3] + [altered])
+
+    def test_multi_stage_mutation_and_reconciliation_replay(self):
+        initial = snap()
+        leased = snap("LEASED", "not_started", "lease")
+        stage_one = snap("MUTATION_STARTED", "unknown", "copy-a", "quarantined")
+        stage_two = snap("MUTATION_STARTED", "unknown", "copy-b", "quarantined")
+        quarantined = snap("QUARANTINED", "unknown", "exception", "quarantined")
+        reconciled = snap("RECONCILED", "known", "reconcile", "reconciled")
+        events = [
+            event(1, "operation_created", initial, initial),
+            event(2, "lease_acquired", initial, leased, (("lease_id", "lease-1"),), "lease"),
+            event(3, "mutation_boundary", leased, stage_one,
+                  (("lease_id", "lease-1"), ("stage", "copy-a")), "copy-a"),
+            event(4, "mutation_boundary", stage_one, stage_two,
+                  (("lease_id", "lease-1"), ("stage", "copy-b")), "copy-b"),
+            event(5, "workflow_exception", stage_two, quarantined,
+                  (("exception_type", "OSError"), ("phase", "post_mutation")), "exception"),
+            event(6, "terminal_result", quarantined, reconciled,
+                  (("status", "RECONCILED"), ("summary", "operator confirmed")), "reconcile"),
+        ]
+        result = replay_events(initial, events)
+        self.assertEqual(result.snapshot, reconciled)
+        self.assertEqual(result.event_count, 6)
+
+    def test_empty_stream_is_rejected(self):
+        with self.assertRaisesRegex(EventContractError, "tidak boleh kosong"):
+            replay_events(snap(), [])
+
+    def test_success_cannot_be_claimed_before_mutation_boundary(self):
+        initial = snap()
+        created = event(1, "operation_created", initial, initial)
+        invalid = snap("SUCCEEDED", "known", "complete", "reconciled")
+        result = event(2, "terminal_result", initial, invalid,
+                       (("status", "SUCCESS"), ("summary", "done")), "complete")
+        with self.assertRaisesRegex(EventContractError, "Transisi state operasi tidak diizinkan"):
+            replay_events(initial, [created, result])
+
+
+
+    def test_remote_outcome_cannot_regress(self):
+        initial = snap("MUTATION_STARTED", "unknown", "copy", "quarantined")
+        created = event(1, "operation_created", snap(), snap())
+        # Build a valid first mutation stream, then tamper the next snapshot.
+        pending = snap()
+        leased = snap("LEASED", "not_started", "lease")
+        mutating = snap("MUTATION_STARTED", "unknown", "copy", "quarantined")
+        path = [
+            event(1, "operation_created", pending, pending),
+            event(2, "lease_acquired", pending, leased, (("lease_id", "lease-1"),), "lease"),
+            event(3, "mutation_boundary", leased, mutating,
+                  (("lease_id", "lease-1"), ("stage", "copy")), "copy"),
+        ]
+        regressed = snap("MUTATION_STARTED", "not_started", "copy-again", "quarantined")
+        altered = event(4, "mutation_boundary", mutating, regressed,
+                        (("lease_id", "lease-1"), ("stage", "copy-again")), "copy-again")
+        with self.assertRaisesRegex(EventContractError, "remote_outcome"):
+            replay_events(pending, path + [altered])
+
+    def test_non_creation_event_requires_nonempty_stage(self):
+        initial = snap()
+        with self.assertRaisesRegex(EventContractError, "stage wajib nonkosong"):
+            event(2, "lease_acquired", initial, initial, (("lease_id", "lease"),), "")
+
+    def test_snapshot_rejects_non_resource_members(self):
+        with self.assertRaisesRegex(EventContractError, "ResourceSnapshot"):
+            OperationSnapshot("PENDING", "not_started", "", (object(),))
+
+
+
+
+    def test_resource_lifecycle_matrix_is_deterministic(self):
+        allowed = (
+            ("locked", "locked"), ("locked", "quarantined"),
+            ("locked", "reconciled"), ("quarantined", "quarantined"),
+            ("quarantined", "reconciled"), ("reconciled", "reconciled"),
+        )
+        rejected = (
+            ("quarantined", "locked"), ("reconciled", "locked"),
+            ("reconciled", "quarantined"),
+        )
+        for before_state, after_state in allowed:
+            with self.subTest(before=before_state, after=after_state):
+                _validate_resource_transition(
+                    snap("MUTATION_STARTED", "unknown", "stage", before_state),
+                    snap("MUTATION_STARTED", "unknown", "stage", after_state),
+                )
+        for before_state, after_state in rejected:
+            with self.subTest(before=before_state, after=after_state):
+                with self.assertRaises(EventContractError):
+                    _validate_resource_transition(
+                        snap("MUTATION_STARTED", "unknown", "stage", before_state),
+                        snap("MUTATION_STARTED", "unknown", "stage", after_state),
+                    )
+
+    def test_duplicate_event_and_sequence_collision_are_rejected(self):
+        initial, events = happy_path()
+        with self.assertRaisesRegex(EventContractError, "Sequence"):
+            replay_events(initial, events + [events[-1]])
+        collision = EventEnvelope(
+            operation_id=events[1].operation_id, sequence_no=2,
+            idempotency_key="different-key", event_type="lease_acquired",
+            stage="lease", created_at_utc=STAMP, before=events[1].before,
+            after=events[1].after, metadata=events[1].metadata,
+        )
+        with self.assertRaisesRegex(EventContractError, "Sequence"):
+            replay_events(initial, [events[0], events[1], collision])
+
+    def test_idempotency_key_uniqueness_is_stream_local_only(self):
+        initial, events = happy_path()
+        replay_events(initial, events)
+        second_initial = snap()
+        second_created = EventEnvelope(
+            operation_id="another-operation", sequence_no=1,
+            idempotency_key=events[0].idempotency_key,
+            event_type="operation_created", stage="", created_at_utc=STAMP,
+            before=second_initial, after=second_initial,
+        )
+        replay_events(second_initial, [second_created])
+
+
+    def test_v5_envelope_version_is_explicit(self):
+        self.assertEqual(ENVELOPE_VERSION, 5)
+        initial = snap()
+        with self.assertRaisesRegex(EventContractError, "v5"):
+            EventEnvelope("op", 1, "key", "operation_created", "", STAMP,
+                          initial, initial, envelope_version=4)
+
+    def test_partial_is_terminal_after_known_reconciled_result(self):
+        initial, events = happy_path()
+        partial = snap("PARTIAL", "known", "partial", "reconciled")
+        result = event(4, "terminal_result", events[2].after, partial,
+                       (("status", "PARTIAL"), ("summary", "some items completed")), "partial")
+        replayed = replay_events(initial, events[:3] + [result])
+        self.assertEqual(replayed.snapshot.state, "PARTIAL")
+        self.assertIn("PARTIAL", TERMINAL_STATES)
+
+    def test_uncertain_state_can_be_reconciled(self):
+        initial = snap()
+        leased = snap("LEASED", "not_started", "lease")
+        mutating = snap("MUTATION_STARTED", "unknown", "copy", "quarantined")
+        uncertain = snap("UNCERTAIN", "unknown", "result-unknown", "quarantined")
+        reconciled = snap("RECONCILED", "known", "reconcile", "reconciled")
+        events = [
+            event(1, "operation_created", initial, initial),
+            event(2, "lease_acquired", initial, leased, (("lease_id", "lease-1"),), "lease"),
+            event(3, "mutation_boundary", leased, mutating,
+                  (("lease_id", "lease-1"), ("stage", "copy")), "copy"),
+            event(4, "terminal_result", mutating, uncertain,
+                  (("status", "UNCERTAIN"), ("summary", "remote result unknown")), "result-unknown"),
+            event(5, "terminal_result", uncertain, reconciled,
+                  (("status", "RECONCILED"), ("summary", "operator confirmed")), "reconcile"),
+        ]
+        self.assertEqual(replay_events(initial, events).snapshot, reconciled)
+
+    def test_uncertain_and_quarantined_are_not_terminal(self):
+        self.assertNotIn("UNCERTAIN", TERMINAL_STATES)
+        self.assertNotIn("QUARANTINED", TERMINAL_STATES)
+        self.assertIn("RECONCILED", ALLOWED_TRANSITIONS["UNCERTAIN"])
+        self.assertIn("RECONCILED", ALLOWED_TRANSITIONS["QUARANTINED"])
+
+    def test_pre_mutation_terminal_result_must_keep_remote_not_started(self):
+        initial = snap()
+        created = event(1, "operation_created", initial, initial)
+        invalid = snap("FAILED", "known", "failed", "reconciled")
+        result = event(2, "terminal_result", initial, invalid,
+                       (("status", "FAILED"), ("summary", "preflight failed")), "failed")
+        with self.assertRaisesRegex(EventContractError, "not_started"):
+            replay_events(initial, [created, result])
+
+    def test_direct_mutation_started_to_reconciled_is_rejected(self):
+        initial, events = happy_path()
+        direct = snap("RECONCILED", "known", "direct", "reconciled")
+        result = event(4, "terminal_result", events[2].after, direct,
+                       (("status", "RECONCILED"), ("summary", "direct")), "direct")
+        with self.assertRaises(EventContractError):
+            replay_events(initial, events[:3] + [result])
+
+    def test_leased_to_quarantined_is_not_an_allowed_transition(self):
+        self.assertNotIn("QUARANTINED", ALLOWED_TRANSITIONS["LEASED"])
+        initial = snap()
+        leased = snap("LEASED", "not_started", "lease")
+        created = event(1, "operation_created", initial, initial)
+        acquired = event(2, "lease_acquired", initial, leased, (("lease_id", "lease-1"),), "lease")
+        quarantined = snap("QUARANTINED", "unknown", "bad", "quarantined")
+        result = event(3, "terminal_result", leased, quarantined,
+                       (("status", "UNCERTAIN"), ("summary", "bad")), "bad")
+        with self.assertRaises(EventContractError):
+            replay_events(initial, [created, acquired, result])
+
+if __name__ == "__main__":
+    unittest.main()
