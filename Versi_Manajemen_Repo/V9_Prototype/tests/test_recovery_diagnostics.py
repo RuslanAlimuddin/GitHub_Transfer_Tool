@@ -240,7 +240,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         def fail_snapshot():
             from engine_v9.concurrency import CoordinatorSnapshotLimitExceeded
             raise CoordinatorSnapshotLimitExceeded("private internal detail")
-        self.coordinator.snapshot = fail_snapshot
+        self.coordinator.snapshot_for_diagnostics = fail_snapshot
         report = RecoveryDiagnostics(self.host).snapshot()
         self.assertTrue(report.safe_mode)
         self.assertEqual(report.safe_reason_code, "DIAGNOSTICS_SOURCE_INVALID")
