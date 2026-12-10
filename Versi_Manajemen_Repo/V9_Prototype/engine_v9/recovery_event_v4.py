@@ -235,6 +235,8 @@ def validate_event_semantics(event: EventEnvelope) -> None:
             raise EventContractError("terminal_result wajib memiliki status dan summary.")
         if before.state not in {"MUTATION_STARTED", "LEASED", "PENDING"}:
             raise EventContractError("terminal_result tidak dapat mengikuti state ini.")
+        if before.state in {"PENDING", "LEASED"} and after.state not in {"FAILED", "CANCELLED"}:
+            raise EventContractError("Tanpa mutation_boundary, hasil hanya boleh FAILED/CANCELLED.")
         if after.state == "QUARANTINED":
             if after.remote_outcome != "unknown" or any(r.recovery_state != "quarantined" for r in after.resources):
                 raise EventContractError("Terminal uncertain wajib mempertahankan quarantine.")
@@ -271,6 +273,8 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
     expected = initial
     count = 0
     seen_keys: dict[str, str] = {}
+    operation_id: str | None = None
+    previous_timestamp: datetime | None = None
     for event in events:
         if not isinstance(event, EventEnvelope):
             raise EventContractError("Replay hanya menerima EventEnvelope.")
@@ -278,6 +282,14 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
             raise EventContractError("Sequence event berlubang atau tidak berurutan.")
         if count == 0 and event.event_type != "operation_created":
             raise EventContractError("Stream replay wajib dimulai dengan operation_created.")
+        if operation_id is None:
+            operation_id = event.operation_id
+        elif event.operation_id != operation_id:
+            raise EventContractError("operation_id berubah di tengah stream.")
+        timestamp = datetime.fromisoformat(event.created_at_utc[:-1] + "+00:00")
+        if previous_timestamp is not None and timestamp < previous_timestamp:
+            raise EventContractError("Timestamp event tidak boleh mundur.")
+        previous_timestamp = timestamp
         canonical = canonical_envelope(event)
         previous = seen_keys.get(event.idempotency_key)
         if previous is not None:
@@ -287,6 +299,7 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
         seen_keys[event.idempotency_key] = canonical
         if event.before != expected:
             raise EventContractError("Before snapshot tidak cocok dengan hasil replay sebelumnya.")
+        _validate_resource_transition(event.before, event.after)
         if event.after.state != event.before.state:
             allowed = ALLOWED_TRANSITIONS.get(event.before.state, frozenset())
             if event.after.state not in allowed:
@@ -297,6 +310,8 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
         validate_event_semantics(event)
         expected = event.after
         count += 1
+    if count == 0:
+        raise EventContractError("Stream replay tidak boleh kosong.")
     if current is not None and expected != current:
         raise EventContractError("Current-state snapshot berbeda dari hasil replay; read-only mismatch.")
     return ReplayResult(expected, count, count)
