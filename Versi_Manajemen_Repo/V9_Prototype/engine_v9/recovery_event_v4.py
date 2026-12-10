@@ -276,6 +276,8 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
             raise EventContractError("Replay hanya menerima EventEnvelope.")
         if event.sequence_no != count + 1:
             raise EventContractError("Sequence event berlubang atau tidak berurutan.")
+        if count == 0 and event.event_type != "operation_created":
+            raise EventContractError("Stream replay wajib dimulai dengan operation_created.")
         canonical = canonical_envelope(event)
         previous = seen_keys.get(event.idempotency_key)
         if previous is not None:
