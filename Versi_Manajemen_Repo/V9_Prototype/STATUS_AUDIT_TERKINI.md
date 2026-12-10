@@ -3279,3 +3279,11 @@ Commit source: `5eb986e72a5968c36e533be79706775f1f3a46e2`; tes: `68ff16b1e42502b
 ### Addendum Checkpoint 97 — CI selesai
 
 Run [48659895315](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48659895315) **SUCCESS** pada Ubuntu dan Windows untuk source/test commit `5922af809f926683df97c0f73f7dd5cc631067d1`. Ubuntu: 506 tests, 2 skipped, OK; Windows: 506 tests, 0 skipped, OK. Compileall sukses pada kedua OS. HEAD branch setelah dokumen: `b4f82bb5ed9033d329211f5f6702c87c987636b6`. Laporan: `CHECKPOINT_97_METADATA_SCHEMA_LIMITS.md`.
+
+## Checkpoint 98 — envelope bounds dan parser JSON v5
+
+Batas v5 non-metadata ditambahkan: operation_id/idempotency_key 256 karakter; stage/last_stage 128; repository_key/branch_name 256; maksimum 32 resource; timestamp ISO-8601 UTC kanonis 27 karakter; canonical envelope maksimum 65536 UTF-8 bytes. Seluruh field teks diperiksa agar strict UTF-8. Parser memeriksa byte payload dan nesting maksimum 16 sebelum JSON decode, menangani escape dalam string, dan mengubah recursion/parser error menjadi EventContractError. Kontrak v4 tidak diubah.
+
+Enam tes deterministik baru menaikkan suite dari 506 menjadi 512. GitHub Actions Run [48661459490](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48661459490) SUCCESS: Ubuntu 512 tests (2 skipped), Windows 512 tests (0 skipped), compileall sukses pada kedua OS. Source/test commit yang diuji: `6aa99295ccaf19c7ab039f8a8d2fa750c4292995`. Laporan: `CHECKPOINT_98_ENVELOPE_PARSER_LIMITS.md`.
+
+Batas tersisa: belum ada batas agregat event count/bytes untuk seluruh stream replay; adapter masa depan wajib membatasi stream dan paging/chunking. Belum ada durable adapter atau integrasi SQLite v3/produksi. Tidak ada perubahan V8/main/transport nyata/recovery mutatif/force-kill worker.
