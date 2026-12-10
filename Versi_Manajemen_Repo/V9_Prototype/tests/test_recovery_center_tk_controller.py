@@ -273,7 +273,7 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         diagnostics.result = expected
         controller.start_polling()
         old_token = controller.poll_after_id
-        old_callback = scheduler.callbacks[old_token]
+        old_callback = scheduler.callbacks.pop(old_token)
         controller.invalidate_view()
         old_callback()
         self.assertIs(diagnostics.result, expected)
