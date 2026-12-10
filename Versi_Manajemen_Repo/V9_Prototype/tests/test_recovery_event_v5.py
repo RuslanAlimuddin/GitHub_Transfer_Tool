@@ -575,12 +575,10 @@ class RecoveryEventV5Tests(unittest.TestCase):
         with self.assertRaisesRegex(EventContractError, "batas nesting"):
             parse_canonical_envelope(payload)
         initial, events = happy_path()
-        escaped = EventEnvelope(
-            operation_id=events[0].operation_id, sequence_no=1,
-            idempotency_key=events[0].idempotency_key, event_type="operation_created",
-            stage="", created_at_utc=STAMP, before=initial, after=initial,
-            metadata=(),
-        )
+        special_lease = 'quote:" slash:\\ and []{}'
+        leased = snap("LEASED", "not_started", "lease")
+        escaped = event(2, "lease_acquired", initial, leased,
+                        (("lease_id", special_lease),), "lease")
         encoded = canonical_envelope(escaped)
         self.assertEqual(parse_canonical_envelope(encoded), escaped)
 
