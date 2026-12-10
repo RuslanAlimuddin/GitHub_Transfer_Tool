@@ -210,9 +210,12 @@ class RecoveryCenterTkController:
                 # consumer has returned successfully, not merely that a result
                 # was dequeued and validated.
                 if self._notify_result(result):
-                    self._last_good_result = result
-                    self._refresh_state = RecoveryCenterRefreshState.LOADED
-                else:
+                    # The callback may synchronously trigger a newer refresh.
+                    # Never let this older completion overwrite that LOADING state.
+                    if result.request_id == self._latest_request_id:
+                        self._last_good_result = result
+                        self._refresh_state = RecoveryCenterRefreshState.LOADED
+                elif result.request_id == self._latest_request_id:
                     self._refresh_state = RecoveryCenterRefreshState.ERROR
             elif valid_error:
                 self._deliver_stale_or_error(result.request_id, result.error_code)
@@ -235,8 +238,9 @@ class RecoveryCenterTkController:
             )
             # Do not publish STALE until the consumer has accepted it.
             if self._notify_result(stale):
-                self._refresh_state = RecoveryCenterRefreshState.STALE
-            else:
+                if request_id == self._latest_request_id:
+                    self._refresh_state = RecoveryCenterRefreshState.STALE
+            elif request_id == self._latest_request_id:
                 self._refresh_state = RecoveryCenterRefreshState.ERROR
             return
         error_result = RecoveryDiagnosticsResult(
@@ -247,7 +251,8 @@ class RecoveryCenterTkController:
         # A failed consumer is also an ERROR; callback acceptance cannot
         # turn a failed diagnostics request into a successful refresh.
         self._notify_result(error_result)
-        self._refresh_state = RecoveryCenterRefreshState.ERROR
+        if request_id == self._latest_request_id:
+            self._refresh_state = RecoveryCenterRefreshState.ERROR
 
     def _notify_result(self, result: RecoveryDiagnosticsResult) -> bool:
         """Contain consumer failures; never leak callback exception details."""

@@ -492,6 +492,45 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         self.assertEqual(controller._latest_request_id, first)
         self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADING)
 
+
+    def test_success_callback_that_starts_new_refresh_cannot_overwrite_loading(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        first_id = controller.request_refresh()
+        first = RecoveryDiagnosticsResult(first_id, "ok", make_view(), "NONE")
+        diagnostics.result = first
+        started = []
+        def consumer(result):
+            events.append(("result", result, threading.get_ident()))
+            if not started:
+                started.append(controller.request_refresh())
+        controller._on_result = consumer
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(started, [first_id + 1])
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADING)
+        self.assertIsNone(controller.last_good_result)
+
+    def test_stale_callback_that_starts_new_refresh_cannot_overwrite_loading(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        first_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(first_id, "ok", make_view(), "NONE")
+        controller.start_polling()
+        scheduler.fire_next()
+        second_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(
+            second_id, "error", None, "DIAGNOSTICS_REFRESH_FAILED"
+        )
+        started = []
+        def consumer(result):
+            events.append(("result", result, threading.get_ident()))
+            if result.status == "stale" and not started:
+                started.append(controller.request_refresh())
+        controller._on_result = consumer
+        scheduler.fire_next()
+        self.assertEqual(started, [second_id + 1])
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADING)
+        self.assertEqual(controller.last_good_result.request_id, first_id)
+
     @staticmethod
     def _capture(errors, callback):
         try:
