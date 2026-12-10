@@ -73,9 +73,10 @@ Important: these are design prerequisites only. No adapter, schema, migration, u
 ## 5. CI evidence
 
 - Prior baseline CI Run [48657788493](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48657788493) was rechecked: both Ubuntu and Windows jobs completed successfully, including compile and full V9 suite. This run tested source commit `bf6f41ebebb8350d49b89fe6614fc084c78cb721`.
-- The first Checkpoint 96 source+test commit `7f0b266bd9db7773be1c5865a8f66a08a5e5b6f0` triggered Run [48658861709](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48658861709). Ubuntu job completed successfully; Windows was still running at the time of this report draft.
-- A subsequent v4 golden test was added in commit `693d6a2f8380ba1ad6f31d6a7ff4f06f98ecf71b`. That newest commit requires its own CI verification before this checkpoint can be declared fully green.
-- Test counts for the Checkpoint 96 commits are deliberately not asserted here until the latest run logs are inspected.
+- The first Checkpoint 96 source+test commit `7f0b266bd9db7773be1c5865a8f66a08a5e5b6f0` triggered Run [48658861709](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48658861709); both platform jobs ultimately completed successfully.
+- The final Checkpoint 96 code/test commit is `693d6a2f8380ba1ad6f31d6a7ff4f06f98ecf71b`. Run [48658971804](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48658971804) completed successfully on Ubuntu and Windows.
+- Both jobs completed `python -m compileall -q engine_v9 tests` and the complete V9 suite.
+- Exact test results from run logs: Ubuntu `Ran 501 tests`, `OK (skipped=2)`; Windows `Ran 501 tests`, `OK` (0 skipped).
 
 ## 6. Remaining risks / limitations
 
@@ -88,6 +89,8 @@ Important: these are design prerequisites only. No adapter, schema, migration, u
 
 ## 7. Checkpoint decision
 
-Status: **v5 candidate improved; CI for the newest test commit pending verification**.
+Status: **Checkpoint 96 complete; v5 candidate passes CI on Ubuntu and Windows**.
 
-Do not integrate v5 into SQLite v3 or production workflow. Preserve v4 unchanged. The next step is to inspect CI for commit `693d6a2f8380ba1ad6f31d6a7ff4f06f98ecf71b`, fix any failures, then update this report with exact Ubuntu/Windows results and final HEAD.
+Latest code/test commit: `693d6a2f8380ba1ad6f31d6a7ff4f06f98ecf71b`. Latest branch HEAD after documentation updates: `569de3e8faa87667fc8ae251c90fac6c7fb89dcb`.
+
+Do not integrate v5 into SQLite v3 or production workflow. Preserve v4 unchanged. Next, audit metadata schema boundaries (allowed keys, nested types, and size limits) before any durable adapter design is reconsidered.
