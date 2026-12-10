@@ -35,6 +35,18 @@ TERMINAL_STATUS_TO_STATE = {
     "QUARANTINED": "QUARANTINED",
     "RECONCILED": "RECONCILED",
 }
+
+# Metadata v5 bersifat flat dan event-specific. Batas dihitung atas UTF-8
+# canonical JSON bytes, bukan jumlah karakter Python.
+MAX_METADATA_CANONICAL_BYTES = 4096
+EVENT_METADATA_SCHEMA = {
+    "operation_created": {},
+    "lease_acquired": {"lease_id": 256},
+    "mutation_boundary": {"lease_id": 256, "stage": 128},
+    "terminal_result": {"status": 32, "summary": 4096},
+    "workflow_exception": {"exception_type": 256, "phase": 32},
+}
+
 ALLOWED_TRANSITIONS = {
     "PENDING": frozenset({"LEASED", "FAILED", "CANCELLED"}),
     "LEASED": frozenset({"MUTATION_STARTED", "FAILED", "CANCELLED"}),
@@ -86,6 +98,22 @@ def canonical_json(value: Any) -> str:
                           separators=(",", ":"), allow_nan=False)
     except (TypeError, ValueError) as exc:
         raise EventContractError("Nilai tidak dapat diserialisasi secara kanonis.") from exc
+
+
+def _validate_metadata(event_type: str, metadata: tuple[tuple[str, Any], ...]) -> None:
+    """Validasi schema metadata flat dan batas ukuran event-specific."""
+    schema = EVENT_METADATA_SCHEMA[event_type]
+    raw = dict(metadata)
+    if set(raw) != set(schema):
+        raise EventContractError("Key metadata tidak sesuai schema event.")
+    for key, value in raw.items():
+        if not isinstance(value, str):
+            raise EventContractError("Semua nilai metadata v5 harus berupa string; nesting dilarang.")
+        if len(value) > schema[key]:
+            raise EventContractError(f"Metadata {key} melampaui batas karakter.")
+    encoded_size = len(canonical_json(raw).encode("utf-8"))
+    if encoded_size > MAX_METADATA_CANONICAL_BYTES:
+        raise EventContractError("Metadata melampaui batas canonical UTF-8 bytes.")
 
 
 @dataclass(frozen=True, order=True)
@@ -169,7 +197,7 @@ class EventEnvelope:
             raise EventContractError("Metadata harus memiliki key string unik.")
         if tuple(sorted(self.metadata, key=lambda pair: pair[0])) != self.metadata:
             raise EventContractError("Key metadata harus terurut.")
-        canonical_json(dict(self.metadata))
+        _validate_metadata(self.event_type, self.metadata)
 
 
 @dataclass(frozen=True)
