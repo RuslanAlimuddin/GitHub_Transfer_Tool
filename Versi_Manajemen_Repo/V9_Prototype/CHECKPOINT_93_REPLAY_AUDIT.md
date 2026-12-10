@@ -27,8 +27,10 @@ Tambahan mencakup round-trip serialisasi/deserialisasi, field tambahan/nonkanoni
 ## Verifikasi
 - Workflow GitHub Actions: [Run 48652379593](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48652379593).
 - Ubuntu: compile sukses; complete suite **459 tests, OK (2 skipped)**.
-- Windows: hasil akhir masih menunggu saat dokumen awal ini dibuat; jangan menganggap lulus sampai addendum verifikasi ditulis.
+- Windows: compile sukses; complete suite **459 tests, OK**.
+- Kedua job CI pada Run 48652379593 berstatus **SUCCESS**. Ubuntu: 459 tests, OK (2 skipped); Windows: 459 tests, OK.
 - Kegagalan awal saat implementasi ditemukan dari CI (helper replay belum terpasang dan satu assertion mengharapkan pesan yang terlalu spesifik); diperbaiki sebelum run final di atas.
+- Run menguji kode/tes pada commit `f4f21b711690f1ec412f90406d8bacb198962baa`; commit dokumentasi setelahnya tidak mengubah kode/tes.
 - Tes manual lokal dan uji desktop/native Windows belum dilakukan.
 
 ## Keputusan
