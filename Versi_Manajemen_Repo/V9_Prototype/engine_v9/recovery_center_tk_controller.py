@@ -186,14 +186,14 @@ class RecoveryCenterTkController:
 
     def _poll(self, scheduled_generation: int, scheduled_token) -> None:
         self._assert_main_thread()
-        self._on_owner_dispatch()
-        # A cancelled callback may still be dispatched by an event loop. It
-        # must not clear or replace a newer timer's token.
+        # Reject stale/late callbacks before touching a dispatcher that may
+        # already have been closed by terminal shutdown.
+        if self._state is not RecoveryCenterControllerState.RUNNING:
+            return
         if self._poll_after_id != scheduled_token:
             return
         self._poll_after_id = None
-        if self._state is not RecoveryCenterControllerState.RUNNING:
-            return
+        self._on_owner_dispatch()
         # A callback scheduled for an obsolete page/skin must not consume the
         # result queue. Re-arm under the current generation instead.
         if scheduled_generation != self._generation:
