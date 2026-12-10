@@ -3104,6 +3104,8 @@ Audit thread-affinity dan lifecycle native Windows mutex: apakah acquire dan rel
 - Current backend tidak memakai WaitForSingleObject; WAIT_ABANDONED tidak terjadi pada jalur implementasi ini dan tidak boleh diklaim telah dideteksi. Jika kelak ditambahkan wait, abandoned harus memicu safe-mode/integrity validation.
 - Shutdown lintas-thread dengan native guard belum dimarshal otomatis. Penolakan thread salah adalah fail-closed; guard/journal harus tetap dipertahankan sampai owner thread menyelesaikan release.
 - Ditambahkan 3 mock tests untuk non-owner release, retry CloseHandle lintas-thread setelah mutex dilepas, dan ReleaseMutex failure.
+- CI Run [48600383497](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48600383497) SUCCESS: Ubuntu 398 tests (397 pass + 1 skip), Windows 398 pass; compileall sukses pada kedua OS.
+- CI awal Run 48600106695 gagal karena test mock Linux memanggil `ctypes.get_last_error()` yang hanya tersedia di Windows; mock diperbaiki, bukan mengubah perilaku produksi.
 - Audit: AUDIT_THREAD_AFFINITY_MUTEX_V9.md.
 
 ### Tugas berikutnya — Checkpoint 78
