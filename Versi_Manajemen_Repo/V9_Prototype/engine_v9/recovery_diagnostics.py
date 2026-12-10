@@ -12,6 +12,8 @@ from typing import Any
 from uuid import UUID
 
 from .application_host import ApplicationHost, HostState
+from .concurrency import CoordinatorSnapshotLimitExceeded
+import json
 
 
 _ALLOWED_OPERATION_STATES = {
@@ -30,6 +32,7 @@ _MAX_UNRESOLVED_OPERATIONS = 500
 _MAX_RESOURCES_PER_OPERATION = 50
 _MAX_TOTAL_RESOURCES = 2000
 _MAX_QUARANTINED_RESOURCES = 2000
+_MAX_SERIALIZED_DIAGNOSTICS_BYTES = 1_500_000
 
 
 def _safe_resource_identifier(value: object, *, maximum: int) -> str | None:
@@ -74,8 +77,12 @@ class RecoveryDiagnosticReport:
     snapshot_at_utc: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        """Return only explicitly declared contract fields; never raw source dicts."""
-        return asdict(self)
+        """Return allowlisted fields only and enforce the serialized payload budget."""
+        payload = asdict(self)
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(encoded) > _MAX_SERIALIZED_DIAGNOSTICS_BYTES:
+            raise ValueError("Diagnostics serialized payload exceeds its safety budget.")
+        return payload
 
 
 class RecoveryDiagnostics:
@@ -113,17 +120,32 @@ class RecoveryDiagnostics:
 
     def snapshot(self) -> RecoveryDiagnosticReport:
         host = self._host
-        coordinator = host.coordinator.snapshot()
+        coordinator_snapshot_valid = True
+        try:
+            coordinator = host.coordinator.snapshot()
+        except CoordinatorSnapshotLimitExceeded:
+            # Do not present an empty quarantine list as complete when the
+            # coordinator refused to materialize its oversized source snapshot.
+            coordinator_snapshot_valid = False
+            coordinator = {
+                "safe_mode": True,
+                "safe_mode_reason": None,
+                "quarantined_resources": (),
+            }
         raw_safe_mode = coordinator.get("safe_mode")
         safe_mode = raw_safe_mode if isinstance(raw_safe_mode, bool) else True
         host_state = host.state.value if isinstance(host.state, HostState) else "unknown"
         reason_code = (
             "DIAGNOSTICS_SOURCE_INVALID"
-            if not isinstance(raw_safe_mode, bool)
-            else ("SAFE_MODE_ACTIVE" if safe_mode else "NONE")
+            if not coordinator_snapshot_valid
+            else ("DIAGNOSTICS_SOURCE_INVALID" if not isinstance(raw_safe_mode, bool)
+            else ("SAFE_MODE_ACTIVE" if safe_mode else "NONE"))
         )
         journal_available = False
-        journal_error_code = "JOURNAL_NOT_ATTACHED"
+        journal_error_code = (
+            "COORDINATOR_SNAPSHOT_LIMIT_EXCEEDED"
+            if not coordinator_snapshot_valid else "JOURNAL_NOT_ATTACHED"
+        )
         operations: list[DiagnosticOperation] = []
         journal = host.journal
 
