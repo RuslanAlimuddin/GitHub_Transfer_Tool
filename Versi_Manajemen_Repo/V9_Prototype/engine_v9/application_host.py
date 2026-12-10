@@ -56,6 +56,7 @@ class ApplicationHost:
         job_queue=None,
         worker_executor: WorkerExecutor | None = None,
         guard_release_dispatcher: Callable[[Callable[[], object], float], object] | None = None,
+        guard_acquire_dispatcher: Callable[[Callable[[], object], float], object] | None = None,
         shutdown_timeout_seconds: float = 5.0,
         retention_days: int = 90,
     ):
@@ -82,7 +83,10 @@ class ApplicationHost:
         self.worker_executor = worker_executor
         if guard_release_dispatcher is not None and not callable(guard_release_dispatcher):
             raise TypeError("guard_release_dispatcher harus callable.")
+        if guard_acquire_dispatcher is not None and not callable(guard_acquire_dispatcher):
+            raise TypeError("guard_acquire_dispatcher harus callable.")
         self.guard_release_dispatcher = guard_release_dispatcher
+        self.guard_acquire_dispatcher = guard_acquire_dispatcher
         self.shutdown_timeout_seconds = float(shutdown_timeout_seconds)
         self.retention_days = retention_days
         self.state = HostState.NEW
@@ -148,9 +152,14 @@ class ApplicationHost:
             # The mutex is acquired before opening the database to prevent two
             # V9 processes from migrating, restoring, or pruning concurrently.
             self.guard = self._guard_factory()
-            self.guard.acquire()
+            if self.guard_acquire_dispatcher is None:
+                self.guard.acquire()
+            else:
+                self.guard_acquire_dispatcher(self.guard.acquire, self.shutdown_timeout_seconds)
             self._guard_acquired = True
-            self._guard_owner_thread_id = get_ident()
+            registered_owner = getattr(self.guard, "owner_thread_id", None)
+            dispatcher_owner = getattr(self.guard_acquire_dispatcher, "owner_thread_id", None)
+            self._guard_owner_thread_id = registered_owner or dispatcher_owner or get_ident()
             registered_owner = getattr(self.guard, "owner_thread_id", None)
             if registered_owner is not None and registered_owner != self._guard_owner_thread_id:
                 raise RuntimeError("Registrasi owner thread guard tidak cocok dengan thread acquire.")
