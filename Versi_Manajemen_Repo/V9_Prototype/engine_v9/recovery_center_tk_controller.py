@@ -13,6 +13,7 @@ from typing import Callable, Protocol
 
 from .recovery_diagnostics_adapter import RecoveryDiagnosticsReadPort
 from .recovery_diagnostics_service import RecoveryDiagnosticsResult
+from .recovery_center_presentation import RecoveryCenterView
 from .worker_executor import ShutdownDeadline
 
 
@@ -170,25 +171,51 @@ class RecoveryCenterTkController:
         result = self._diagnostics.poll_result()
         if (
             result is not None
+            and isinstance(result, RecoveryDiagnosticsResult)
+            and type(result.request_id) is int
             and result.request_id == self._latest_request_id
             and scheduled_generation == self._generation
         ):
-            if result.status == "ok" and result.view is not None:
+            valid_success = (
+                result.status == "ok"
+                and isinstance(result.view, RecoveryCenterView)
+                and result.error_code == "NONE"
+            )
+            valid_error = (
+                result.status == "error"
+                and result.view is None
+                and result.error_code == "DIAGNOSTICS_REFRESH_FAILED"
+            )
+            if valid_success:
                 self._last_good_result = result
                 self._refresh_state = RecoveryCenterRefreshState.LOADED
                 self._on_result(result)
-            elif self._last_good_result is not None:
-                # Keep the last trusted snapshot visible; mark it stale rather
-                # than replacing it with an empty/error page.
-                from dataclasses import replace
-                stale = replace(self._last_good_result, request_id=result.request_id,
-                                status="stale", error_code=result.error_code)
-                self._refresh_state = RecoveryCenterRefreshState.STALE
-                self._on_result(stale)
+            elif valid_error:
+                self._deliver_stale_or_error(result.request_id, result.error_code)
             else:
-                self._refresh_state = RecoveryCenterRefreshState.ERROR
-                self._on_result(result)
+                # Never forward malformed payloads or their arbitrary fields.
+                self._deliver_stale_or_error(
+                    result.request_id, "DIAGNOSTICS_RESULT_INVALID"
+                )
         self._schedule_poll()
+
+    def _deliver_stale_or_error(self, request_id: int, error_code: str) -> None:
+        if self._last_good_result is not None:
+            # Preserve the last trusted snapshot, but never label it current.
+            from dataclasses import replace
+            stale = replace(
+                self._last_good_result,
+                request_id=request_id,
+                status="stale",
+                error_code=error_code,
+            )
+            self._refresh_state = RecoveryCenterRefreshState.STALE
+            self._on_result(stale)
+            return
+        self._refresh_state = RecoveryCenterRefreshState.ERROR
+        self._on_result(RecoveryDiagnosticsResult(
+            request_id, "error", None, error_code
+        ))
 
     def begin_shutdown(self, timeout_seconds: float = 5.0) -> None:
         self._assert_main_thread()
