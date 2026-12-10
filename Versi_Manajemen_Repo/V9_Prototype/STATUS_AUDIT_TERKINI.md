@@ -2973,7 +2973,7 @@ Audit atomicity presentasi ketika callback consumer memperbarui beberapa widget/
 - Payload invalid ditolak dan error code bersifat generik; exception detail tidak diteruskan.
 - Tujuh regression tests mencakup prepare/commit/rollback, state unknown, pemulihan full replacement, payload invalid, dan redaksi.
 - Catatan batas: belum ada widget Tk konkret. Atomicity visual bergantung pada implementasi render port yang melakukan staging detached dan satu logical swap; adapter tidak mengklaim dapat membuat rangkaian widget Tk menjadi atomik secara fisik.
-- CI untuk commit ini: menunggu verifikasi.
+- CI Run [48572421334](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48572421334) SUCCESS: Ubuntu 370 tests (369 passed, 1 skipped), Windows 370/370 passed; compileall sukses pada kedua OS.
 - Detail: `AUDIT_ATOMICITY_PRESENTASI_RECOVERY_CENTER_V9.md`.
 
 ### Tugas berikutnya — Checkpoint 69
