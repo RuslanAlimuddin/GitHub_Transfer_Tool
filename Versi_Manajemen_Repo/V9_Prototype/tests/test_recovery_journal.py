@@ -5,6 +5,7 @@ import sys
 from contextlib import contextmanager
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -42,6 +43,31 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
                 {"repository_key": "repo:202", "branch_name": "main", "resource_role": "destination"},
             ],
         )
+
+    def test_diagnostics_snapshot_rejects_resource_row_overflow_without_truncation(self):
+        self.journal.create_operation(
+            self.operation_id, operation_kind="copy", plan_fingerprint="sha256:test",
+            app_instance_id="test-instance",
+            resources=[
+                {"repository_key": "repo:101", "branch_name": "main", "resource_role": "source"},
+                {"repository_key": "repo:202", "branch_name": "main", "resource_role": "destination"},
+            ],
+        )
+        with patch("engine_v9.recovery_journal.MAX_DIAGNOSTIC_RESOURCE_ROWS", 1):
+            with self.assertRaises(JournalIntegrityError):
+                self.journal.list_unresolved_operations_snapshot()
+
+    def test_diagnostics_snapshot_rejects_operation_limit_without_truncation(self):
+        self.create()
+        second_id = uuid4()
+        self.journal.create_operation(
+            second_id, operation_kind="copy", plan_fingerprint="sha256:test2",
+            app_instance_id="test-instance",
+            resources=[{"repository_key": "repo:303", "branch_name": "main", "resource_role": "source"}],
+        )
+        with patch("engine_v9.recovery_journal.MAX_DIAGNOSTIC_OPERATIONS", 1):
+            with self.assertRaises(JournalIntegrityError):
+                self.journal.list_unresolved_operations_snapshot()
 
     def test_database_uses_wal_full_and_foreign_keys(self):
         with _sqlite_connection(self.path) as conn:
