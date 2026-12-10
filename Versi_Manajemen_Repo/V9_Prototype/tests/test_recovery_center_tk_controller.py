@@ -136,6 +136,7 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         scheduler.fire_next()
         self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.STALE)
         self.assertEqual(events[-1][1].status, "stale")
+        self.assertEqual(events[-1][1].request_id, second_id)
         self.assertIs(events[-1][1].view, good_view)
         self.assertEqual(events[-1][1].error_code, "DIAGNOSTICS_REFRESH_FAILED")
 
