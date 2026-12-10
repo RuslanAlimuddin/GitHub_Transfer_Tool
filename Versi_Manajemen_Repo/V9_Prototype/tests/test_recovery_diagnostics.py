@@ -149,6 +149,8 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
                 "contract_version", "host_state", "safe_mode", "safe_reason_code",
                 "journal_available", "journal_error_code", "unresolved_operations",
                 "quarantined_resources", "next_action", "snapshot_at_utc",
+                "journal_snapshot_at_utc", "coordinator_snapshot_at_utc",
+                "consistency_kind", "snapshot_skew_ms",
             },
         )
         self.assertEqual(
