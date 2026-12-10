@@ -312,7 +312,10 @@ class RecoveryCenterPresentationTests(unittest.TestCase):
             quarantined_resources=(object(),),
         ))
         self.assertEqual(view.cross_source_status, "UNKNOWN")
-        self.assertEqual(view.consistency_warnings, ("CROSS_SOURCE_COMPARISON_UNAVAILABLE",))
+        self.assertEqual(view.consistency_warnings, (
+            "COORDINATOR_RESOURCE_SNAPSHOT_INVALID",
+            "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
+        ))
         self.assertEqual(view.quarantined_resources, ())
         self.assertTrue(any(b.code == "CROSS_SOURCE_UNKNOWN" for b in view.banners))
 
