@@ -3183,3 +3183,17 @@ Implementasikan owner-thread dispatcher konkret untuk bootstrap desktop. Pastika
 
 ### Tugas berikutnya — Checkpoint 82
 Audit startup/shutdown worker liveness dan callback admission saat aplikasi sedang mengalami event-loop stall berkepanjangan: pastikan tidak ada worker daemon yang tertinggal tanpa status terpantau, tidak ada timer baru setelah CLOSED, dan retry tidak membuat dua worker lifecycle aktif. Periksa kegagalan `root.after`/`after_cancel`, thread factory/start failure, serta shutdown saat startup belum menghasilkan worker result. Tambahkan deterministic tests; jangan force-kill thread, jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 92 — kontrak event journal v4 terisolasi
+
+- Branch pengembangan aktif: `v9-engine-foundation`; HEAD saat penutupan checkpoint akan tercatat setelah seluruh dokumen disimpan.
+- Ditambahkan `engine_v9/recovery_event_v4.py` untuk immutable snapshot/envelope, canonical serialization, katalog awal event produksi, validasi semantik, dan deterministic pure replay.
+- Ditambahkan `tests/test_recovery_event_v4.py` untuk jalur valid, mismatch, sequence gap, idempotency conflict, quarantine, exception pre/post mutation, dan input tidak sah.
+- Ditambahkan `CHECKPOINT_92_EVENT_JOURNAL_V4_CONTRACT.md` sebagai catatan desain, ruang lingkup, status tes, dan langkah lanjut.
+- Journal SQLite v3, database, workflow produksi, dan signature append_event tidak diubah. Belum ada integrasi v4.
+- Tes khusus, seluruh suite, dan compileall **belum dijalankan**; jangan menganggap perubahan lulus.
+- Risiko: envelope v4 masih model in-memory; belum ada durable storage/serializer adapter. Perlu validasi eksekusi dan CI Ubuntu + Windows.
+
+### Tugas berikutnya — Checkpoint 93
+Jalankan tes khusus v4, seluruh suite, dan compileall pada Ubuntu + Windows. Perbaiki semua temuan; tambah coverage untuk stream wajib dimulai operation_created dan stage binding. Jangan integrasikan ke SQLite v3 atau workflow produksi sebelum seluruh tes lulus.
