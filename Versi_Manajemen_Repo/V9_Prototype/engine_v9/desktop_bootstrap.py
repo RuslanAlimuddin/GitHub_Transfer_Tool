@@ -10,6 +10,8 @@ from queue import Empty, Queue
 from threading import Thread, get_ident
 from typing import Callable
 
+from .tk_owner_thread_dispatcher import TkOwnerThreadDispatcher
+
 from .recovery_center_application import (
     RecoveryCenterApplication,
     RecoveryCenterApplicationState,
@@ -67,6 +69,8 @@ class AsyncDesktopBootstrap:
         self._poll_interval_ms = poll_interval_ms
         self._thread_factory = thread_factory
         self._main_thread_id = get_ident()
+        self._owner_dispatcher = TkOwnerThreadDispatcher(owner_thread_id=self._main_thread_id)
+        self._application.configure_owner_thread_dispatcher(self._owner_dispatcher)
         self._state = DesktopBootstrapState.NEW
         self._start_after_id = None
         self._poll_after_id = None
@@ -155,6 +159,7 @@ class AsyncDesktopBootstrap:
         self._assert_main_thread()
         self._poll_after_id = None
         try:
+            self._owner_dispatcher.drain(limit=16)
             result = self._worker_results.get_nowait()
         except Empty:
             self._schedule_result_poll()
