@@ -1657,3 +1657,17 @@ Hardening kontrak UI sebelum integrasi:
 
 Kalimat pemanggil:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 51. Periksa commit dan CI terbaru, lalu hardening kontrak UI Recovery Center: pisahkan read port dan lifecycle port, validasi identifier/resource, tambahkan refresh state serta timestamp snapshot, dan regression tests untuk READY+SAFE_MODE, journal unavailable, stale result, serta least privilege. Jangan buat halaman GUI atau aksi recovery dan jangan aktifkan GitHub transport nyata.”**
+
+
+## Checkpoint 52 — status terbaru
+Hardening read-only Recovery Center selesai pada kode:
+- Read port UI hanya `request_refresh()` dan `poll_result()`; shutdown dipisah menjadi lifecycle port internal.
+- UUID operation ID dan resource labels divalidasi; resource panjang/karakter kontrol ditolak, branch bertingkat didukung.
+- Diagnostics report dan presentation view memiliki timestamp snapshot UTC.
+- Refresh state tersedia dan kegagalan refresh mempertahankan snapshot valid sebelumnya sebagai STALE.
+- Regression tests untuk least privilege, READY+SAFE_MODE, timestamp, invalid identifiers/resources, journal unavailable, stale result.
+
+Baca `AUDIT_HARDENING_KONTRAK_RECOVERY_CENTER_V9.md` dan bagian Checkpoint 52 pada `STATUS_AUDIT_TERKINI.md`.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 52. Audit ketahanan kontrak diagnostics terhadap journal records malformed/parsial serta konsistensi timestamp dan refresh lifecycle. Tambahkan hanya regression tests dan perbaikan fail-closed yang diperlukan. Jangan buat halaman Recovery Center, aksi recovery yang memutasi data, atau GitHub transport nyata.”**
