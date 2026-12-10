@@ -106,6 +106,17 @@ class TkOwnerThreadDispatcher:
             processed += 1
         return processed
 
+    def close_after_drain(self) -> None:
+        """Atomically close admission only when no callback is pending/running."""
+        if get_ident() != self.owner_thread_id:
+            raise RuntimeError("Dispatcher hanya dapat ditutup owner thread.")
+        with self._lock:
+            if self._closed:
+                return
+            if self._running or any(task["state"] == "PENDING" for task in self._pending):
+                raise RuntimeError("Dispatcher masih memiliki callback yang belum selesai.")
+            self._closed = True
+
     def close(self) -> None:
         if get_ident() != self.owner_thread_id:
             raise RuntimeError("Dispatcher hanya dapat ditutup owner thread.")
