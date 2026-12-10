@@ -10,6 +10,10 @@ from engine_v9.recovery_event_v5 import (
 )
 from engine_v9.recovery_event_v4 import (
     EventContractError as EventContractErrorV4,
+    EventEnvelope as EventEnvelopeV4,
+    OperationSnapshot as OperationSnapshotV4,
+    ResourceSnapshot as ResourceSnapshotV4,
+    canonical_envelope as canonical_envelope_v4,
     envelope_from_dict as envelope_from_dict_v4,
     parse_canonical_envelope as parse_canonical_envelope_v4,
 )
@@ -449,6 +453,21 @@ class RecoveryEventV5Tests(unittest.TestCase):
             parse_canonical_envelope_v4(canonical_envelope(events[0]))
         with self.assertRaises(EventContractError):
             parse_canonical_envelope(v4_text)
+
+    def test_v4_golden_canonical_fixture_remains_unchanged(self):
+        resources = (
+            ResourceSnapshotV4("repo:1", "main", "source", "locked"),
+            ResourceSnapshotV4("repo:2", "main", "destination", "locked"),
+        )
+        initial = OperationSnapshotV4("PENDING", "not_started", "", resources)
+        created = EventEnvelopeV4(
+            operation_id="00000000-0000-0000-0000-000000000001",
+            sequence_no=1, idempotency_key="key-1", event_type="operation_created",
+            stage="", created_at_utc=STAMP, before=initial, after=initial,
+        )
+        expected_v4 = '{"after":{"last_stage":"","remote_outcome":"not_started","resources":[{"branch_name":"main","recovery_state":"locked","repository_key":"repo:1","resource_role":"source"},{"branch_name":"main","recovery_state":"locked","repository_key":"repo:2","resource_role":"destination"}],"state":"PENDING"},"before":{"last_stage":"","remote_outcome":"not_started","resources":[{"branch_name":"main","recovery_state":"locked","repository_key":"repo:1","resource_role":"source"},{"branch_name":"main","recovery_state":"locked","repository_key":"repo:2","resource_role":"destination"}],"state":"PENDING"},"created_at_utc":"2026-12-11T00:00:00.000000Z","envelope_version":4,"event_type":"operation_created","idempotency_key":"key-1","metadata":{},"operation_id":"00000000-0000-0000-0000-000000000001","sequence_no":1,"stage":""}'
+        self.assertEqual(canonical_envelope_v4(created), expected_v4)
+        self.assertEqual(parse_canonical_envelope_v4(expected_v4), created)
 
 if __name__ == "__main__":
     unittest.main()
