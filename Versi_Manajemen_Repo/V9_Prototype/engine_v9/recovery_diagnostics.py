@@ -6,6 +6,8 @@ coordinator, journal, host lifecycle, or remote state.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+import re
 from typing import Any
 
 from .application_host import ApplicationHost, HostState
@@ -21,6 +23,18 @@ _ALLOWED_STAGES = {
     "source_refresh", "delete", "shutdown",
 }
 _ALLOWED_RESOURCE_STATES = {"locked", "quarantined", "reconciled"}
+_SAFE_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_MAX_REPOSITORY_KEY = 200
+_MAX_BRANCH_NAME = 200
+
+
+def _safe_identifier(value: object, *, maximum: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if not value or len(value) > maximum or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return None
+    return value
 
 
 @dataclass(frozen=True)
@@ -43,6 +57,7 @@ class DiagnosticOperation:
 @dataclass(frozen=True)
 class RecoveryDiagnosticReport:
     contract_version: int
+    snapshot_at_utc: str
     host_state: str
     safe_mode: bool
     safe_reason_code: str
@@ -81,9 +96,9 @@ class RecoveryDiagnostics:
 
     @staticmethod
     def _safe_resource(repository_key: object, branch_name: object, state: object) -> DiagnosticResource | None:
-        if not isinstance(repository_key, str) or not repository_key.strip():
-            return None
-        if not isinstance(branch_name, str) or not branch_name.strip():
+        repository_key = _safe_identifier(repository_key, maximum=_MAX_REPOSITORY_KEY)
+        branch_name = _safe_identifier(branch_name, maximum=_MAX_BRANCH_NAME)
+        if repository_key is None or branch_name is None:
             return None
         # Resource identifiers are the canonical repository key + branch only.
         # No arbitrary journal details, paths, identities, or payloads are copied.
@@ -109,7 +124,8 @@ class RecoveryDiagnostics:
                 snapshots = journal.list_unresolved_operations_snapshot()
                 for operation in snapshots:
                     operation_id = operation.get("operation_id")
-                    if not isinstance(operation_id, str):
+                    operation_id = _safe_identifier(operation_id, maximum=128)
+                    if operation_id is None:
                         continue
                     resources = []
                     for item in operation.get("resources", ()):
@@ -161,6 +177,7 @@ class RecoveryDiagnostics:
 
         return RecoveryDiagnosticReport(
             contract_version=self.CONTRACT_VERSION,
+            snapshot_at_utc=datetime.now(timezone.utc).isoformat(),
             host_state=host_state,
             safe_mode=safe_mode,
             safe_reason_code=reason_code,
