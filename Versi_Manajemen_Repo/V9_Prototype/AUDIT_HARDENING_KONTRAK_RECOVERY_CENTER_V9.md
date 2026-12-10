@@ -201,3 +201,51 @@ CI final Checkpoint 56 — Run [48477893795](https://github.com/RuslanAlimuddin/
 ## Rekomendasi
 
 Lanjutkan ke Checkpoint 57: audit consistency antar sumber journal dan coordinator pada waktu snapshot yang berbeda. Pastikan UI tidak menyajikan dua snapshot yang berbeda waktunya seolah-olah atomik; dokumentasikan timestamp/snapshot semantics atau tambahkan generation/version barrier yang minimal. Jangan mengunci kedua subsistem dalam urutan yang berisiko deadlock. Tetap tanpa GUI page, aksi recovery mutatif, dan GitHub transport nyata.
+
+
+# CHECKPOINT 57 — KONSISTENSI SNAPSHOT JOURNAL DAN COORDINATOR
+
+Tanggal: 10 Desember 2026  
+Branch: `v9-engine-foundation`
+
+## Temuan
+
+- Journal dan coordinator memiliki batas konsistensi internal masing-masing, bukan satu transaksi lintas sumber.
+- `SQLiteRecoveryJournal.list_unresolved_operations_snapshot()` membaca operasi dan resource melalui satu transaksi WAL SQLite. Ini konsisten untuk data journal yang dibaca.
+- `ConcurrencyCoordinator.snapshot_for_diagnostics()` membuat snapshot immutable di bawah condition lock. Ini konsisten untuk state coordinator pada saat pengambilan snapshot.
+- Kedua subsistem tidak memiliki shared transaction/generation barrier. Menggabungkan hasilnya menjadi klaim snapshot atomik adalah keliru.
+- Menahan lock coordinator sambil membaca SQLite, atau sebaliknya, tidak diperlukan dan berisiko membentuk lock-order coupling di masa depan.
+
+## Semantik yang diterapkan
+
+- Urutan pembacaan tetap: coordinator dahulu, kemudian journal. Setiap pemanggilan selesai dan melepas resource lock/connection-nya sebelum sumber berikutnya dibaca.
+- `coordinator_snapshot_at_utc` dan `journal_snapshot_at_utc` adalah timestamp UTC yang dicatat setelah masing-masing pembacaan sumber berhasil.
+- `snapshot_at_utc` tetap dipertahankan sebagai waktu pembuatan report, bukan timestamp atomik sumber.
+- `consistency_kind` bernilai eksplisit `BEST_EFFORT_NON_ATOMIC`.
+- `snapshot_skew_ms` mengukur selisih waktu selesai kedua pembacaan berdasarkan monotonic clock. Ini ukuran jarak temporal antar pembacaan, bukan jaminan bahwa tidak ada perubahan di antara keduanya.
+- Jika salah satu sumber gagal, timestamp sumber tersebut bernilai null dan `snapshot_skew_ms` juga null. Sumber yang berhasil tetap dapat mencatat timestamp-nya sendiri.
+- Tidak ada shared lock, nested lock, retry loop, atau generation counter semu. Tidak ada klaim cross-source atomicity.
+
+## Presentasi
+
+- View model meneruskan kedua timestamp sumber, jenis konsistensi, dan skew.
+- Consumer UI harus menampilkan bahwa data bersifat non-atomic/best-effort; jangan menyebutnya satu snapshot serentak.
+- Timestamp report hanya menunjukkan kapan report selesai dibentuk. Timestamp per sumber menunjukkan kapan pembacaan masing-masing selesai.
+
+## Regression tests
+
+- Memverifikasi urutan pembacaan coordinator lalu journal.
+- Memastikan kedua timestamp UTC dan consistency kind tersedia pada jalur sukses.
+- Memastikan skew non-negatif dan tidak disalahartikan sebagai generation/version.
+- Memastikan timestamp sumber yang gagal bernilai null dan skew tidak dihitung.
+- View presentation meneruskan metadata konsistensi tanpa menghilangkan timestamp sumber.
+
+## Batas
+
+- Skew adalah selisih waktu penyelesaian pembacaan, bukan durasi penuh atau bukti tidak ada mutasi di sela pembacaan.
+- Tidak ada mekanisme untuk menyinkronkan perubahan journal dan coordinator secara atomik; mekanisme semacam itu membutuhkan protokol koordinasi lintas subsistem dan tidak dibenarkan untuk diagnostics read-only saat ini.
+- Tidak ada GUI page, aksi recovery mutatif, GitHub transport nyata, credentials, remote side effects, perubahan V8, atau merge ke main.
+
+## CI
+
+Hasil CI Checkpoint 57 dicatat setelah Ubuntu dan Windows selesai, termasuk jumlah test, compileall, dan commit yang diverifikasi.
