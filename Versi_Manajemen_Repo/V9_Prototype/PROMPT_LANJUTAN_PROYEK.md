@@ -2134,3 +2134,15 @@ CI source/test commit `6aa99295ccaf19c7ab039f8a8d2fa750c4292995`: Run [486614594
 ### Kalimat pemanggil berikutnya
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 98 pada branch v9-engine-foundation. Audit batas agregat event count dan total canonical bytes pada replay_events(), serta biaya komputasi validasi sequence/idempotency/timestamp. Tetapkan perilaku fail-closed untuk iterable/generator yang menghasilkan event berlebihan atau terpotong. Tambahkan tes deterministik untuk batas tepat, satu di atas batas, dan stream terpotong. Pertahankan replay read-only, golden compatibility v4/v5, dan seluruh batas integrasi. Jangan ubah source v4, SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
+## Checkpoint 99 — titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_99_REPLAY_STREAM_BOUNDS.md`.
+
+Replay v5 dibatasi 4096 event dan 16 MiB canonical UTF-8 bytes per panggilan. Sequence check O(1), idempotency uniqueness memakai set (expected O(N)), timestamp diparse sekali per event, canonical serialization O(B), resource checks dibatasi 32 resource/event; expected total O(N+B), memori tambahan O(N) untuk set key. Parameter `expected_event_count` opsional memverifikasi jumlah event terhadap manifest; iterator exception dan mismatch jumlah ditolak fail-closed. EOF normal tanpa manifest tidak bisa membuktikan truncation pada prefix valid. Batas event count menggunakan satu item look-ahead yang tidak diproses.
+
+CI source/test commit `05d06072d26fd23d32bfe4a8665d796c0c5d9fc7`: Run [48664293043](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48664293043) SUCCESS; Ubuntu 518 tests (2 skipped), Windows 518 tests (0 skipped), compileall sukses kedua OS. Kontrak v4 tidak berubah.
+
+### Kalimat pemanggil berikutnya
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 99 pada branch v9-engine-foundation. Audit adversarial replay: iterable non-repeatable, iterator berhenti normal, generator error, current snapshot mismatch, exception dari equality/iterasi, validasi timestamp kanonis dan sequence integer ekstrem. Pastikan replay tetap read-only dan fail-closed, ukur batas memori 4096 idempotency keys/16 MiB stream, pertahankan golden compatibility v4/v5. Jangan ubah source v4, SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
