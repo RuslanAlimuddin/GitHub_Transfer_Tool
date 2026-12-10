@@ -272,6 +272,29 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
         self.assertTrue(all(call[-1] == self.main_thread for call in self.root.calls))
 
 
+
+    def test_event_loop_stall_times_out_release_without_destroy_then_retry_succeeds(self):
+        self.bootstrap.start()
+        self.root.fire_one()
+        self.pump_until(lambda: self.bootstrap.state is DesktopBootstrapState.RUNNING)
+        self.host.shutdown_timeout_seconds = 0.05
+        self.app._shutdown_timeout_seconds = 0.05
+        self.root.close()
+        time.sleep(0.12)
+        self.assertFalse(self.root.destroyed)
+        self.assertTrue(self.guard.is_held)
+        self.assertFalse(self.bootstrap._owner_dispatcher.is_closed)
+        self.pump_until(lambda: self.bootstrap.state is DesktopBootstrapState.CLOSE_BLOCKED)
+        self.assertFalse(self.root.destroyed)
+        self.host.shutdown_timeout_seconds = 1.0
+        self.app._shutdown_timeout_seconds = 1.0
+        self.root.close()
+        self.pump_until(lambda: self.root.destroyed)
+        self.assertFalse(self.guard.is_held)
+        self.assertTrue(self.bootstrap._owner_dispatcher.is_closed)
+        self.assertEqual(self.root.destroy_thread, self.main_thread)
+        self.assertEqual(self.root.callbacks, {})
+
 class V9DataPathTests(unittest.TestCase):
     def test_windows_uses_local_appdata(self):
         with tempfile.TemporaryDirectory() as local_app_data:
