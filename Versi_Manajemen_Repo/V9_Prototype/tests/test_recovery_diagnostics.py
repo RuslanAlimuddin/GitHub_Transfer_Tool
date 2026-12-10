@@ -198,6 +198,44 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report.unresolved_operations, ())
         self.assertEqual(report.journal_error_code, "JOURNAL_READ_OR_INTEGRITY_FAILURE")
 
+    def test_diagnostics_rejects_oversized_unresolved_and_resource_collections(self):
+        valid = {
+            "operation_id": str(uuid4()), "state": "LEASED",
+            "last_stage": "lease", "remote_outcome": "not_started",
+            "resources": [{"repository_key": "repo:1", "branch_name": "main",
+                           "recovery_state": "locked"}],
+        }
+        from engine_v9.recovery_diagnostics import _MAX_UNRESOLVED_OPERATIONS, _MAX_RESOURCES_PER_OPERATION
+        self.host.journal.list_unresolved_operations_snapshot = lambda: [valid] * (_MAX_UNRESOLVED_OPERATIONS + 1)
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertFalse(report.journal_available)
+        self.assertEqual(report.unresolved_operations, ())
+        self.assertEqual(report.journal_error_code, "JOURNAL_READ_OR_INTEGRITY_FAILURE")
+
+        oversized = dict(valid)
+        oversized["resources"] = [valid["resources"][0]] * (_MAX_RESOURCES_PER_OPERATION + 1)
+        self.host.journal.list_unresolved_operations_snapshot = lambda: [oversized]
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertFalse(report.journal_available)
+        self.assertEqual(report.unresolved_operations, ())
+
+    def test_diagnostics_rejects_oversized_quarantine_snapshot_fail_closed(self):
+        from engine_v9.recovery_diagnostics import _MAX_QUARANTINED_RESOURCES
+        original = self.coordinator.snapshot
+        def oversized_snapshot():
+            result = original()
+            result["quarantined_resources"] = tuple(
+                type("Resource", (), {"repository_key": f"repo:{i}", "branch_name": "main"})()
+                for i in range(_MAX_QUARANTINED_RESOURCES + 1)
+            )
+            return result
+        self.coordinator.snapshot = oversized_snapshot
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertTrue(report.safe_mode)
+        self.assertEqual(report.safe_reason_code, "DIAGNOSTICS_SOURCE_INVALID")
+        self.assertEqual(report.quarantined_resources, ())
+        self.assertEqual(report.next_action, "STOP_MUTATIONS_AND_INSPECT_RECOVERY")
+
     def test_corrupt_journal_is_reported_without_recreating_or_overwriting_it(self):
         self.host.shutdown()
         original = b"damaged sqlite database; PRIVATE_EXCEPTION_TEXT"
