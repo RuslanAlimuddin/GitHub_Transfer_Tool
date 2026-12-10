@@ -300,6 +300,26 @@ class ConcurrencyCoordinator:
             self._cv.notify_all()
             return tuple(records)
 
+    def snapshot_for_diagnostics(self):
+        """Expose only UI-required coordinator fields with pre-materialization bounds."""
+        with self._cv:
+            if len(self._owners) > MAX_SNAPSHOT_LOCKED_RESOURCES:
+                raise CoordinatorSnapshotLimitExceeded(
+                    "Active resource count exceeds the diagnostics safety limit."
+                )
+            if len(self._quarantine) > MAX_SNAPSHOT_QUARANTINED_RESOURCES:
+                raise CoordinatorSnapshotLimitExceeded(
+                    "Quarantine count exceeds the diagnostics safety limit."
+                )
+            # Do not copy internal diagnostics/recovery histories: they are not
+            # part of the UI contract and may contain large private evidence.
+            return {
+                "safe_mode": self._safe_mode_reason is not None,
+                "safe_mode_reason": self._safe_mode_reason,
+                "active_leases": len(self._leases),
+                "quarantined_resources": tuple(sorted(self._quarantine)),
+            }
+
     def snapshot(self):
         """Return a bounded immutable snapshot or reject it without partial copies."""
         with self._cv:
