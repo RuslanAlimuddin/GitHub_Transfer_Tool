@@ -1,5 +1,6 @@
 """Tests for the read-only Indonesian Recovery Center presentation contract."""
 import unittest
+from unittest.mock import patch
 
 from engine_v9.recovery_diagnostics import (
     DiagnosticOperation,
@@ -148,6 +149,17 @@ class RecoveryCenterPresentationTests(unittest.TestCase):
         self.assertEqual(item.action_label, "Tindakan belum dipetakan")
         self.assertNotIn("INJECTED_SECRET", repr(view))
         self.assertEqual(view.available_actions, ())
+
+    def test_serialized_view_payload_budget_is_enforced(self):
+        resource = DiagnosticResource("github-repo-id:42", "main", "quarantined")
+        operation = DiagnosticOperation(
+            "00000000-0000-0000-0000-000000000001", "QUARANTINED", "delete",
+            "unknown", (resource,), "MANUAL_RECONCILIATION_REQUIRED",
+        )
+        report = make_report(unresolved_operations=(operation,))
+        with patch("engine_v9.recovery_center_presentation.MAX_SERIALIZED_RECOVERY_VIEW_BYTES", 1):
+            with self.assertRaises(ValueError):
+                build_recovery_center_view(report)
 
     def test_rejects_non_diagnostics_input(self):
         with self.assertRaises(TypeError):
