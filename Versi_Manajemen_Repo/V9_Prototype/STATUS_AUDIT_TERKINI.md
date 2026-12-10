@@ -2834,3 +2834,17 @@ CI Checkpoint 57 — Run [48527121095](https://github.com/RuslanAlimuddin/GitHub
 
 ### Tugas berikutnya — Checkpoint 60
 Audit kontrak semantik unresolved journal vs coordinator terminal/lifecycle states: apakah operasi yang state-nya masih unresolved tetapi recovery_state resource-nya reconciled, atau coordinator masih menyimpan active/quarantine setelah journal terminal, dapat menghasilkan false CONSISTENT/MISMATCH. Tetapkan aturan validasi lintas sumber yang konservatif, tanpa menyamakan status operasi dengan status resource. Tambahkan regression tests read-only. Jangan membuat GUI page, aksi rekonsiliasi, atau GitHub transport nyata.
+
+
+## Checkpoint 60 — semantik lifecycle lintas sumber (10 Desember 2026)
+
+- Status operasi journal dan recovery_state resource diperlakukan sebagai dua dimensi berbeda. Resource `reconciled` pada operasi yang masih unresolved tidak otomatis membuktikan operasi terminal; kombinasi ini menghasilkan UNKNOWN dan warning `UNRESOLVED_OPERATION_HAS_RECONCILED_RESOURCE`.
+- Snapshot unresolved tetap terpisah dari snapshot terminal. Untuk menghindari false CONSISTENT, journal kini menyediakan pembacaan read-only bounded atas operasi terminal yang ID-nya ditemukan pada pasangan active/quarantine coordinator. Query hanya membaca ID dari snapshot coordinator; tidak memindai seluruh riwayat terminal.
+- Jika pasangan active/quarantine coordinator masih dimiliki operasi journal terminal, status lintas sumber menjadi UNKNOWN dengan warning `COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION`. Karena snapshot journal/coordinator bersifat BEST_EFFORT_NON_ATOMIC, kondisi ini tidak langsung dinyatakan MISMATCH.
+- Bentuk, UUID, state terminal, duplikasi, jumlah resource per operasi, dan total row terminal divalidasi. Pembacaan terminal gagal/malformed/oversized -> UNKNOWN dan warning `TERMINAL_OPERATION_SNAPSHOT_INVALID`; tidak mengasumsikan data terminal kosong.
+- Regression tests baru: unresolved + resource reconciled; journal terminal + coordinator masih active. Keduanya wajib UNKNOWN.
+- Kode tidak menyamakan resource reconciled dengan operation RECONCILED. Tidak ada perubahan coordinator/journal, pelepasan lease, rekonsiliasi, GUI page, atau transport GitHub nyata.
+- Commit kode: `cec2a6372964fe06c6c473eb3b9b0281ba981c48`. CI Run [48532128442](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48532128442) sedang berjalan saat catatan ini dibuat; hasil final akan dicatat setelah terverifikasi.
+
+### Tugas berikutnya — Checkpoint 61
+Audit cakupan pasangan terminal dan retensi journal: pastikan batas jumlah coordinator operation IDs, perilaku saat operasi terminal telah dihapus oleh retention, validasi terminal record tanpa resource, dan race antara pembacaan coordinator serta dua snapshot journal. Pertahankan UNKNOWN untuk kondisi yang tidak dapat dibuktikan, tambahkan regression tests terarah, dan jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
