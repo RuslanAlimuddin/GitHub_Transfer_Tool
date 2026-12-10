@@ -89,6 +89,9 @@ class WorkerExecutorTests(unittest.TestCase):
             time.sleep(0.005)
         host.shutdown(timeout_seconds=2)
         self.assertEqual(host.state, HostState.STOPPED)
+        self.assertEqual(events, ["ui_component_stop", "worker_component_stop"])
+        self.assertEqual(checkpoint_attempts, ["checkpoint"])
+        self.assertFalse(guard.is_held)
 
     def test_executor_consumes_queue_and_finishes_job(self):
         queue = HostWorkerQueue()
@@ -115,7 +118,18 @@ class WorkerExecutorTests(unittest.TestCase):
     def test_deadline_timeout_keeps_instance_guard_until_worker_exits(self):
         queue = HostWorkerQueue()
         executor = WorkerExecutor(queue, max_workers=1, idle_poll_seconds=0.005)
-        host = self.make_host("executor-deadline", queue, executor).start()
+        events = []
+        host = self.make_host(
+            "executor-deadline", queue, executor,
+            worker_stop=lambda: events.append("worker_component_stop"),
+            ui_stop=lambda: events.append("ui_component_stop"),
+        ).start()
+        checkpoint_attempts = []
+        original_checkpoint = host.journal.checkpoint
+        def checkpoint():
+            checkpoint_attempts.append("checkpoint")
+            return original_checkpoint()
+        host.journal.checkpoint = checkpoint
         entered = threading.Event()
         release = threading.Event()
         operation_id = uuid4()
@@ -136,6 +150,10 @@ class WorkerExecutorTests(unittest.TestCase):
         self.assertEqual(host.coordinator.snapshot()["closing"], True)
         self.assertEqual(executor.alive_workers, ("V9Worker-1",))
         self.assertEqual(queue.active_count, 1)
+        self.assertEqual(events, ["ui_component_stop"])
+        self.assertEqual(checkpoint_attempts, [])
+        guard = host.guard
+        self.assertTrue(guard.is_held)
         # A second process cannot open/recover this journal while the timed-out
         # worker may still be completing a mutation or durable journal event.
         second_queue = HostWorkerQueue()
