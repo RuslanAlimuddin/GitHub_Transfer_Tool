@@ -89,7 +89,7 @@ class WorkerExecutorTests(unittest.TestCase):
             time.sleep(0.005)
         host.shutdown(timeout_seconds=2)
         self.assertEqual(host.state, HostState.STOPPED)
-        self.assertEqual(events, ["ui_component_stop", "worker_component_stop"])
+        self.assertEqual(events, ["worker_component_stop", "ui_component_stop"])
         self.assertEqual(checkpoint_attempts, ["checkpoint"])
         self.assertFalse(guard.is_held)
 
@@ -150,7 +150,9 @@ class WorkerExecutorTests(unittest.TestCase):
         self.assertEqual(host.coordinator.snapshot()["closing"], True)
         self.assertEqual(executor.alive_workers, ("V9Worker-1",))
         self.assertEqual(queue.active_count, 1)
-        self.assertEqual(events, ["ui_component_stop"])
+        # The absolute deadline has expired: do not start potentially
+        # unbounded component callbacks or journal checkpoint work.
+        self.assertEqual(events, [])
         self.assertEqual(checkpoint_attempts, [])
         guard = host.guard
         self.assertTrue(guard.is_held)
