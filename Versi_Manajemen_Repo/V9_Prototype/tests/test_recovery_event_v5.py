@@ -1,5 +1,6 @@
 """Uji kontrak event v5 terisolasi; tidak membuat atau membuka database."""
 import unittest
+from unittest.mock import patch
 from dataclasses import FrozenInstanceError
 
 from engine_v9.recovery_event_v5 import (
@@ -9,7 +10,8 @@ from engine_v9.recovery_event_v5 import (
     ENVELOPE_VERSION, ALLOWED_TRANSITIONS, TERMINAL_STATES,
     EVENT_METADATA_SCHEMA, MAX_METADATA_CANONICAL_BYTES,
     MAX_ENVELOPE_CANONICAL_BYTES, MAX_JSON_NESTING_DEPTH,
-    MAX_RESOURCES_PER_OPERATION,
+    MAX_RESOURCES_PER_OPERATION, MAX_REPLAY_EVENTS,
+    MAX_REPLAY_CANONICAL_BYTES,
 )
 from engine_v9.recovery_event_v4 import (
     EventContractError as EventContractErrorV4,
@@ -591,6 +593,62 @@ class RecoveryEventV5Tests(unittest.TestCase):
             parse_canonical_envelope(invalid_scalar)
         with self.assertRaises(EventContractError):
             parse_canonical_envelope('{"x":')
+
+
+    def test_replay_accepts_exact_event_count_limit_and_rejects_one_over(self):
+        initial, events = happy_path()
+        with patch("engine_v9.recovery_event_v5.MAX_REPLAY_EVENTS", len(events)):
+            result = replay_events(initial, events)
+            self.assertEqual(result.event_count, len(events))
+        pulled = []
+        def over_limit():
+            for item in events + [events[-1]]:
+                pulled.append(item)
+                yield item
+        with patch("engine_v9.recovery_event_v5.MAX_REPLAY_EVENTS", len(events)):
+            with self.assertRaisesRegex(EventContractError, "melampaui batas replay"):
+                replay_events(initial, over_limit())
+        self.assertEqual(len(pulled), len(events) + 1)
+
+    def test_replay_accepts_exact_total_bytes_and_rejects_one_byte_over(self):
+        initial, events = happy_path()
+        total = sum(len(canonical_envelope(item).encode("utf-8")) for item in events)
+        with patch("engine_v9.recovery_event_v5.MAX_REPLAY_CANONICAL_BYTES", total):
+            self.assertEqual(replay_events(initial, events).event_count, len(events))
+        with patch("engine_v9.recovery_event_v5.MAX_REPLAY_CANONICAL_BYTES", total - 1):
+            with self.assertRaisesRegex(EventContractError, "Total canonical bytes"):
+                replay_events(initial, events)
+
+    def test_replay_expected_event_count_detects_truncated_stream(self):
+        initial, events = happy_path()
+        self.assertEqual(
+            replay_events(initial, events, expected_event_count=4).event_count, 4
+        )
+        with self.assertRaisesRegex(EventContractError, "terpotong"):
+            replay_events(initial, events[:3], expected_event_count=4)
+
+    def test_replay_generator_failure_is_fail_closed(self):
+        initial, events = happy_path()
+        def interrupted():
+            yield events[0]
+            yield events[1]
+            raise OSError("simulated truncated stream")
+        with self.assertRaisesRegex(EventContractError, "iterator gagal"):
+            replay_events(initial, interrupted())
+
+    def test_replay_rejects_event_count_above_configured_limit(self):
+        initial, events = happy_path()
+        with patch("engine_v9.recovery_event_v5.MAX_REPLAY_EVENTS", 3):
+            with self.assertRaisesRegex(EventContractError, "expected_event_count"):
+                replay_events(initial, events, expected_event_count=4)
+
+    def test_replay_expected_event_count_must_be_positive_integer(self):
+        initial, events = happy_path()
+        for invalid in (0, -1, True, 1.5, "4"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(EventContractError, "integer positif"):
+                    replay_events(initial, events, expected_event_count=invalid)
+
 
 if __name__ == "__main__":
     unittest.main()
