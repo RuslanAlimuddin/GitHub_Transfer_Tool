@@ -110,9 +110,14 @@ class RecoveryDiagnostics:
     def snapshot(self) -> RecoveryDiagnosticReport:
         host = self._host
         coordinator = host.coordinator.snapshot()
-        safe_mode = bool(coordinator.get("safe_mode"))
+        raw_safe_mode = coordinator.get("safe_mode")
+        safe_mode = raw_safe_mode if isinstance(raw_safe_mode, bool) else True
         host_state = host.state.value if isinstance(host.state, HostState) else "unknown"
-        reason_code = "SAFE_MODE_ACTIVE" if safe_mode else "NONE"
+        reason_code = (
+            "DIAGNOSTICS_SOURCE_INVALID"
+            if not isinstance(raw_safe_mode, bool)
+            else ("SAFE_MODE_ACTIVE" if safe_mode else "NONE")
+        )
         journal_available = False
         journal_error_code = "JOURNAL_NOT_ATTACHED"
         operations: list[DiagnosticOperation] = []
@@ -124,28 +129,39 @@ class RecoveryDiagnostics:
                 # Full integrity validation belongs to startup/recovery bootstrap,
                 # not every diagnostics refresh.
                 snapshots = journal.list_unresolved_operations_snapshot()
+                if not isinstance(snapshots, (list, tuple)):
+                    raise ValueError("Malformed unresolved-operation collection.")
                 for operation in snapshots:
+                    if not isinstance(operation, dict):
+                        raise ValueError("Malformed operation record.")
                     operation_id = operation.get("operation_id")
-                    if not isinstance(operation_id, str):
-                        continue
+                    if not isinstance(operation_id, str) or len(operation_id) > 64:
+                        raise ValueError("Malformed operation identifier.")
                     try:
                         operation_id = str(UUID(operation_id))
-                    except (ValueError, TypeError, AttributeError):
-                        continue
+                    except (ValueError, TypeError, AttributeError) as exc:
+                        raise ValueError("Malformed operation identifier.") from exc
+                    raw_resources = operation.get("resources")
+                    if not isinstance(raw_resources, (list, tuple)) or not raw_resources:
+                        raise ValueError("Missing or malformed operation resources.")
                     resources = []
-                    for item in operation.get("resources", ()):
+                    for item in raw_resources:
+                        if not isinstance(item, dict):
+                            raise ValueError("Malformed operation resource.")
                         resource = self._safe_resource(
                             item.get("repository_key"), item.get("branch_name"),
                             item.get("recovery_state"),
                         )
-                        if resource is not None:
-                            resources.append(resource)
+                        if resource is None:
+                            raise ValueError("Invalid operation resource identifier.")
+                        resources.append(resource)
                     state = self._safe_state(operation.get("state"))
                     stage = self._safe_stage(operation.get("last_stage"))
                     outcome = self._safe_outcome(operation.get("remote_outcome"))
                     action = (
                         "MANUAL_RECONCILIATION_REQUIRED"
-                        if state in {"MUTATION_STARTED", "PARTIAL", "UNCERTAIN", "QUARANTINED"}
+                        if state in {"UNKNOWN", "MUTATION_STARTED", "PARTIAL", "UNCERTAIN", "QUARANTINED"}
+                        or outcome == "unknown"
                         else "REVIEW_BEFORE_RESUMING"
                     )
                     operations.append(DiagnosticOperation(
@@ -157,6 +173,9 @@ class RecoveryDiagnostics:
                 # Do not surface exception text/type: it may contain local paths,
                 # SQL details, user data, or other sensitive implementation data.
                 journal_error_code = "JOURNAL_READ_OR_INTEGRITY_FAILURE"
+                # A partial list can falsely imply that omitted operations do
+                # not exist. Discard the entire read and fail closed.
+                operations.clear()
 
         quarantined = []
         for resource in coordinator.get("quarantined_resources", ()):
@@ -164,9 +183,12 @@ class RecoveryDiagnostics:
                 item = self._safe_resource(
                     resource.repository_key, resource.branch_name, "quarantined"
                 )
-            except AttributeError:
+            except (AttributeError, TypeError):
                 item = None
-            if item is not None:
+            if item is None:
+                safe_mode = True
+                reason_code = "DIAGNOSTICS_SOURCE_INVALID"
+            else:
                 quarantined.append(item)
 
         if safe_mode:
