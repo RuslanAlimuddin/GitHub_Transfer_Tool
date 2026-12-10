@@ -89,9 +89,6 @@ class WorkerExecutorTests(unittest.TestCase):
             time.sleep(0.005)
         host.shutdown(timeout_seconds=2)
         self.assertEqual(host.state, HostState.STOPPED)
-        self.assertEqual(events, ["worker_component_stop", "ui_component_stop"])
-        self.assertEqual(checkpoint_attempts, ["checkpoint"])
-        self.assertFalse(guard.is_held)
 
     def test_executor_consumes_queue_and_finishes_job(self):
         queue = HostWorkerQueue()
@@ -171,6 +168,9 @@ class WorkerExecutorTests(unittest.TestCase):
         self.assertEqual(executor.alive_workers, ())
         host.shutdown(timeout_seconds=2)
         self.assertEqual(host.state, HostState.STOPPED)
+        self.assertEqual(events, ["worker_component_stop", "ui_component_stop"])
+        self.assertEqual(checkpoint_attempts, ["checkpoint"])
+        self.assertFalse(guard.is_held)
 
 
 if __name__ == "__main__":
