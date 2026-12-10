@@ -164,6 +164,10 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
             report = RecoveryDiagnostics(self.host).snapshot()
         self.assertTrue(report.journal_available)
         self.assertTrue(report.snapshot_at_utc.endswith("+00:00"))
+        self.assertTrue(report.journal_snapshot_at_utc.endswith("+00:00"))
+        self.assertTrue(report.coordinator_snapshot_at_utc.endswith("+00:00"))
+        self.assertEqual(report.consistency_kind, "BEST_EFFORT_NON_ATOMIC")
+        self.assertIsInstance(report.snapshot_skew_ms, float)
         from datetime import datetime
         parsed = datetime.fromisoformat(report.snapshot_at_utc)
         self.assertIsNotNone(parsed.tzinfo)
@@ -291,6 +295,54 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         with patch("engine_v9.recovery_diagnostics._MAX_SERIALIZED_DIAGNOSTICS_BYTES", 1):
             with self.assertRaises(ValueError):
                 report.to_dict()
+
+
+    def test_source_snapshots_are_explicitly_separate_and_non_atomic(self):
+        order = []
+        original_coordinator = self.coordinator.snapshot_for_diagnostics
+        original_journal = self.host.journal.list_unresolved_operations_snapshot
+
+        def coordinator_read():
+            order.append("coordinator")
+            return original_coordinator()
+
+        def journal_read():
+            order.append("journal")
+            return original_journal()
+
+        self.coordinator.snapshot_for_diagnostics = coordinator_read
+        self.host.journal.list_unresolved_operations_snapshot = journal_read
+        report = RecoveryDiagnostics(self.host).snapshot()
+
+        self.assertEqual(order, ["coordinator", "journal"])
+        self.assertEqual(report.consistency_kind, "BEST_EFFORT_NON_ATOMIC")
+        self.assertIsNotNone(report.coordinator_snapshot_at_utc)
+        self.assertIsNotNone(report.journal_snapshot_at_utc)
+        self.assertIsNotNone(report.snapshot_skew_ms)
+        self.assertGreaterEqual(report.snapshot_skew_ms, 0)
+        self.assertTrue(report.snapshot_at_utc.endswith("+00:00"))
+
+    def test_failed_source_has_no_snapshot_timestamp_and_no_false_skew(self):
+        original = self.host.journal.list_unresolved_operations_snapshot
+        self.host.journal.list_unresolved_operations_snapshot = lambda: (_ for _ in ()).throw(
+            RuntimeError("private journal failure")
+        )
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertIsNone(report.journal_snapshot_at_utc)
+        self.assertIsNotNone(report.coordinator_snapshot_at_utc)
+        self.assertIsNone(report.snapshot_skew_ms)
+        self.assertFalse(report.journal_available)
+        self.assertEqual(report.consistency_kind, "BEST_EFFORT_NON_ATOMIC")
+
+        self.host.journal.list_unresolved_operations_snapshot = original
+        self.coordinator.snapshot_for_diagnostics = lambda: (_ for _ in ()).throw(
+            __import__("engine_v9.concurrency", fromlist=["CoordinatorSnapshotLimitExceeded"]).CoordinatorSnapshotLimitExceeded()
+        )
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertIsNone(report.coordinator_snapshot_at_utc)
+        self.assertIsNotNone(report.journal_snapshot_at_utc)
+        self.assertIsNone(report.snapshot_skew_ms)
+        self.assertTrue(report.safe_mode)
 
     def test_corrupt_journal_is_reported_without_recreating_or_overwriting_it(self):
         self.host.shutdown()
