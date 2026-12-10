@@ -578,3 +578,103 @@ class ApplicationHostTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_guard_release_dispatcher_runs_from_background_shutdown_request(self):
+        events = []
+        dispatch_threads = []
+
+        def dispatcher(callback, timeout):
+            dispatch_threads.append(threading.get_ident())
+            self.assertGreater(timeout, 0)
+            callback()
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-dispatched-release"),
+            guard_release_dispatcher=dispatcher,
+        ).start()
+        shutdown_errors = []
+
+        def stop():
+            try:
+                host.shutdown()
+            except Exception as exc:
+                shutdown_errors.append(exc)
+
+        caller_id = threading.get_ident()
+        thread = threading.Thread(target=stop)
+        thread.start()
+        thread.join(2)
+
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(shutdown_errors, [])
+        self.assertEqual(dispatch_threads, [thread.ident])
+        self.assertNotEqual(dispatch_threads[0], caller_id)
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertEqual(events[-1], "guard_release")
+
+    def test_guard_dispatch_timeout_retains_guard_and_journal_until_retry(self):
+        events = []
+        dispatch_attempts = []
+
+        def dispatcher(callback, timeout):
+            dispatch_attempts.append(timeout)
+            raise TimeoutError("owner thread did not accept dispatch")
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-dispatch-timeout"),
+            guard_release_dispatcher=dispatcher,
+        ).start()
+        guard = host.guard
+        journal = host.journal
+
+        with self.assertRaisesRegex(RuntimeError, "belum aman"):
+            host.shutdown(timeout_seconds=1)
+
+        self.assertEqual(host.state, HostState.STOPPING)
+        self.assertIs(host.guard, guard)
+        self.assertIs(host.journal, journal)
+        self.assertTrue(guard.is_held)
+        self.assertEqual(events.count("guard_release"), 0)
+        self.assertEqual(len(dispatch_attempts), 1)
+
+        host.guard_release_dispatcher = lambda callback, timeout: callback()
+        host.shutdown(timeout_seconds=1)
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertIsNone(host.guard)
+        self.assertIs(host.journal, journal)
+        self.assertEqual(events.count("guard_release"), 1)
+
+    def test_guard_dispatch_callback_failure_is_retryable_and_keeps_same_guard(self):
+        events = []
+        attempts = []
+
+        def dispatcher(callback, timeout):
+            attempts.append(timeout)
+            if len(attempts) == 1:
+                raise RuntimeError("owner callback failed")
+            callback()
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-dispatch-callback-failure"),
+            guard_release_dispatcher=dispatcher,
+        ).start()
+        guard = host.guard
+        journal = host.journal
+
+        with self.assertRaisesRegex(RuntimeError, "belum aman"):
+            host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPING)
+        self.assertIs(host.guard, guard)
+        self.assertIs(host.journal, journal)
+        self.assertTrue(guard.is_held)
+
+        host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertIsNone(host.guard)
+        self.assertIs(host.journal, journal)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(events.count("guard_release"), 1)
