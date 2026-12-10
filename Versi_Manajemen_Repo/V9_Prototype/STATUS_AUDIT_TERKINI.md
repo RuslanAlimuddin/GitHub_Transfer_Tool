@@ -3274,3 +3274,8 @@ v5 metadata sekarang memakai schema flat per event, key tepat sesuai event, semu
 Tes deterministik tambahan: key tak dikenal/salah event, nested dan tipe salah, batas field, batas canonical UTF-8 byte, dan penerimaan multibyte di bawah batas. Perkiraan jumlah suite 506 (baseline 501 + 5), belum merupakan hasil tes.
 
 Commit source: `5eb986e72a5968c36e533be79706775f1f3a46e2`; tes: `68ff16b1e42502b49856c84f817e6587f955af23`; registry immutable: `5922af809f926683df97c0f73f7dd5cc631067d1`. Pencarian push workflow untuk commit terbaru tidak menemukan run; CI masih pending/unverified. Jangan klaim tes atau compileall lulus sampai workflow Ubuntu/Windows benar-benar dijalankan dan log diperiksa.
+
+
+### Addendum Checkpoint 97 — CI selesai
+
+Run [48659895315](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48659895315) **SUCCESS** pada Ubuntu dan Windows untuk source/test commit `5922af809f926683df97c0f73f7dd5cc631067d1`. Ubuntu: 506 tests, 2 skipped, OK; Windows: 506 tests, 0 skipped, OK. Compileall sukses pada kedua OS. HEAD branch setelah dokumen: `b4f82bb5ed9033d329211f5f6702c87c987636b6`. Laporan: `CHECKPOINT_97_METADATA_SCHEMA_LIMITS.md`.
