@@ -544,7 +544,7 @@ class RecoveryEventV5Tests(unittest.TestCase):
         with self.assertRaisesRegex(EventContractError, "branch_name melampaui"):
             ResourceSnapshot("repo", "b" * 257, "source", "locked")
         with self.assertRaisesRegex(EventContractError, "UTF-8 valid"):
-            ResourceSnapshot("\\ud800", "main", "source", "locked")
+            ResourceSnapshot("\ud800", "main", "source", "locked")
 
     def test_resource_count_limit_is_enforced(self):
         too_many = tuple(
@@ -556,7 +556,7 @@ class RecoveryEventV5Tests(unittest.TestCase):
 
     def test_envelope_canonical_byte_limit_is_enforced(self):
         huge_resources = tuple(
-            ResourceSnapshot("😀" * 256, f"b{i}-" + "😀" * 250, "other", "locked")
+            ResourceSnapshot("😀" * 256, f"b{i:02d}-" + "😀" * 250, "other", "locked")
             for i in range(MAX_RESOURCES_PER_OPERATION)
         )
         huge_snapshot = OperationSnapshot("PENDING", "not_started", "", huge_resources)
@@ -585,8 +585,12 @@ class RecoveryEventV5Tests(unittest.TestCase):
         self.assertEqual(parse_canonical_envelope(encoded), escaped)
 
     def test_parser_rejects_invalid_utf8_surrogate_and_malformed_deep_json(self):
-        with self.assertRaisesRegex(EventContractError, "bukan UTF-8 valid"):
-            parse_canonical_envelope('"\\ud800"')
+        initial, events = happy_path()
+        invalid_scalar = canonical_envelope(events[0]).replace(
+            events[0].operation_id, "\\ud800"
+        )
+        with self.assertRaisesRegex(EventContractError, "UTF-8 valid"):
+            parse_canonical_envelope(invalid_scalar)
         with self.assertRaises(EventContractError):
             parse_canonical_envelope('{"x":')
 
