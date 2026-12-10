@@ -70,6 +70,7 @@ class RecoveryCenterApplication:
         self._client: RecoveryDiagnosticsClient | None = None
         self._orchestrator: RecoveryCenterShutdownOrchestrator | None = None
         self._controller: RecoveryCenterTkController | None = None
+        self._owner_dispatcher = None
         self._state = RecoveryCenterApplicationState.NEW
         self._startup_cleanup_error_codes: tuple[str, ...] = ()
 
@@ -105,6 +106,7 @@ class RecoveryCenterApplication:
         self._host.guard_acquire_dispatcher = dispatch
         self._host.guard_release_dispatcher = dispatch
         self._host.guard_owner_thread_id = self._ui_thread_id
+        self._owner_dispatcher = dispatcher
 
     def set_lifecycle_status_callback(self, callback: Callable[[str], object]) -> None:
         """Connect generic lifecycle feedback before startup, on the UI thread."""
@@ -152,6 +154,7 @@ class RecoveryCenterApplication:
             on_result=self._on_result,
             on_shutdown_blocked=self._controller_shutdown_blocked,
             on_destroy=self._controller_destroy,
+            on_owner_dispatch=(self._owner_dispatcher.drain if self._owner_dispatcher is not None else None),
         )
         self._state = RecoveryCenterApplicationState.RUNNING
 
