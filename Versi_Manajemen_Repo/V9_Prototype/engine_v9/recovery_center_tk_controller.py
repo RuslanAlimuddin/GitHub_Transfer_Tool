@@ -11,7 +11,7 @@ from queue import Empty, Queue
 from threading import Thread, get_ident
 from typing import Callable, Protocol
 
-from .recovery_diagnostics_adapter import RecoveryDiagnosticsPort
+from .recovery_diagnostics_adapter import RecoveryDiagnosticsReadPort
 from .recovery_diagnostics_service import RecoveryDiagnosticsResult
 from .worker_executor import ShutdownDeadline
 
@@ -19,6 +19,16 @@ from .worker_executor import ShutdownDeadline
 class TkSchedulerPort(Protocol):
     def after(self, milliseconds: int, callback: Callable[[], object]): ...
     def after_cancel(self, after_id) -> None: ...
+
+
+class RecoveryCenterRefreshState(str, Enum):
+    IDLE = "idle"
+    LOADING = "loading"
+    LOADED = "loaded"
+    ERROR = "error"
+    STALE = "stale"
+    CLOSING = "closing"
+    CLOSED = "closed"
 
 
 class RecoveryCenterControllerState(str, Enum):
@@ -44,7 +54,7 @@ class RecoveryCenterTkController:
 
     def __init__(
         self,
-        diagnostics: RecoveryDiagnosticsPort,
+        diagnostics: RecoveryDiagnosticsReadPort,
         shutdown_orchestrator,
         scheduler: TkSchedulerPort,
         *,
@@ -55,8 +65,8 @@ class RecoveryCenterTkController:
         shutdown_poll_interval_ms: int = 50,
         thread_factory=Thread,
     ):
-        if not isinstance(diagnostics, RecoveryDiagnosticsPort):
-            raise TypeError("diagnostics harus memenuhi RecoveryDiagnosticsPort.")
+        if not isinstance(diagnostics, RecoveryDiagnosticsReadPort):
+            raise TypeError("diagnostics harus memenuhi RecoveryDiagnosticsReadPort.")
         for callback in (on_result, on_shutdown_blocked, on_destroy):
             if not callable(callback):
                 raise TypeError("Callback controller harus callable.")
@@ -76,6 +86,8 @@ class RecoveryCenterTkController:
         self._shutdown_after_id = None
         self._generation = 0
         self._latest_request_id = None
+        self._refresh_state = RecoveryCenterRefreshState.IDLE
+        self._last_good_result = None
         self._state = RecoveryCenterControllerState.RUNNING
         self._shutdown_results = Queue(maxsize=1)
         self._shutdown_thread = None
@@ -83,6 +95,14 @@ class RecoveryCenterTkController:
     @property
     def state(self) -> RecoveryCenterControllerState:
         return self._state
+
+    @property
+    def refresh_state(self) -> RecoveryCenterRefreshState:
+        return self._refresh_state
+
+    @property
+    def last_good_result(self):
+        return self._last_good_result
 
     @property
     def poll_after_id(self):
@@ -102,6 +122,7 @@ class RecoveryCenterTkController:
             raise RuntimeError("Refresh ditolak karena aplikasi sedang ditutup.")
         request_id = self._diagnostics.request_refresh()
         self._latest_request_id = request_id
+        self._refresh_state = RecoveryCenterRefreshState.LOADING
         return request_id
 
     def start_polling(self) -> None:
@@ -152,7 +173,21 @@ class RecoveryCenterTkController:
             and result.request_id == self._latest_request_id
             and scheduled_generation == self._generation
         ):
-            self._on_result(result)
+            if result.status == "ok" and result.view is not None:
+                self._last_good_result = result
+                self._refresh_state = RecoveryCenterRefreshState.LOADED
+                self._on_result(result)
+            elif self._last_good_result is not None:
+                # Keep the last trusted snapshot visible; mark it stale rather
+                # than replacing it with an empty/error page.
+                from dataclasses import replace
+                stale = replace(self._last_good_result, status="stale",
+                                error_code=result.error_code)
+                self._refresh_state = RecoveryCenterRefreshState.STALE
+                self._on_result(stale)
+            else:
+                self._refresh_state = RecoveryCenterRefreshState.ERROR
+                self._on_result(result)
         self._schedule_poll()
 
     def begin_shutdown(self, timeout_seconds: float = 5.0) -> None:
@@ -162,6 +197,7 @@ class RecoveryCenterTkController:
         if self._state is RecoveryCenterControllerState.CLOSING:
             return
         self._state = RecoveryCenterControllerState.CLOSING
+        self._refresh_state = RecoveryCenterRefreshState.CLOSING
         try:
             # Close admission synchronously before cancelling timers or starting
             # the shutdown worker. This call is non-blocking and touches no Tk.
@@ -218,6 +254,7 @@ class RecoveryCenterTkController:
             return
         if result.success:
             self._state = RecoveryCenterControllerState.CLOSED
+            self._refresh_state = RecoveryCenterRefreshState.CLOSED
             self._on_destroy()
             return
         self._state = RecoveryCenterControllerState.CLOSE_BLOCKED
