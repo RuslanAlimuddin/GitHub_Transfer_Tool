@@ -56,9 +56,25 @@ class RecoveryCenterShutdownOrchestrator:
         self._host = host
 
     def begin_shutdown(self) -> None:
-        """Synchronously close host and diagnostics admission without joining."""
-        self._host.coordinator.begin_shutdown()
-        self._diagnostics.begin_shutdown()
+        """Attempt both admission closures, even if one boundary fails.
+
+        Shutdown is fail-closed: a failure is reported to the caller, but it
+        must not prevent the other subsystem from rejecting new work.
+        Repeated calls are expected to be idempotent at both boundaries.
+        """
+        errors = []
+        for close_admission in (
+            self._host.coordinator.begin_shutdown,
+            self._diagnostics.begin_shutdown,
+        ):
+            try:
+                close_admission()
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            raise RuntimeError(
+                "Shutdown admission belum dapat dipastikan tertutup seluruhnya."
+            ) from errors[0]
 
     def shutdown(self, deadline: ShutdownDeadline) -> None:
         if not isinstance(deadline, ShutdownDeadline):

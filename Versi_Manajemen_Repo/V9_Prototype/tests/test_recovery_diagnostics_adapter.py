@@ -240,6 +240,87 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         self.assertEqual(self.host.state, HostState.STOPPED)
         self.assertFalse(guard.is_held)
 
+
+    def test_admission_close_host_failure_still_closes_diagnostics(self):
+        service = self.make_service()
+        service.start()
+        orchestrator = RecoveryCenterShutdownOrchestrator(service, self.host)
+        original = self.host.coordinator.begin_shutdown
+        calls = []
+
+        def fail_once():
+            calls.append("host")
+            if len(calls) == 1:
+                raise RuntimeError("private coordinator failure")
+            return original()
+
+        self.host.coordinator.begin_shutdown = fail_once
+        with self.assertRaisesRegex(RuntimeError, "admission"):
+            orchestrator.begin_shutdown()
+        self.assertTrue(service.is_stopping)
+        with self.assertRaises(RecoveryDiagnosticsServiceError):
+            service.request_refresh()
+        orchestrator.shutdown(ShutdownDeadline.after(2))
+        self.assertEqual(self.host.state, HostState.STOPPED)
+        self.assertFalse(self.host.guard.is_held)
+
+    def test_admission_close_service_failure_still_closes_host(self):
+        service = self.make_service()
+        service.start()
+        orchestrator = RecoveryCenterShutdownOrchestrator(service, self.host)
+        original = service.begin_shutdown
+        calls = []
+
+        def fail_once():
+            calls.append("service")
+            if len(calls) == 1:
+                raise RuntimeError("private service failure")
+            return original()
+
+        service.begin_shutdown = fail_once
+        with self.assertRaisesRegex(RuntimeError, "admission"):
+            orchestrator.begin_shutdown()
+        self.assertFalse(self.host.is_ready)
+        with self.assertRaises(HostJobRejected):
+            self.host.submit_job(lambda: None)
+        orchestrator.shutdown(ShutdownDeadline.after(2))
+        self.assertTrue(service.is_stopping)
+        self.assertEqual(self.host.state, HostState.STOPPED)
+
+    def test_orchestrator_retry_after_host_checkpoint_failure_uses_new_deadline(self):
+        service = self.make_service()
+        service.start()
+        orchestrator = RecoveryCenterShutdownOrchestrator(service, self.host)
+        guard = self.host.guard
+        journal = self.host.journal
+        original = journal.checkpoint
+        attempts = []
+
+        def fail_once():
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise RuntimeError("injected checkpoint failure")
+            return original()
+
+        journal.checkpoint = fail_once
+        first_deadline = ShutdownDeadline.after(2)
+        with self.assertRaises(RuntimeError):
+            orchestrator.shutdown(first_deadline)
+        self.assertTrue(service.is_stopping)
+        self.assertFalse(service.is_alive)
+        self.assertEqual(self.host.state, HostState.STOPPING)
+        self.assertIs(self.host.guard, guard)
+        self.assertIs(self.host.journal, journal)
+        self.assertTrue(guard.is_held)
+        journal.checkpoint = original
+
+        second_deadline = ShutdownDeadline.after(2)
+        orchestrator.shutdown(second_deadline)
+        self.assertEqual(self.host.state, HostState.STOPPED)
+        self.assertFalse(guard.is_held)
+        self.assertIsNone(self.host.guard)
+        self.assertIsNone(self.host.shutdown_deadline)
+
     def test_orchestrator_passes_the_exact_same_absolute_deadline_to_host(self):
         service = self.make_service()
         service.start()
