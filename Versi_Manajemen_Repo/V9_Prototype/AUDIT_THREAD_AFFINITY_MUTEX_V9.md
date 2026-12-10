@@ -30,4 +30,6 @@ Tes mock tanpa Windows nyata mencakup:
 - Pengujian saat ini mem-mock kontrak native call dan identitas thread; bukan pengujian Windows kernel sebenarnya.
 
 ## Verifikasi
-CI untuk commit kode dan tes harus diperiksa sampai selesai sebelum checkpoint dinyatakan final.
+- CI Run [48600383497](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48600383497) SUCCESS pada commit tes `5294d70a9a015d9777924ede22913cd100716067`.
+- Ubuntu: 398 tests, 397 pass + 1 skip; Windows: 398 tests pass; compileall sukses pada kedua OS.
+- CI awal Run 48600106695 gagal pada Linux karena mock memanggil `ctypes.get_last_error()` yang tidak tersedia di platform non-Windows. Test diperbaiki dengan mock eksplisit untuk last-error API; produksi code tidak diubah untuk mengatasi keterbatasan test platform.
