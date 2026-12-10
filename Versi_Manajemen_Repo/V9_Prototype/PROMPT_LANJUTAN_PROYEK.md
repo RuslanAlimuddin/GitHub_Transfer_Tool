@@ -2112,3 +2112,13 @@ Commit source+tes final: `693d6a2f8380ba1ad6f31d6a7ff4f06f98ecf71b`; Run [486589
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 96 pada branch v9-engine-foundation. Audit apakah seluruh metadata event v5 memiliki schema dan batas ukuran yang jelas tanpa merusak canonical compatibility. Tambahkan tes deterministik untuk metadata nesting, tipe, ukuran, serta key yang tidak diizinkan. Jangan ubah kontrak v4, jangan implementasikan adapter/migrator atau integrasikan ke SQLite v3/produksi. Jangan menyentuh main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
 
+
+
+## Checkpoint 97 — titik lanjut
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_97_METADATA_SCHEMA_LIMITS.md`.
+
+Metadata v5 kini flat dan event-specific, key wajib tepat, semua value string, nested object/array ditolak, batas canonical JSON 4096 UTF-8 bytes, batas field sesuai tabel laporan, registry immutable. Source v4 tidak disentuh. Lima tes deterministik ditambahkan. CI push run untuk HEAD `5922af809f926683df97c0f73f7dd5cc631067d1` belum ditemukan; status CI pending/unverified, jangan mengklaim pass.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 97 pada branch v9-engine-foundation. Jalankan dan verifikasi CI Ubuntu/Windows untuk HEAD terbaru, termasuk compileall, jumlah tes dan skipped. Jika workflow tidak terpicu, telusuri konfigurasi workflow dan jelaskan penyebabnya tanpa mengubah trigger atau workflow produksi. Setelah CI terverifikasi, audit batas ukuran untuk field envelope non-metadata (operation_id, idempotency_key, stage, timestamp, repository_key, branch_name) serta pembatasan parser JSON untuk payload besar/deep nesting. Tambahkan tes deterministik. Jangan ubah kontrak v4, jangan integrasikan ke SQLite v3/produksi, jangan sentuh main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
