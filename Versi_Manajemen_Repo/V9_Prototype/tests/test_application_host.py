@@ -323,6 +323,60 @@ class ApplicationHostTests(unittest.TestCase):
         self.assertFalse(guard.is_held)
         self.assertEqual(attempts, ["failed", "failed"])
 
+    def test_guard_close_partial_release_keeps_unknown_handle_until_retry(self):
+        events = []
+        close_attempts = []
+        name = "host-guard-partial-release"
+
+        class ReleaseThenRaiseBackend:
+            def __init__(self, mutex_name):
+                if mutex_name in _ACTIVE:
+                    raise InstanceAlreadyRunning(mutex_name)
+                self.name = mutex_name
+                self.released = False
+                _ACTIVE.add(mutex_name)
+
+            def close(self):
+                close_attempts.append("close")
+                if not self.released:
+                    _ACTIVE.discard(self.name)
+                    self.released = True
+                    raise OSError("injected close failure after release")
+                # Idempotent retry only completes the old backend cleanup.
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: SingleInstanceGuard(
+                name, backend_factory=ReleaseThenRaiseBackend
+            ),
+        ).start()
+        guard = host.guard
+        journal = host.journal
+
+        with self.assertRaisesRegex(RuntimeError, "belum aman"):
+            host.shutdown()
+
+        self.assertEqual(host.state, HostState.STOPPING)
+        self.assertIs(host.guard, guard)
+        self.assertIs(host.journal, journal)
+        self.assertEqual(guard.ownership_state, "UNKNOWN")
+        self.assertTrue(guard.is_held)
+        self.assertNotIn(name, _ACTIVE)
+        self.assertEqual(close_attempts, ["close"])
+
+        # A new process may acquire after the first backend actually released
+        # the mutex. Retrying the old handle must not release the new owner.
+        competitor = SingleInstanceGuard(name, backend_factory=FakeMutexBackend).acquire()
+        self.addCleanup(competitor.close)
+        host.shutdown()
+
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertIsNone(host.guard)
+        self.assertIs(host.journal, journal)
+        self.assertEqual(close_attempts, ["close", "close"])
+        self.assertTrue(competitor.is_held)
+        self.assertIn(name, _ACTIVE)
+
     def test_shutdown_retries_only_incomplete_phases_after_combined_failures(self):
         events = []
         class FailOnceQueue:
