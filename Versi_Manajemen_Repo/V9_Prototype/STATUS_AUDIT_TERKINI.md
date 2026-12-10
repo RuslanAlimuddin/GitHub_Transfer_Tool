@@ -2893,3 +2893,13 @@ Baca `AUDIT_UNKNOWN_REDAKSI_PAYLOAD_V9.md`.
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 62. Audit konsistensi snapshot ketika coordinator memiliki pasangan active dan quarantine yang overlap secara sah, tetapi sebagian operation ID tidak ditemukan pada journal. Pastikan overlay lease tidak menggandakan resource, warning tetap deterministik, dan UNKNOWN tetap fail-closed untuk bukti yang tidak lengkap. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 63 — overlay active/quarantine dengan operation ID missing
+
+- Audit memastikan quarantine adalah overlay lease: triple identik pada active dan quarantine merupakan satu identitas, bukan dua resource/operation berbeda.
+- Regression test menggabungkan satu overlay valid dengan operation ID coordinator yang hilang dari journal. Hasil wajib UNKNOWN, terminal lookup menerima ID unik, resource overlay tidak terhitung dua kali, dan tidak ada mismatch parsial.
+- Regression test tambahan membalik urutan pasangan/proyeksi; status dan warning tetap deterministik serta overlay tidak menghasilkan owner-conflict warning.
+- Tidak ditemukan defect algoritme produksi pada skenario ini; perubahan kode dibatasi pada test dan dokumentasi.
+- Detail: `AUDIT_OVERLAY_UNKNOWN_V9.md`.
+- Verifikasi CI dan SHA final dicatat setelah workflow selesai.

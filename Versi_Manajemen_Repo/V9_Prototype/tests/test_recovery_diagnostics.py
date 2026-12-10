@@ -751,5 +751,80 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertNotEqual(report.cross_source_status, "CONSISTENT")
 
 
+    def test_valid_overlay_plus_missing_operation_remains_unknown_without_double_counting(self):
+        valid_id = self._add_operation(
+            "QUARANTINED", "github-repo-id:overlay-valid", "main"
+        )
+        valid_resource = BranchResource("github-repo-id:overlay-valid", "main")
+        valid_lease = self.coordinator.acquire(valid_id, [valid_resource])
+        self.coordinator.quarantine(valid_lease, "overlay test", "copy")
+
+        missing_id = uuid4()
+        missing_resource = BranchResource("github-repo-id:overlay-missing", "main")
+        missing_lease = self.coordinator.acquire(missing_id, [missing_resource])
+        self.coordinator.quarantine(missing_lease, "missing journal test", "copy")
+
+        captured_ids = []
+        original_lookup = self.host.journal.list_terminal_operation_resource_snapshot
+        def capture_terminal_lookup(operation_ids):
+            captured_ids.append(tuple(operation_ids))
+            return original_lookup(operation_ids)
+        self.host.journal.list_terminal_operation_resource_snapshot = capture_terminal_lookup
+
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
+                      report.consistency_warnings)
+        self.assertIn("CROSS_SOURCE_COMPARISON_UNAVAILABLE",
+                      report.consistency_warnings)
+        self.assertNotIn("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED",
+                         report.consistency_warnings)
+        self.assertNotIn("COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
+                         report.consistency_warnings)
+        self.assertEqual(len(captured_ids), 1)
+        self.assertEqual(set(captured_ids[0]), {str(valid_id), str(missing_id)})
+        self.assertEqual(len(captured_ids[0]), 2)
+        self.assertEqual(sum(
+            1 for item in report.quarantined_resources
+            if item.repository_key == "github-repo-id:overlay-valid"
+            and item.branch_name == "main"
+        ), 1)
+        warning_text = json.dumps(report.consistency_warnings)
+        for secret in (str(valid_id), str(missing_id),
+                       "github-repo-id:overlay-valid", "github-repo-id:overlay-missing"):
+            self.assertNotIn(secret, warning_text)
+
+    def test_overlay_and_missing_id_warning_order_is_independent_of_pair_order(self):
+        valid_id = self._add_operation(
+            "QUARANTINED", "github-repo-id:overlay-order", "main"
+        )
+        lease = self.coordinator.acquire(valid_id, [
+            BranchResource("github-repo-id:overlay-order", "main")
+        ])
+        self.coordinator.quarantine(lease, "overlay order test", "copy")
+        for index in range(2):
+            self.coordinator.acquire(uuid4(), [
+                BranchResource(f"github-repo-id:missing-order-{index}", "main")
+            ])
+
+        original = self.coordinator.snapshot_for_diagnostics
+        first = RecoveryDiagnostics(self.host).snapshot()
+        def reversed_snapshot():
+            snap = original()
+            for key in ("active_operation_resources", "quarantined_operation_resources",
+                        "active_resources", "quarantined_resources"):
+                snap[key] = tuple(reversed(snap[key]))
+            return snap
+        self.coordinator.snapshot_for_diagnostics = reversed_snapshot
+        second = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(first.cross_source_status, "UNKNOWN")
+        self.assertEqual(second.cross_source_status, "UNKNOWN")
+        self.assertEqual(first.consistency_warnings, second.consistency_warnings)
+        self.assertEqual(first.consistency_warnings.count(
+            "COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL"), 1)
+        self.assertNotIn("COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT",
+                         second.consistency_warnings)
+
+
 if __name__ == "__main__":
     unittest.main()
