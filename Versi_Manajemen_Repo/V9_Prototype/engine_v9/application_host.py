@@ -228,10 +228,14 @@ class ApplicationHost:
     def _checkpoint_journal(self) -> None:
         if self.journal is not None:
             self.journal.checkpoint()
+        self._shutdown_checkpoint_complete = True
 
     def _close_job_queue(self) -> None:
+        if self._job_queue_closed:
+            return
         if self.job_queue is not None:
             self.job_queue.close()
+        self._job_queue_closed = True
 
     def _release_guard(self) -> None:
         guard = self.guard
@@ -278,7 +282,6 @@ class ApplicationHost:
         if not self._job_queue_closed:
             try:
                 self._close_job_queue()
-                self._job_queue_closed = True
             except Exception as exc:
                 errors.append(exc)
 
