@@ -1918,3 +1918,11 @@ UNKNOWN hanya dapat dipulihkan oleh full replacement yang berhasil COMMITTED. Co
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 70. Audit konsistensi hasil render adapter dan state controller pada retry beruntun: pastikan last-good result controller hanya berubah setelah render COMMITTED, stale view tidak mengganti last-good data, dan error/payload invalid tidak membuat kedua lapisan berbeda pendapat. Tambahkan integration tests deterministik untuk urutan sukses → UNKNOWN → retry sukses/gagal → stale. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 71 — konsistensi retry controller/render
+
+Audit memastikan last-good diagnostics controller hanya berubah setelah render COMMITTED; stale view tidak mengganti last-good data, dan payload invalid disanitasi. Adapter last-good view dapat berupa view stale yang berhasil di-commit, tetapi data snapshot tepercaya tetap berasal dari controller last-good result. Tiga integration tests ditambahkan. CI Run [48575091777](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48575091777) SUCCESS: Ubuntu 382 tests (381 pass, 1 skip), Windows 382 pass; compileall kedua OS.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 71. Audit kontrak refresh saat request beruntun/coalescing: pastikan hasil request lama, hasil tertukar, duplikat, dan request yang sudah digantikan tidak dapat mengubah current view, last-good result, atau refresh state. Cocokkan request_id pada service, queue, controller, dan render consumer; tambahkan tests deterministik untuk latest-request-wins. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**

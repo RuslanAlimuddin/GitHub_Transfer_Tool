@@ -3009,3 +3009,18 @@ Audit recovery dari render state UNKNOWN dan lifecycle retry: pastikan refresh b
 
 ### Tugas berikutnya — Checkpoint 71
 Audit konsistensi hasil render adapter dan state controller pada retry beruntun: pastikan last-good result controller hanya berubah setelah render COMMITTED, stale view tidak mengganti last-good data, dan error/payload invalid tidak membuat kedua lapisan berbeda pendapat. Tambahkan integration tests deterministik untuk urutan sukses → UNKNOWN → retry sukses/gagal → stale. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 71 — konsistensi retry controller/render
+
+- Audit memastikan `controller.last_good_result` hanya diperbarui setelah consumer berhasil; consumer hanya menerima hasil render `COMMITTED`.
+- Stale result dibentuk dari snapshot tepercaya, tetapi tidak dipromosikan menjadi `last_good_result`. Adapter `last_good_view` berarti view terakhir yang berhasil di-commit; view stale boleh menjadi last-good presentation, tetapi konten snapshot tetap berasal dari data tepercaya controller.
+- Payload diagnostics invalid disanitasi ke error generik. Dengan snapshot tepercaya, stale fallback hanya menghasilkan STALE setelah commit; kegagalan render menghasilkan ERROR. Payload invalid tidak bocor ke view/last-good.
+- Retry sukses setelah UNKNOWN mengganti last-good hanya setelah full replacement COMMITTED. Retry gagal mempertahankan last-good controller.
+- Tiga integration tests baru menutup urutan sukses → UNKNOWN → retry sukses → stale, payload invalid, dan stale commit failure. Tidak diperlukan perubahan produksi tambahan.
+- CI Run [48575091777](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48575091777) SUCCESS: Ubuntu 382 tests (381 passed, 1 skipped), Windows 382/382 passed; compileall sukses pada kedua OS.
+- Test commit: `8775208109772a4b98db1e2be9214acf5ce65bb2`.
+- Detail: `AUDIT_KONSISTENSI_RETRY_RENDER_V9.md`.
+
+### Tugas berikutnya — Checkpoint 72
+Audit kontrak refresh saat request beruntun/coalescing: pastikan hasil request lama, hasil tertukar, duplikat, dan request yang sudah digantikan tidak dapat mengubah current view, last-good result, atau refresh state. Cocokkan request_id pada service, queue, controller, dan render consumer; tambahkan tests deterministik untuk latest-request-wins. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
