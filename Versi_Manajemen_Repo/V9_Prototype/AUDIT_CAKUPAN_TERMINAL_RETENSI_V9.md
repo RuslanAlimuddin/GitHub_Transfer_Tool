@@ -14,7 +14,7 @@ Audit read-only atas batas pencarian terminal, retention journal, terminal recor
 2. Terminal lookup sebelumnya hanya menerima 1.000 ID dan membangun satu SQL `IN (...)`. Ini lebih sempit daripada kontrak coordinator dan dapat menandai snapshot valid sebagai invalid.
 3. Terminal lookup sekarang menerima paling banyak 4.000 ID, memvalidasi UUID, dan memecah query menjadi batch 500 ID dalam satu SQLite read transaction. Batas total hasil resource tetap 2.000; overflow tetap gagal seluruhnya.
 4. `prune_terminal_history()` menghapus terminal operation, event, dan resource yang lebih tua dari kebijakan retention. Maka terminal lookup kosong bukan bukti operasi tidak pernah terminal.
-5. Bila coordinator mengandung operation ID yang tidak ditemukan pada snapshot unresolved atau terminal, diagnostics menghasilkan `UNKNOWN` dengan warning generik `COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL`. Ini mencakup kemungkinan retention dan race; keduanya tidak dibedakan karena bukti tidak cukup.
+5. Bila coordinator mengandung operation ID yang tidak ditemukan pada snapshot unresolved atau terminal, diagnostics menghasilkan `UNKNOWN` dengan warning generik `COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL`. Ini mencakup kemungkinan retention dan race; keduanya tidak dibedakan karena bukti tidak cukup. Karena itu orphan quarantine tanpa record journal kini UNKNOWN, bukan MISMATCH. MISMATCH hanya boleh dipakai bila kedua sumber tersedia dan bukti pasangan yang dibandingkan cukup.
 6. Terminal operation tanpa resource row tetap terdeteksi sebagai terminal berdasarkan operation ID. Kondisi coordinator masih memegang resource tetap `UNKNOWN`.
 7. Semua sumber tetap `BEST_EFFORT_NON_ATOMIC`. Tidak ada lock lintas coordinator/SQLite dan tidak ada klaim snapshot atomik. Missing record tidak diturunkan menjadi mismatch atau consistent.
 
@@ -31,3 +31,8 @@ Audit read-only atas batas pencarian terminal, retention journal, terminal recor
 ## Batas yang dipertahankan
 
 Read-only saja. Tidak ada penghapusan/restore journal, pelepasan lease, retry, reconcile, GUI, atau transport GitHub nyata.
+
+
+## Koreksi setelah CI pertama
+
+CI pertama mengungkap dua regression test lama yang masih mengharapkan MISMATCH untuk operation ID coordinator tanpa record journal. Ekspektasi tersebut tidak aman setelah audit membuktikan terminal retention dapat menghapus record. Klasifikasi diubah menjadi UNKNOWN; MISMATCH hanya boleh dipakai bila kedua sisi bukti lifecycle tersedia. Tes batas ID juga diperketat agar overflow memakai ID unik, bukan duplikasi yang memang dideduplikasi.

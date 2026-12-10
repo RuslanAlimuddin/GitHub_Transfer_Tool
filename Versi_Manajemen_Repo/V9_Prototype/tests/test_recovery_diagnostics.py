@@ -367,17 +367,17 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertIn("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED", report.consistency_warnings)
         self.assertEqual(report.next_action, "MANUAL_RECONCILIATION_REQUIRED")
 
-    def test_coordinator_quarantine_without_unresolved_journal_pair_is_mismatch(self):
+    def test_coordinator_quarantine_without_journal_record_is_unknown(self):
         operation_id = uuid4()
         resource = BranchResource("github-repo-id:orphan-coordinator", "release")
         lease = self.coordinator.acquire(operation_id, [resource])
         self.coordinator.quarantine(lease, "test quarantine", "copy")
         report = RecoveryDiagnostics(self.host).snapshot()
-        self.assertEqual(report.cross_source_status, "MISMATCH", report.consistency_warnings)
-        self.assertIn(
-            "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
-            report.consistency_warnings,
-        )
+        self.assertEqual(report.cross_source_status, "UNKNOWN", report.consistency_warnings)
+        self.assertIn("COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
+                      report.consistency_warnings)
+        self.assertNotIn("COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
+                         report.consistency_warnings)
 
     def test_matching_active_and_quarantined_resources_are_consistent(self):
         active_id = self._add_operation("LEASED", "github-repo-id:active-match", "main")
@@ -433,12 +433,9 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         ])
         self.coordinator.quarantine(lease, "different operation", "copy")
         report = RecoveryDiagnostics(self.host).snapshot()
-        self.assertEqual(report.cross_source_status, "MISMATCH")
-        self.assertIn("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED", report.consistency_warnings)
-        self.assertIn(
-            "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
-            report.consistency_warnings,
-        )
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
+                      report.consistency_warnings)
 
     def _journal_rows(self, state="LEASED", repository="github-repo-id:pair-test", branch="main"):
         operation_id = self._add_operation(state, repository, branch)
@@ -645,14 +642,18 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
                       report.consistency_warnings)
 
     def test_terminal_lookup_accepts_more_than_one_thousand_coordinator_ids(self):
-        from engine_v9.recovery_journal import MAX_DIAGNOSTIC_COORDINATOR_OPERATION_IDS
+        from engine_v9.recovery_journal import (
+            JournalIntegrityError, MAX_DIAGNOSTIC_COORDINATOR_OPERATION_IDS,
+        )
         ids = [str(uuid4()) for _ in range(1100)]
         result = self.host.journal.list_terminal_operation_resource_snapshot(ids)
         self.assertEqual(result, [])
-        with self.assertRaises(Exception):
-            self.host.journal.list_terminal_operation_resource_snapshot(
-                ids + [str(uuid4())] * (MAX_DIAGNOSTIC_COORDINATOR_OPERATION_IDS - len(ids) + 1)
-            )
+        too_many = ids + [
+            str(uuid4())
+            for _ in range(MAX_DIAGNOSTIC_COORDINATOR_OPERATION_IDS - len(ids) + 1)
+        ]
+        with self.assertRaises(JournalIntegrityError):
+            self.host.journal.list_terminal_operation_resource_snapshot(too_many)
 
     def test_diagnostics_handles_more_than_one_thousand_coordinator_operation_ids(self):
         ids = [str(uuid4()) for _ in range(1001)]

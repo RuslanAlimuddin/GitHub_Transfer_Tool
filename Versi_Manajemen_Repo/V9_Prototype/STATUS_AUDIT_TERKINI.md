@@ -2866,7 +2866,7 @@ Audit cakupan pasangan terminal dan retensi journal: pastikan batas jumlah coord
 - Ketiadaan record sengaja tidak dibedakan sebagai retention vs snapshot race; dua sumber tetap BEST_EFFORT_NON_ATOMIC.
 - Terminal record tanpa resource tetap dideteksi lewat operation ID; kondisi tersebut tidak dianggap konsisten.
 - Regression tests ditambahkan untuk retention/missing ID, race, lebih dari 1.000 IDs, dan batas 4.000 IDs.
-- CI dan commit final Checkpoint 61: menunggu verifikasi.
+- CI pertama Run [48537099953](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48537099953) menemukan 3 kegagalan: dua ekspektasi MISMATCH lama yang harus menjadi UNKNOWN setelah bukti retention, dan satu tes overflow yang memakai ID duplikat. Ketiganya dikoreksi; CI ulang menunggu.
 
 Baca `AUDIT_CAKUPAN_TERMINAL_RETENSI_V9.md`.
 
