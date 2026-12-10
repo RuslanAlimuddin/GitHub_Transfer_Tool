@@ -193,6 +193,66 @@ def envelope_to_dict(event: EventEnvelope) -> dict[str, Any]:
 def canonical_envelope(event: EventEnvelope) -> str:
     return canonical_json(envelope_to_dict(event))
 
+def snapshot_from_dict(value: Any) -> OperationSnapshot:
+    """Parse snapshot dengan schema ketat."""
+    if not isinstance(value, dict) or set(value) != {"state", "remote_outcome", "last_stage", "resources"}:
+        raise EventContractError("Bentuk snapshot tidak valid.")
+    if not isinstance(value["resources"], list):
+        raise EventContractError("resources harus berupa list.")
+    resources = []
+    for raw in value["resources"]:
+        if not isinstance(raw, dict) or set(raw) != {"repository_key", "branch_name", "resource_role", "recovery_state"}:
+            raise EventContractError("Bentuk resource snapshot tidak valid.")
+        resources.append(ResourceSnapshot(raw["repository_key"], raw["branch_name"], raw["resource_role"], raw["recovery_state"]))
+    return OperationSnapshot(value["state"], value["remote_outcome"], value["last_stage"], tuple(resources))
+
+
+def envelope_from_dict(value: Any) -> EventEnvelope:
+    """Deserialisasi envelope v4 dengan schema ketat."""
+    required = {"envelope_version", "operation_id", "sequence_no", "idempotency_key", "event_type", "stage", "created_at_utc", "before", "after", "metadata"}
+    if not isinstance(value, dict) or set(value) != required:
+        raise EventContractError("Bentuk envelope tidak valid atau memiliki field tambahan.")
+    if not isinstance(value["metadata"], dict):
+        raise EventContractError("metadata harus berupa object JSON.")
+    return EventEnvelope(
+        operation_id=value["operation_id"], sequence_no=value["sequence_no"],
+        idempotency_key=value["idempotency_key"], event_type=value["event_type"],
+        stage=value["stage"], created_at_utc=value["created_at_utc"],
+        before=snapshot_from_dict(value["before"]), after=snapshot_from_dict(value["after"]),
+        metadata=tuple(sorted(value["metadata"].items())), envelope_version=value["envelope_version"],
+    )
+
+
+def parse_canonical_envelope(serialized: str) -> EventEnvelope:
+    """Parse JSON dan wajibkan representasi kanonis."""
+    if not isinstance(serialized, str):
+        raise EventContractError("Serialized envelope harus berupa string.")
+    try:
+        raw = json.loads(serialized)
+    except (TypeError, ValueError) as exc:
+        raise EventContractError("JSON envelope tidak valid.") from exc
+    event = envelope_from_dict(raw)
+    if canonical_envelope(event) != serialized:
+        raise EventContractError("JSON envelope bukan representasi kanonis.")
+    return event
+
+
+def _validate_resource_transition(before: OperationSnapshot, after: OperationSnapshot) -> None:
+    before_ids = tuple((r.repository_key, r.branch_name, r.resource_role) for r in before.resources)
+    after_ids = tuple((r.repository_key, r.branch_name, r.resource_role) for r in after.resources)
+    if before_ids != after_ids:
+        raise EventContractError("Identitas/role resource tidak boleh berubah selama operasi.")
+    allowed = {
+        "locked": frozenset({"locked", "quarantined", "reconciled"}),
+        "quarantined": frozenset({"quarantined", "reconciled"}),
+        "reconciled": frozenset({"reconciled"}),
+    }
+    for old, new in zip(before.resources, after.resources):
+        if new.recovery_state not in allowed[old.recovery_state]:
+            raise EventContractError("Transisi resource mundur atau tidak diizinkan.")
+
+
+
 
 def validate_event_semantics(event: EventEnvelope) -> None:
     before, after = event.before, event.after
