@@ -167,7 +167,9 @@ Tes tambahan adalah **table-driven/deterministic generated cases**, bukan proper
 
 - CI terakhir yang terbukti sebelum tes matriks baru: [Run 48652379593](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48652379593), SUCCESS pada Ubuntu dan Windows.
 - Run tersebut menguji kode/tes commit `f4f21b711690f1ec412f90406d8bacb198962baa`: 459 tests; Ubuntu 2 skipped, Windows 0 skipped.
-- Commit `b2dc72c5ff8528c572136d2b2f2837a338effd95` menambahkan tiga tes baru. **CI untuk commit ini belum diverifikasi pada saat laporan awal ditulis**; hasil tidak boleh diwarisi dari run sebelumnya.
+- Commit `93dfd8a88c1f2807df814e6d8f9407d11027027c` menambahkan tiga tes baru.
+- CI [Run 48655601132](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48655601132) **SUCCESS** untuk commit tes tersebut: Ubuntu 462 tests (460 passed, 2 skipped); Windows 462/462 passed. Compileall berhasil di kedua OS.
+- Ketiga tes baru terlihat dieksekusi dan lulus pada log Ubuntu serta Windows.
 - Tes lokal/native desktop tidak dilakukan.
 
 ## 12. Keputusan integrasi dan risiko tersisa
@@ -184,6 +186,6 @@ Tes tambahan adalah **table-driven/deterministic generated cases**, bukan proper
 - File laporan: `CHECKPOINT_94_TRANSITION_REACHABILITY_AUDIT.md`.
 - Format matriks: `CHECKPOINT_94_AUDIT_FORMAT.md`.
 - Branch: `v9-engine-foundation`.
-- Commit tes matriks saat laporan ini dibuat: `b2dc72c5ff8528c572136d2b2f2837a338effd95`.
+- Commit tes matriks: `93dfd8a88c1f2807df814e6d8f9407d11027027c`.
 - CI commit tersebut: belum diverifikasi.
 - Next: tetapkan semantik PARTIAL/UNCERTAIN, pra-mutasi terminal outcome, serta direct reconciliation; implementasikan perbaikan secara terpisah dan jalankan Ubuntu/Windows CI sebelum integrasi apa pun.
