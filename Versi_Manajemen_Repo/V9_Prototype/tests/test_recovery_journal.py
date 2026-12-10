@@ -57,6 +57,19 @@ class SQLiteRecoveryJournalTests(unittest.TestCase):
             with self.assertRaises(JournalIntegrityError):
                 self.journal.list_unresolved_operations_snapshot()
 
+    def test_diagnostics_snapshot_rejects_per_operation_resource_overflow(self):
+        self.journal.create_operation(
+            self.operation_id, operation_kind="copy", plan_fingerprint="sha256:test",
+            app_instance_id="test-instance",
+            resources=[
+                {"repository_key": "repo:101", "branch_name": "main", "resource_role": "source"},
+                {"repository_key": "repo:202", "branch_name": "main", "resource_role": "destination"},
+            ],
+        )
+        with patch("engine_v9.recovery_journal.MAX_DIAGNOSTIC_RESOURCES_PER_OPERATION", 1):
+            with self.assertRaises(JournalIntegrityError):
+                self.journal.list_unresolved_operations_snapshot()
+
     def test_diagnostics_snapshot_rejects_operation_limit_without_truncation(self):
         self.create()
         second_id = uuid4()
