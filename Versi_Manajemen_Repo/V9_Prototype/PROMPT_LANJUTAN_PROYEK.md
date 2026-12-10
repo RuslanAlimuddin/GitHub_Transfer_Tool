@@ -2022,3 +2022,29 @@ Regression tests meliputi saturation, timeout race, close berulang, dispatch pas
 
 ### Kalimat pemanggil berikutnya — Checkpoint 82
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 81. Audit startup/shutdown worker liveness dan callback admission saat aplikasi mengalami event-loop stall berkepanjangan: pastikan tidak ada worker daemon yang tertinggal tanpa status terpantau, tidak ada timer baru setelah CLOSED, dan retry tidak membuat dua worker lifecycle aktif. Periksa kegagalan root.after/after_cancel, thread factory/start failure, serta shutdown saat startup belum menghasilkan worker result. Tambahkan deterministic tests; jangan force-kill thread, jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 92 — titik lanjut aktif pada branch engine
+
+**PENTING: instruksi lama di atas yang menyebut branch `main` atau Checkpoint 82 adalah catatan historis. Untuk jalur pengembangan engine terbaru, sumber kebenaran adalah branch `v9-engine-foundation`. Jangan checkout, commit, atau merge ke `main`.**
+
+Repository: `RuslanAlimuddin/GitHub_Transfer_Tool`
+Branch aktif: `v9-engine-foundation`
+Titik akhir: Checkpoint 92 — kontrak event journal v4 terisolasi.
+
+### File terbaru
+- `engine_v9/recovery_event_v4.py`: immutable snapshot dan envelope v4, canonical JSON, katalog event awal, validasi semantik, replay read-only.
+- `tests/test_recovery_event_v4.py`: tes kontrak terisolasi.
+- `CHECKPOINT_92_EVENT_JOURNAL_V4_CONTRACT.md`: rincian keputusan dan batasan.
+- `STATUS_AUDIT_TERKINI.md`: status terbaru ditambahkan pada bagian paling akhir.
+
+### Batas yang wajib dipertahankan
+- SQLite journal v3 dan database tidak diubah.
+- Tidak ada integrasi envelope v4 ke workflow produksi.
+- Tidak ada migrasi atau rekonstruksi event historis.
+- Replay tidak melakukan I/O atau perbaikan database.
+- Tidak ada GitHub transport nyata, recovery mutatif, atau force-kill worker.
+- Jangan menyebut tes lulus: test khusus, suite penuh, dan compileall belum dijalankan.
+
+### Kalimat pemanggil berikutnya — Checkpoint 93
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 92 pada branch v9-engine-foundation. Jalankan tes khusus recovery_event_v4.py, seluruh unittest suite, dan compileall pada Ubuntu serta Windows. Audit hasil replay agar stream wajib diawali operation_created, stage selalu cocok dengan last_stage, dan transisi operation/resource tervalidasi. Perbaiki temuan, lalu verifikasi CI. Jangan integrasikan ke SQLite journal v3 atau workflow produksi sebelum seluruh tes lulus. Jangan menyentuh main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
