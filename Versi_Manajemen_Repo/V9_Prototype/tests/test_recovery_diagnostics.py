@@ -138,6 +138,35 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report.next_action, "STOP_MUTATIONS_AND_INSPECT_RECOVERY")
         self.assertNotIn("PRIVATE_EXCEPTION_TEXT", json.dumps(report.to_dict()))
 
+    def test_invalid_operation_ids_and_unsafe_resources_are_excluded(self):
+        from engine_v9.recovery_diagnostics import DiagnosticResource
+
+        self.assertIsNone(RecoveryDiagnostics._safe_resource(
+            "github-repo-id:42", "feature\\nsecret", "locked"
+        ))
+        self.assertIsNone(RecoveryDiagnostics._safe_resource(
+            "x" * 201, "main", "locked"
+        ))
+        valid = RecoveryDiagnostics._safe_resource(
+            "github-repo-id:42", "feature/branch-name", "locked"
+        )
+        self.assertIsNotNone(valid)
+        self.assertEqual(valid.branch_name, "feature/branch-name")
+
+        self.host.journal.list_unresolved_operations_snapshot = lambda: [{
+            "operation_id": "invalid\\nidentifier",
+            "state": "LEASED",
+            "last_stage": "lease",
+            "remote_outcome": "not_started",
+            "resources": [{
+                "repository_key": "github-repo-id:42",
+                "branch_name": "main",
+                "recovery_state": "locked",
+            }],
+        }]
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.unresolved_operations, ())
+
     def test_corrupt_journal_is_reported_without_recreating_or_overwriting_it(self):
         self.host.shutdown()
         original = b"damaged sqlite database; PRIVATE_EXCEPTION_TEXT"
