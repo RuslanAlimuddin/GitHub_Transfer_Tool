@@ -573,6 +573,56 @@ class SQLiteRecoveryJournal:
                 "Recovery snapshot tidak dapat dibaca; SAFE_MODE global wajib diaktifkan."
             ) from exc
 
+    def list_terminal_operation_resource_snapshot(self, operation_ids: Iterable[str]) -> list[dict]:
+        """Read terminal records for a bounded set of coordinator operation IDs.
+
+        This is a separate SQLite read snapshot; it does not make the cross-source
+        comparison atomic. Only IDs already observed in the bounded coordinator
+        snapshot are queried, avoiding a scan of historical terminal operations.
+        """
+        ids = tuple(dict.fromkeys(operation_ids))
+        if len(ids) > MAX_DIAGNOSTIC_OPERATIONS * 2:
+            raise JournalIntegrityError("Coordinator operation ID set exceeds diagnostics limit.")
+        if not ids:
+            return []
+        try:
+            with self._reader() as conn:
+                conn.execute("BEGIN")
+                marks = ",".join("?" for _ in ids)
+                rows = conn.execute(
+                    f"""SELECT o.operation_id, o.state, r.repository_key,
+                        r.branch_name, r.recovery_state
+                    FROM operations AS o
+                    LEFT JOIN operation_resources AS r ON r.operation_id=o.operation_id
+                    WHERE o.operation_id IN ({marks})
+                      AND o.state IN ('SUCCEEDED','FAILED','CANCELLED','RECONCILED')
+                    ORDER BY o.operation_id, r.repository_key, r.branch_name
+                    LIMIT ?""",
+                    (*ids, MAX_DIAGNOSTIC_RESOURCE_ROWS + 1),
+                ).fetchall()
+                if len(rows) > MAX_DIAGNOSTIC_RESOURCE_ROWS:
+                    raise JournalIntegrityError("Terminal diagnostics snapshot exceeds resource limit.")
+                result: list[dict] = []
+                by_id: dict[str, dict] = {}
+                for row in rows:
+                    op = by_id.get(row["operation_id"])
+                    if op is None:
+                        op = {"operation_id": row["operation_id"], "state": row["state"], "resources": []}
+                        by_id[row["operation_id"]] = op
+                        result.append(op)
+                    if row["repository_key"] is not None:
+                        op["resources"].append({
+                            "repository_key": row["repository_key"],
+                            "branch_name": row["branch_name"],
+                            "recovery_state": row["recovery_state"],
+                        })
+                conn.commit()
+                return result
+        except sqlite3.DatabaseError as exc:
+            raise JournalIntegrityError(
+                "Terminal diagnostics snapshot tidak dapat dibaca."
+            ) from exc
+
     def list_recovery_operations(self) -> list[dict]:
         try:
             with self._reader() as conn:

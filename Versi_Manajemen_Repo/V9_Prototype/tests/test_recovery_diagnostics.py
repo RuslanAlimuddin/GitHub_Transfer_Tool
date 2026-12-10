@@ -569,6 +569,40 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
             "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
         ))
 
+
+    def test_unresolved_operation_with_reconciled_resource_is_unknown(self):
+        operation_id = self._add_operation("LEASED", "github-repo-id:resource-reconciled", "main")
+        self.host.journal.append_event(
+            operation_id, idempotency_key="resource-reconciled",
+            event_type="resource_reconciled", stage="source_refresh",
+            resource_state="reconciled",
+        )
+        self.coordinator.acquire(operation_id, [
+            BranchResource("github-repo-id:resource-reconciled", "main")
+        ])
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.unresolved_operations[0].state, "LEASED")
+        self.assertEqual(report.unresolved_operations[0].resources[0].state, "reconciled")
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("UNRESOLVED_OPERATION_HAS_RECONCILED_RESOURCE", report.consistency_warnings)
+
+    def test_terminal_journal_operation_still_active_in_coordinator_is_unknown(self):
+        operation_id = self._add_operation("LEASED", "github-repo-id:terminal-active", "main")
+        self.host.journal.append_event(
+            operation_id, idempotency_key="operation-succeeded",
+            event_type="operation_succeeded", stage="source_refresh",
+            new_state="SUCCEEDED", remote_outcome="known",
+            resource_state="reconciled",
+        )
+        self.coordinator.acquire(operation_id, [
+            BranchResource("github-repo-id:terminal-active", "main")
+        ])
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.unresolved_operations, ())
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION",
+                      report.consistency_warnings)
+
     def test_unknown_never_downgrades_to_consistent_when_partial_pairs_match(self):
         operation_id = self._add_operation("LEASED", "github-repo-id:partial-match", "main")
         self.coordinator.acquire(operation_id, [

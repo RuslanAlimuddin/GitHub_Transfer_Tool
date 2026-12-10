@@ -344,6 +344,54 @@ class RecoveryDiagnostics:
         if conflicting_owners:
             coordinator_pairs_valid = False
 
+        # Resource recovery state is not an operation lifecycle state.
+        unresolved_reconciled_resource = any(
+            resource.state == "reconciled"
+            for operation in operations for resource in operation.resources
+        )
+        if unresolved_reconciled_resource:
+            consistency_warnings.append("UNRESOLVED_OPERATION_HAS_RECONCILED_RESOURCE")
+
+        terminal_records_valid = True
+        terminal_pairs: set[tuple[str, str, str]] = set()
+        if journal_snapshot_valid and coordinator_pairs_valid and journal is not None:
+            observed_ids = {row[0] for row in active_pairs | quarantine_pairs}
+            try:
+                terminal_records = journal.list_terminal_operation_resource_snapshot(observed_ids)
+                if not isinstance(terminal_records, (list, tuple)) or len(terminal_records) > _MAX_UNRESOLVED_OPERATIONS:
+                    raise ValueError("Malformed terminal diagnostics records.")
+                seen_terminal_ids: set[str] = set()
+                terminal_resource_count = 0
+                for record in terminal_records:
+                    if not isinstance(record, dict):
+                        raise ValueError("Malformed terminal operation.")
+                    try:
+                        op_id = str(UUID(record.get("operation_id")))
+                    except (ValueError, TypeError, AttributeError) as exc:
+                        raise ValueError("Malformed terminal operation identifier.") from exc
+                    if record.get("state") not in {"SUCCEEDED", "FAILED", "CANCELLED", "RECONCILED"} or op_id in seen_terminal_ids:
+                        raise ValueError("Invalid or duplicate terminal operation.")
+                    seen_terminal_ids.add(op_id)
+                    resources = record.get("resources")
+                    if not isinstance(resources, (list, tuple)) or len(resources) > _MAX_RESOURCES_PER_OPERATION:
+                        raise ValueError("Malformed terminal resources.")
+                    for item in resources:
+                        if not isinstance(item, dict):
+                            raise ValueError("Malformed terminal resource.")
+                        safe = self._safe_resource(item.get("repository_key"), item.get("branch_name"), item.get("recovery_state"))
+                        if safe is None:
+                            raise ValueError("Invalid terminal resource.")
+                        terminal_resource_count += 1
+                        if terminal_resource_count > _MAX_TOTAL_RESOURCES:
+                            raise ValueError("Terminal resource limit exceeded.")
+                        terminal_pairs.add((op_id, safe.repository_key, safe.branch_name))
+            except Exception:
+                terminal_records_valid = False
+        if (active_pairs | quarantine_pairs) & terminal_pairs:
+            consistency_warnings.append("COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION")
+        if not terminal_records_valid:
+            consistency_warnings.append("TERMINAL_OPERATION_SNAPSHOT_INVALID")
+
         # Stable warning order is intentional: source availability/integrity
         # first, then coordinator structure, then cross-source differences.
         if not coordinator_snapshot_valid:
@@ -363,7 +411,8 @@ class RecoveryDiagnostics:
         if conflicting_owners:
             consistency_warnings.append("COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT")
 
-        if not journal_available or not coordinator_snapshot_valid or not coordinator_pairs_valid:
+        if (not journal_available or not coordinator_snapshot_valid or not coordinator_pairs_valid
+                or not terminal_records_valid or unresolved_reconciled_resource):
             consistency_warnings.append("CROSS_SOURCE_COMPARISON_UNAVAILABLE")
             cross_source_status = "UNKNOWN"
         elif journal_snapshot_valid:
@@ -392,6 +441,9 @@ class RecoveryDiagnostics:
             "COORDINATOR_PAIR_SNAPSHOT_INVALID",
             "JOURNAL_SNAPSHOT_INVALID",
             "COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT",
+            "UNRESOLVED_OPERATION_HAS_RECONCILED_RESOURCE",
+            "COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION",
+            "TERMINAL_OPERATION_SNAPSHOT_INVALID",
             "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
             "JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED",
             "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
