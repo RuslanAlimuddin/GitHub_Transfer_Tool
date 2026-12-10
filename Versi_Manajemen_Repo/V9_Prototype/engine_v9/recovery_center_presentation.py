@@ -127,6 +127,24 @@ _ACTION_TEXT = {
         "Tidak ditemukan operasi recovery yang memerlukan penanganan."
     ),
 }
+
+_ALLOWED_CROSS_SOURCE_STATUSES = frozenset({"CONSISTENT", "MISMATCH", "UNKNOWN"})
+_ALLOWED_CONSISTENCY_WARNINGS = frozenset({
+    "COORDINATOR_SNAPSHOT_UNAVAILABLE",
+    "JOURNAL_SNAPSHOT_UNAVAILABLE",
+    "COORDINATOR_RESOURCE_SNAPSHOT_INVALID",
+    "COORDINATOR_PAIR_SNAPSHOT_INVALID",
+    "JOURNAL_SNAPSHOT_INVALID",
+    "COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT",
+    "UNRESOLVED_OPERATION_HAS_RECONCILED_RESOURCE",
+    "COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION",
+    "COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
+    "TERMINAL_OPERATION_SNAPSHOT_INVALID",
+    "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
+    "JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED",
+    "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
+})
+
 _OUTCOME_TEXT = {
     "not_started": ("Belum dimulai", ""),
     "known": ("Hasil tercatat", "Periksa status operasi sebelum mengambil keputusan lanjutan."),
@@ -188,13 +206,13 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
             report.journal_error_code,
         ))
 
-    if report.cross_source_status == "MISMATCH":
+    if cross_source_status == "MISMATCH":
         banners.append(RecoveryCenterBanner(
             "warning", "Status journal dan coordinator berbeda",
             "Pasangan operasi/resource tidak cocok pada dua snapshot. Kedua sumber bersifat non-atomik; jangan menganggap salah satunya pasti benar. Periksa secara manual dan jangan melakukan perubahan otomatis.",
             "CROSS_SOURCE_MISMATCH",
         ))
-    elif report.cross_source_status != "CONSISTENT":
+    elif cross_source_status != "CONSISTENT":
         banners.append(RecoveryCenterBanner(
             "warning", "Konsistensi lintas sumber belum dapat dipastikan",
             "Satu atau lebih sumber tidak tersedia atau tidak valid. Tidak ada kesimpulan bahwa status operasi dan resource cocok. Pertahankan mutasi dalam keadaan nonaktif.",
@@ -213,7 +231,47 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
         ("Perlu pemeriksaan", "Jangan melakukan perubahan otomatis. Minta pemeriksaan manual."),
     )
     operations = tuple(_operation_view(item) for item in report.unresolved_operations)
-    quarantined = tuple(_resource_view(item) for item in report.quarantined_resources)
+    # Defend the presentation boundary even if a malformed report bypasses diagnostics.
+    quarantine_by_identity = {}
+    quarantine_projection_conflict = False
+    for item in report.quarantined_resources:
+        if (not isinstance(item, DiagnosticResource)
+                or not isinstance(item.repository_key, str)
+                or not isinstance(item.branch_name, str)
+                or not isinstance(item.state, str)):
+            quarantine_projection_conflict = True
+            continue
+        identity = (item.repository_key, item.branch_name)
+        previous = quarantine_by_identity.get(identity)
+        if previous is not None and previous.state != item.state:
+            quarantine_projection_conflict = True
+        elif previous is None:
+            quarantine_by_identity[identity] = item
+    quarantined = tuple(
+        _resource_view(item) for item in sorted(
+            quarantine_by_identity.values(),
+            key=lambda value: (value.repository_key, value.branch_name, value.state),
+        )
+    )
+    valid_cross_source_status = (
+        isinstance(report.cross_source_status, str)
+        and report.cross_source_status in _ALLOWED_CROSS_SOURCE_STATUSES
+    )
+    cross_source_status = (
+        report.cross_source_status if valid_cross_source_status else "UNKNOWN"
+    )
+    if quarantine_projection_conflict:
+        cross_source_status = "UNKNOWN"
+    raw_warnings = report.consistency_warnings
+    warnings_collection_valid = isinstance(raw_warnings, (list, tuple))
+    consistency_warnings = tuple(dict.fromkeys(
+        code for code in raw_warnings if isinstance(code, str)
+        and code in _ALLOWED_CONSISTENCY_WARNINGS
+    )) if warnings_collection_valid else ()
+    if quarantine_projection_conflict and "COORDINATOR_RESOURCE_SNAPSHOT_INVALID" not in consistency_warnings:
+        consistency_warnings += ("COORDINATOR_RESOURCE_SNAPSHOT_INVALID",)
+    if (not valid_cross_source_status or not warnings_collection_valid) and "CROSS_SOURCE_COMPARISON_UNAVAILABLE" not in consistency_warnings:
+        consistency_warnings += ("CROSS_SOURCE_COMPARISON_UNAVAILABLE",)
 
     if report.safe_mode:
         footer = "Pengamanan aktif: pekerjaan baru harus tetap dihentikan sampai penyebab dan status recovery diperiksa."
@@ -241,8 +299,8 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
         coordinator_snapshot_at_utc=report.coordinator_snapshot_at_utc,
         consistency_kind=report.consistency_kind,
         snapshot_skew_ms=report.snapshot_skew_ms,
-        cross_source_status=report.cross_source_status,
-        consistency_warnings=report.consistency_warnings,
+        cross_source_status=cross_source_status,
+        consistency_warnings=consistency_warnings,
         read_only=True,
         host_state_label=_HOST_LABELS.get(report.host_state, "Status aplikasi tidak dikenali"),
         banners=tuple(banners),
