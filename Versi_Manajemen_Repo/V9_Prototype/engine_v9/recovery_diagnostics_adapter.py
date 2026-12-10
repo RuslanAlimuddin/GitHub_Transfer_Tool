@@ -54,6 +54,14 @@ class RecoveryCenterShutdownOrchestrator:
             raise TypeError("host harus ApplicationHost.")
         self._diagnostics = diagnostics
         self._host = host
+        # A completed phase is durable lifecycle evidence. Do not repeat a
+        # successful diagnostics stop merely because the shared deadline
+        # expired before the host phase could begin.
+        self._diagnostics_stopped = False
+
+    @property
+    def diagnostics_stopped(self) -> bool:
+        return self._diagnostics_stopped
 
     def begin_shutdown(self) -> None:
         """Attempt both admission closures, even if one boundary fails.
@@ -82,9 +90,14 @@ class RecoveryCenterShutdownOrchestrator:
         # Idempotently close admission before waiting for diagnostics. The
         # composition root may call begin_shutdown on the Tk main thread first.
         self.begin_shutdown()
-        self._diagnostics.shutdown(deadline)
+        if not self._diagnostics_stopped:
+            self._diagnostics.shutdown(deadline)
+            # shutdown() returning successfully is the lifecycle port's
+            # contract that its worker is joined, not merely signalled.
+            self._diagnostics_stopped = True
         if deadline.expired:
             # Never enter ApplicationHost shutdown with an exhausted budget.
+            # Keep the completed diagnostics phase recorded for a fresh retry.
             raise TimeoutError("Shutdown deadline habis setelah diagnostics berhenti.")
         # Pass the same absolute deadline object. ApplicationHost must not
         # manufacture a fresh relative deadline from the remaining duration.
