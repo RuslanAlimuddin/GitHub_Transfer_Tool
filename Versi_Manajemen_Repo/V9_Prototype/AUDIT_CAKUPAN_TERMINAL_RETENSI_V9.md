@@ -36,3 +36,11 @@ Read-only saja. Tidak ada penghapusan/restore journal, pelepasan lease, retry, r
 ## Koreksi setelah CI pertama
 
 CI pertama mengungkap dua regression test lama yang masih mengharapkan MISMATCH untuk operation ID coordinator tanpa record journal. Ekspektasi tersebut tidak aman setelah audit membuktikan terminal retention dapat menghapus record. Klasifikasi diubah menjadi UNKNOWN; MISMATCH hanya boleh dipakai bila kedua sisi bukti lifecycle tersedia. Tes batas ID juga diperketat agar overflow memakai ID unik, bukan duplikasi yang memang dideduplikasi.
+
+
+## Verifikasi akhir CI
+
+- CI Run [48537416398](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48537416398): SUCCESS.
+- Ubuntu: 341 tests, 340 passed, 1 skipped; compileall sukses.
+- Windows: 341 tests passed; compileall sukses.
+- Kode CP61: `a0878f2d7ba67081df610f34624a656fc698df90` (berisi koreksi regression tests setelah run awal).

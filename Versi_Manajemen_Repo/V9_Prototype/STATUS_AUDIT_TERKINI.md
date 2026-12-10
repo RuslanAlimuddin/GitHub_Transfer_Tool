@@ -2866,9 +2866,13 @@ Audit cakupan pasangan terminal dan retensi journal: pastikan batas jumlah coord
 - Ketiadaan record sengaja tidak dibedakan sebagai retention vs snapshot race; dua sumber tetap BEST_EFFORT_NON_ATOMIC.
 - Terminal record tanpa resource tetap dideteksi lewat operation ID; kondisi tersebut tidak dianggap konsisten.
 - Regression tests ditambahkan untuk retention/missing ID, race, lebih dari 1.000 IDs, dan batas 4.000 IDs.
-- CI pertama Run [48537099953](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48537099953) menemukan 3 kegagalan: dua ekspektasi MISMATCH lama yang harus menjadi UNKNOWN setelah bukti retention, dan satu tes overflow yang memakai ID duplikat. Ketiganya dikoreksi; CI ulang menunggu.
+- CI pertama Run [48537099953](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48537099953) menemukan 3 kegagalan: dua ekspektasi MISMATCH lama yang harus menjadi UNKNOWN setelah bukti retention, dan satu tes overflow yang memakai ID duplikat. Ketiganya dikoreksi.
+- CI final Run [48537416398](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48537416398) SUCCESS: Ubuntu 341 tests (340 pass, 1 skip); Windows 341/341 pass; compileall sukses pada kedua platform.
 
 Baca `AUDIT_CAKUPAN_TERMINAL_RETENSI_V9.md`.
+
+- Commit kode CP61: `7b8afb1d178ecfb43c064ef935dc5d6c1f5475c1`.
+- Commit koreksi tes CP61: `a0878f2d7ba67081df610f34624a656fc698df90`.
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 61. Audit konsistensi klasifikasi UNKNOWN ketika coordinator mengandung pasangan operation/resource yang sebagian ID-nya missing, serta batas payload diagnostics setelah penambahan warning retention. Pastikan warning deterministik, tidak membocorkan identifier, dan tidak menurunkan UNKNOWN menjadi MISMATCH/CONSISTENT. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
