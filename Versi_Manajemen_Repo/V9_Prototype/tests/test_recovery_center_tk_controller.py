@@ -20,6 +20,8 @@ class FakeScheduler:
         self.cancelled = []
 
     def after(self, milliseconds, callback):
+        if getattr(self, "fail_after", False):
+            raise RuntimeError("injected after failure")
         self.next_id += 1
         token = f"after-{self.next_id}"
         self.callbacks[token] = callback
@@ -325,6 +327,90 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSED)
         self.assertEqual(len(orchestrator.calls), 1)
         self.assertEqual(events[-1][0], "destroy")
+
+    def test_shutdown_result_is_not_terminal_until_worker_thread_exits(self):
+        published = threading.Event()
+        release_thread = threading.Event()
+        orchestrator = FakeOrchestrator()
+        class PostResultGateThread:
+            def __init__(self, target, **kwargs):
+                self._target = target
+                self._thread = threading.Thread(target=self._run, daemon=kwargs.get("daemon", True))
+            def _run(self):
+                self._target()
+                published.set()
+                release_thread.wait(2)
+            def start(self):
+                self._thread.start()
+            def is_alive(self):
+                return self._thread.is_alive()
+        controller, scheduler, diagnostics, events, _ = self.make_controller(orchestrator)
+        controller._thread_factory = PostResultGateThread
+        controller.begin_shutdown(1)
+        self.assertTrue(published.wait(1))
+        self.assertTrue(controller.shutdown_worker_liveness["alive"])
+        self.assertTrue(controller.shutdown_worker_liveness["result_ready"])
+        scheduler.fire_next()
+        self.assertEqual(controller.state, RecoveryCenterControllerState.CLOSING)
+        self.assertFalse(any(event[0] == "destroy" for event in events))
+        self.assertTrue(controller.shutdown_worker_liveness["thread_present"])
+        self.assertEqual(len(orchestrator.calls), 1)
+        release_thread.set()
+        self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSED)
+        self.assertFalse(controller.shutdown_worker_liveness["alive"])
+        self.assertEqual(len(orchestrator.calls), 1)
+
+    def test_shutdown_after_failure_can_be_observed_manually_without_second_worker(self):
+        orchestrator = FakeOrchestrator()
+        controller, scheduler, diagnostics, events, main_id = self.make_controller(orchestrator)
+        scheduler.fail_after = True
+        controller.begin_shutdown(1)
+        self.assertEqual(controller.state, RecoveryCenterControllerState.CLOSING)
+        self.assertEqual(controller.shutdown_worker_liveness["scheduler_errors"], ("RuntimeError",))
+        deadline = time.monotonic() + 1
+        while controller.shutdown_worker_liveness["alive"] and time.monotonic() < deadline:
+            time.sleep(0.001)
+        self.assertTrue(controller.shutdown_worker_liveness["result_ready"])
+        controller.observe_shutdown()
+        self.assertEqual(controller.state, RecoveryCenterControllerState.CLOSED)
+        self.assertEqual(len(orchestrator.calls), 1)
+        self.assertEqual(events[-1], ("destroy", main_id))
+        scheduler.fail_after = False
+        self.assertEqual(scheduler.callbacks, {})
+
+    def test_late_shutdown_timer_is_inert_after_closed(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        calls = []
+        controller._on_owner_dispatch = lambda: calls.append("drain")
+        controller.begin_shutdown(1)
+        token = controller.shutdown_after_id
+        late_callback = scheduler.callbacks.pop(token)
+        self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSED)
+        count = len(calls)
+        late_callback()
+        self.assertEqual(len(calls), count)
+        self.assertIsNone(controller.shutdown_after_id)
+        self.assertEqual(events[-1][0], "destroy")
+
+    def test_shutdown_worker_start_failure_is_visible_and_retryable(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        class StartFailure:
+            def __init__(self, **kwargs):
+                pass
+            def start(self):
+                raise RuntimeError("injected start failure")
+            def is_alive(self):
+                return False
+        controller._thread_factory = StartFailure
+        controller.begin_shutdown(1)
+        self.assertEqual(controller.state, RecoveryCenterControllerState.CLOSE_BLOCKED)
+        self.assertEqual(controller.shutdown_worker_liveness["error_code"],
+                         "SHUTDOWN_WORKER_START_FAILED:RuntimeError")
+        self.assertFalse(controller.shutdown_worker_liveness["thread_present"])
+        controller._thread_factory = threading.Thread
+        controller.begin_shutdown(1)
+        self.wait_for_callbacks(scheduler, controller, RecoveryCenterControllerState.CLOSED)
+        self.assertEqual(controller.state, RecoveryCenterControllerState.CLOSED)
 
     def test_shutdown_failure_keeps_root_and_retry_uses_new_deadline(self):
         orchestrator = FakeOrchestrator(failures=1)
