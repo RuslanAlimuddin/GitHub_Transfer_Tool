@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from time import monotonic
 import re
 from typing import Any
 from uuid import UUID
@@ -74,7 +75,12 @@ class RecoveryDiagnosticReport:
     unresolved_operations: tuple[DiagnosticOperation, ...]
     quarantined_resources: tuple[DiagnosticResource, ...]
     next_action: str
+    # Report creation time; not a claim that both sources were read atomically.
     snapshot_at_utc: str = ""
+    journal_snapshot_at_utc: str | None = None
+    coordinator_snapshot_at_utc: str | None = None
+    consistency_kind: str = "BEST_EFFORT_NON_ATOMIC"
+    snapshot_skew_ms: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return allowlisted fields only and enforce the serialized payload budget."""
@@ -120,18 +126,53 @@ class RecoveryDiagnostics:
 
     def snapshot(self) -> RecoveryDiagnosticReport:
         host = self._host
+        # Each source owns its own consistency boundary. Never hold a coordinator
+        # lock while opening/reading SQLite (or vice versa): the two snapshots
+        # are deliberately best-effort and must not be described as atomic.
         coordinator_snapshot_valid = True
+        coordinator_snapshot_at_utc = None
+        coordinator_completed = None
+        coordinator_started = monotonic()
         try:
             coordinator = host.coordinator.snapshot_for_diagnostics()
+            coordinator_snapshot_at_utc = datetime.now(timezone.utc).isoformat()
+            coordinator_completed = monotonic()
         except CoordinatorSnapshotLimitExceeded:
-            # Do not present an empty quarantine list as complete when the
-            # coordinator refused to materialize its oversized source snapshot.
             coordinator_snapshot_valid = False
+            coordinator_completed = monotonic()
             coordinator = {
                 "safe_mode": True,
                 "safe_mode_reason": None,
                 "quarantined_resources": (),
             }
+        raw_safe_mode = coordinator.get("safe_mode")
+        safe_mode = raw_safe_mode if isinstance(raw_safe_mode, bool) else True
+        host_state = host.state.value if isinstance(host.state, HostState) else "unknown"
+        reason_code = (
+            "DIAGNOSTICS_SOURCE_INVALID"
+            if not coordinator_snapshot_valid
+            else ("DIAGNOSTICS_SOURCE_INVALID" if not isinstance(raw_safe_mode, bool)
+            else ("SAFE_MODE_ACTIVE" if safe_mode else "NONE"))
+        )
+        journal_available = False
+        journal_error_code = (
+            "COORDINATOR_SNAPSHOT_LIMIT_EXCEEDED"
+            if not coordinator_snapshot_valid else "JOURNAL_NOT_ATTACHED"
+        )
+        journal_snapshot_at_utc = None
+        journal_completed = None
+        operations: list[DiagnosticOperation] = []
+        journal = host.journal
+
+        if journal is not None:
+            try:
+                # SQLite supplies a single WAL read transaction for its own
+                # operations/resources. Its timestamp is captured after that
+                # source read completes, independently from coordinator time.
+                snapshots = journal.list_unresolved_operations_snapshot()
+                journal_snapshot_at_utc = datetime.now(timezone.utc).isoformat()
+                journal_completed = monotonic()
+
         raw_safe_mode = coordinator.get("safe_mode")
         safe_mode = raw_safe_mode if isinstance(raw_safe_mode, bool) else True
         host_state = host.state.value if isinstance(host.state, HostState) else "unknown"
@@ -241,9 +282,17 @@ class RecoveryDiagnostics:
         else:
             next_action = "NO_RECOVERY_ACTION_REQUIRED"
 
+        snapshot_skew_ms = None
+        if coordinator_completed is not None and journal_completed is not None:
+            snapshot_skew_ms = round(abs(coordinator_completed - journal_completed) * 1000, 3)
+
         return RecoveryDiagnosticReport(
             contract_version=self.CONTRACT_VERSION,
             snapshot_at_utc=datetime.now(timezone.utc).isoformat(),
+            journal_snapshot_at_utc=journal_snapshot_at_utc,
+            coordinator_snapshot_at_utc=coordinator_snapshot_at_utc,
+            consistency_kind="BEST_EFFORT_NON_ATOMIC",
+            snapshot_skew_ms=snapshot_skew_ms,
             host_state=host_state,
             safe_mode=safe_mode,
             safe_reason_code=reason_code,
