@@ -8,7 +8,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from engine_v9.application_host import ApplicationHost
-from engine_v9.concurrency import ConcurrencyCoordinator
+from engine_v9.concurrency import ConcurrencyCoordinator, BranchResource
+from engine_v9.contracts import OperationStatus
 from engine_v9.recovery_diagnostics import RecoveryDiagnostics
 
 
@@ -92,13 +93,9 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
             # If serialization retained the coordinator lock, this bounded
             # acquire/release operation would block until release is signalled.
             lease = self.coordinator.acquire(uuid4(), [
-                __import__("engine_v9.concurrency", fromlist=["BranchResource"]).BranchResource(
-                    "github-repo-id:9001", "main"
-                )
+                BranchResource("github-repo-id:9001", "main")
             ])
-            self.coordinator.release(lease, __import__(
-                "engine_v9.contracts", fromlist=["OperationStatus"]
-            ).OperationStatus.SUCCESS)
+            self.coordinator.release(lease, OperationStatus.SUCCESS)
             release.set()
             worker.join(1)
         self.assertFalse(worker.is_alive())
