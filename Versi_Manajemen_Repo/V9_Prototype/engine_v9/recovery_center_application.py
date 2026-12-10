@@ -207,7 +207,19 @@ class RecoveryCenterApplication:
                 "Startup gagal dan cleanup belum aman. Jendela, journal, dan guard dipertahankan."
             )
 
+    def dispose_owner_thread_dispatcher(self) -> None:
+        """Dispose only after application shutdown has reached CLOSED."""
+        if get_ident() != self._ui_thread_id:
+            raise RuntimeError("Dispatcher hanya dapat ditutup dari thread UI.")
+        if self._state is not RecoveryCenterApplicationState.CLOSED:
+            raise RuntimeError("Dispatcher tidak boleh ditutup sebelum cleanup terminal.")
+        if self._owner_dispatcher is not None and not self._owner_dispatcher.is_closed:
+            self._owner_dispatcher.close()
+
     def _destroy_root(self) -> None:
+        # The root is the event-loop owner. Dispose only after host shutdown
+        # has confirmed guard release and journal closure.
+        self.dispose_owner_thread_dispatcher()
         self._root.destroy()
 
     def _controller_destroy(self) -> None:
