@@ -122,7 +122,7 @@ class RecoveryDiagnostics:
         host = self._host
         coordinator_snapshot_valid = True
         try:
-            coordinator = host.coordinator.snapshot()
+            coordinator = host.coordinator.snapshot_for_diagnostics()
         except CoordinatorSnapshotLimitExceeded:
             # Do not present an empty quarantine list as complete when the
             # coordinator refused to materialize its oversized source snapshot.
