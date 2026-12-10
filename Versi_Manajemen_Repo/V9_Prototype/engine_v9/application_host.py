@@ -93,6 +93,9 @@ class ApplicationHost:
         self.startup_cleanup_errors: tuple[str, ...] = ()
         self._lifecycle_lock = RLock()
         self._accepting_jobs = False
+        self._job_queue_closed = job_queue is None
+        self._shutdown_quarantine_complete = False
+        self._shutdown_checkpoint_complete = False
 
     @property
     def is_ready(self) -> bool:
@@ -202,10 +205,10 @@ class ApplicationHost:
                 "Startup V9 gagal; UI/worker mutasi tidak diizinkan."
             ) from exc
 
-    def _stop_activated_components(self) -> None:
-        # Attempt both cleanup callbacks even if one of them fails.
+    def _stop_activated_components(self, *, stop_worker: bool = True) -> None:
+        # Attempt every independently safe component callback even if another fails.
         errors = []
-        if self.worker_active:
+        if stop_worker and self.worker_active:
             try:
                 self._worker_stop()
             except Exception as exc:
@@ -271,58 +274,81 @@ class ApplicationHost:
             self._accepting_jobs = False
             self.state = HostState.STOPPING
         errors = []
-        try:
-            self._close_job_queue()
-        except Exception as exc:
-            errors.append(exc)
-        try:
-            self.coordinator.begin_shutdown()
-            if self.worker_executor is not None and self.worker_executor.is_started:
-                try:
-                    self.worker_executor.stop(deadline)
-                except ShutdownDeadlineExceeded:
-                    self.coordinator.quarantine_unresolved_on_shutdown("shutdown_deadline_exceeded")
-                    self.shutdown_deadline = deadline
-                    raise
+        # Successful phases are remembered; failed phases remain retryable.
+        if not self._job_queue_closed:
             try:
-                if deadline.expired:
-                    deadline_exceeded = True
-                    raise TimeoutError("Shutdown deadline habis sebelum komponen dihentikan.")
-                self._stop_activated_components()
+                self._close_job_queue()
+                self._job_queue_closed = True
             except Exception as exc:
                 errors.append(exc)
-            if deadline.expired:
-                deadline_exceeded = True
-                raise TimeoutError("Shutdown deadline habis sebelum checkpoint journal.")
-            self.coordinator.quarantine_unresolved_on_shutdown("application_shutdown")
+
+        try:
+            self.coordinator.begin_shutdown()
+        except Exception as exc:
+            errors.append(exc)
+
+        workers_stopped = self.worker_executor is None or not self.worker_executor.alive_workers
+        if self.worker_executor is not None and self.worker_executor.is_started:
             try:
-                self._checkpoint_journal()
+                self.worker_executor.stop(deadline)
+            except Exception as exc:
+                errors.append(exc)
+            workers_stopped = not self.worker_executor.alive_workers
+
+        # UI cleanup is independent after a worker timeout. Defer the worker
+        # component callback until executor threads have actually exited.
+        if not deadline.expired:
+            try:
+                self._stop_activated_components(stop_worker=workers_stopped)
+            except Exception as exc:
+                errors.append(exc)
+
+        if workers_stopped and not deadline.expired:
+            if not self._shutdown_quarantine_complete:
+                try:
+                    self.coordinator.quarantine_unresolved_on_shutdown("application_shutdown")
+                    self._shutdown_quarantine_complete = True
+                except Exception as exc:
+                    errors.append(exc)
+            components_stopped = not self.worker_active and not self.ui_active
+            if components_stopped and not self._shutdown_checkpoint_complete:
+                try:
+                    self._checkpoint_journal()
+                    self._shutdown_checkpoint_complete = True
+                except Exception as exc:
+                    errors.append(exc)
+                    self.coordinator.enter_safe_mode(
+                        "Shutdown journal checkpoint failed: " + type(exc).__name__
+                    )
+
+        workers_stopped = self.worker_executor is None or not self.worker_executor.alive_workers
+        components_stopped = not self.worker_active and not self.ui_active
+        checkpoint_complete = self._shutdown_checkpoint_complete or self.journal is None
+        phases_complete = (
+            self._job_queue_closed and components_stopped and workers_stopped
+            and self._shutdown_quarantine_complete and checkpoint_complete
+        )
+        if phases_complete and not errors and not deadline.expired:
+            try:
+                self._release_guard()
             except Exception as exc:
                 errors.append(exc)
                 self.coordinator.enter_safe_mode(
-                    "Shutdown journal checkpoint failed: " + type(exc).__name__
+                    "Application guard release failed: " + type(exc).__name__
                 )
-            if deadline.expired:
-                deadline_exceeded = True
-                raise TimeoutError("Shutdown deadline habis sebelum guard dilepas.")
-        finally:
-            if self.worker_executor is None or not self.worker_executor.alive_workers:
-                # The per-user guard is the serialization boundary for journal
-                # access. Keep it held until every shutdown/close step succeeds.
-                if not errors and not deadline_exceeded and not deadline.expired:
-                    try:
-                        self._release_guard()
-                    except Exception as exc:
-                        errors.append(exc)
-                        self.coordinator.enter_safe_mode(
-                            "Application guard release failed: " + type(exc).__name__
-                        )
-                safe_to_release = not errors and not deadline_exceeded and not deadline.expired
-                self.state = HostState.STOPPED if safe_to_release else HostState.STOPPING
-                if safe_to_release:
-                    self.shutdown_deadline = None
+
+        safe_to_release = (
+            phases_complete and not errors and not deadline.expired
+            and (self.worker_executor is None or not self.worker_executor.alive_workers)
+            and self.guard is None
+        )
+        self.state = HostState.STOPPED if safe_to_release else HostState.STOPPING
+        if safe_to_release:
+            self.shutdown_deadline = None
         if errors:
             raise RuntimeError("Shutdown V9 belum aman diselesaikan; guard dipertahankan.") from errors[0]
+        if not safe_to_release:
+            raise RuntimeError("Shutdown V9 belum selesai sebelum deadline; guard dipertahankan.")
     def __enter__(self) -> "ApplicationHost":
         return self.start()
 
