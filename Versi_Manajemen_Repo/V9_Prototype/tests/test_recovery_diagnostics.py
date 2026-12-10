@@ -1,6 +1,7 @@
 """Read-only and redaction tests for the RecoveryDiagnostics contract."""
 import json
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -70,6 +71,38 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
                 details={"raw_exception": "PRIVATE_EXCEPTION_TEXT"},
             )
         return operation_id
+
+    def test_json_serialization_does_not_hold_coordinator_lock(self):
+        report = RecoveryDiagnostics(self.host).snapshot()
+        entered = threading.Event()
+        release = threading.Event()
+        original_dumps = json.dumps
+
+        def blocking_dumps(*args, **kwargs):
+            entered.set()
+            if not release.wait(2):
+                raise TimeoutError("test serializer release timed out")
+            return original_dumps(*args, **kwargs)
+
+        result = []
+        with patch("engine_v9.recovery_diagnostics.json.dumps", side_effect=blocking_dumps):
+            worker = threading.Thread(target=lambda: result.append(report.to_dict()))
+            worker.start()
+            self.assertTrue(entered.wait(1))
+            # If serialization retained the coordinator lock, this bounded
+            # acquire/release operation would block until release is signalled.
+            lease = self.coordinator.acquire(uuid4(), [
+                __import__("engine_v9.concurrency", fromlist=["BranchResource"]).BranchResource(
+                    "github-repo-id:9001", "main"
+                )
+            ])
+            self.coordinator.release(lease, __import__(
+                "engine_v9.contracts", fromlist=["OperationStatus"]
+            ).OperationStatus.SUCCESS)
+            release.set()
+            worker.join(1)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(result), 1)
 
     def test_report_is_read_only_and_contains_allowlisted_fields_only(self):
         self._add_operation("LEASED", "github-repo-id:101", "main")
