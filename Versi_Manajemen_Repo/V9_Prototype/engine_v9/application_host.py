@@ -88,6 +88,7 @@ class ApplicationHost:
         self.state = HostState.NEW
         self.guard = None
         self._guard_acquired = False
+        self._guard_owner_thread_id = None
         self.journal: SQLiteRecoveryJournal | None = None
         self.bootstrap: RecoveryBootstrap | None = None
         self.restored_operations = ()
@@ -148,6 +149,7 @@ class ApplicationHost:
             # V9 processes from migrating, restoring, or pruning concurrently.
             self.guard = self._guard_factory()
             self.guard.acquire()
+            self._guard_owner_thread_id = __import__("threading").get_ident()
             self._guard_acquired = True
 
             self.bootstrap = self._bootstrap_factory(self.database_path, self.coordinator)
@@ -248,26 +250,74 @@ class ApplicationHost:
             # unowned guard: injected/native backends may treat that as invalid.
             # Retain acquired ownership if close fails so shutdown can retry.
             if self._guard_acquired:
+                owner_thread_id = self._guard_owner_thread_id
+                if owner_thread_id is None:
+                    raise RuntimeError("Identitas owner thread guard tidak tersedia.")
                 if self.guard_release_dispatcher is None:
+                    if __import__("threading").get_ident() != owner_thread_id:
+                        raise RuntimeError("Guard hanya dapat dilepas pada owner thread.")
                     guard.close()
                 else:
                     timeout = deadline.remaining() if deadline is not None else self.shutdown_timeout_seconds
                     if timeout <= 0:
                         raise TimeoutError("Waktu dispatch guard habis; guard dipertahankan.")
-                    # Dispatcher must execute on the acquiring thread, cancel
-                    # a still-pending callback on timeout, and return only after
-                    # callback completion. Never trust a bare dispatcher return.
-                    completed = []
+
+                    # One-shot callback state machine. Identity is checked at
+                    # delivery time, not inferred from dispatcher registration.
+                    # The lock serializes callback completion against dispatcher
+                    # return/timeout handling; late and duplicate delivery cannot
+                    # invoke guard.close() a second time.
+                    from threading import Lock, get_ident
+                    callback_lock = Lock()
+                    callback_state = {"state": "PENDING", "error": None}
+
                     def release_on_owner_thread():
-                        guard.close()
-                        completed.append(True)
-                    self.guard_release_dispatcher(release_on_owner_thread, timeout)
-                    if not completed:
-                        raise RuntimeError(
-                            "Dispatcher kembali tanpa mengonfirmasi guard.close()."
-                        )
+                        with callback_lock:
+                            if callback_state["state"] != "PENDING":
+                                raise RuntimeError("Callback guard sudah dibatalkan atau digunakan.")
+                            if get_ident() != owner_thread_id:
+                                raise RuntimeError("Dispatcher mengirim callback ke thread yang salah.")
+                            callback_state["state"] = "RUNNING"
+                            try:
+                                guard.close()
+                            except BaseException as exc:
+                                callback_state["error"] = exc
+                                callback_state["state"] = "FAILED"
+                                raise
+                            callback_state["state"] = "COMPLETED"
+
+                    try:
+                        self.guard_release_dispatcher(release_on_owner_thread, timeout)
+                    except BaseException:
+                        with callback_lock:
+                            state = callback_state["state"]
+                            if state == "COMPLETED":
+                                # The owner-thread release completed; a dispatcher
+                                # timeout/exception reported afterward is stale.
+                                pass
+                            elif state == "PENDING":
+                                callback_state["state"] = "CANCELLED"
+                                raise
+                            elif state == "FAILED":
+                                raise callback_state["error"]
+                            else:
+                                # A synchronous dispatcher must not return while
+                                # the callback is running. The lock ensures this
+                                # branch is observed only after its terminal state.
+                                raise RuntimeError("Dispatcher mengembalikan kontrol sebelum callback selesai.")
+                    else:
+                        with callback_lock:
+                            state = callback_state["state"]
+                            if state == "PENDING":
+                                callback_state["state"] = "CANCELLED"
+                                raise RuntimeError("Dispatcher kembali tanpa menjalankan callback guard.")
+                            if state == "FAILED":
+                                raise callback_state["error"]
+                            if state != "COMPLETED":
+                                raise RuntimeError("Status callback guard tidak terminal.")
             self.guard = None
             self._guard_acquired = False
+            self._guard_owner_thread_id = None
 
     def shutdown(
         self,
