@@ -80,7 +80,12 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
             self.coordinator.snapshot(),
         )
         report = RecoveryDiagnostics(self.host).snapshot()
-        self.assertEqual(report, RecoveryDiagnostics(self.host).snapshot())
+        second_report = RecoveryDiagnostics(self.host).snapshot()
+        first_payload = report.to_dict()
+        second_payload = second_report.to_dict()
+        first_payload.pop("snapshot_at_utc")
+        second_payload.pop("snapshot_at_utc")
+        self.assertEqual(first_payload, second_payload)
         after = (
             self.host.journal.list_recovery_operations(),
             self.coordinator.snapshot(),
