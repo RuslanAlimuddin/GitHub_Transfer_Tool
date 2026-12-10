@@ -3032,7 +3032,7 @@ Audit kontrak refresh saat request beruntun/coalescing: pastikan hasil request l
 - Controller kini mengonsumsi setiap request ID hanya sekali, memvalidasi ID positif dan monoton, serta menolak hasil lama/duplikat sebelum consumer dipanggil.
 - Ditemukan dan diperbaiki pula celah re-entrancy: callback render yang memulai refresh baru tidak dapat mengubah state baru dari LOADING menjadi LOADED/STALE/ERROR setelah callback kembali.
 - Tests baru mencakup queue result yang dibuang, duplicate success/error, ID tidak monoton, dan refresh baru dari callback.
-- CI Run [48576082445](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48576082445): Ubuntu 388 tests (387 pass, 1 skip), compileall sukses. Status Windows sedang diverifikasi.
+- CI Run [48576082445](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48576082445): Ubuntu 388 tests (387 pass, 1 skip), Windows 388/388 pass; compileall sukses pada kedua OS.
 - Detail: `AUDIT_LATEST_REQUEST_WINS_V9.md`.
 
 ### Tugas berikutnya — Checkpoint 73

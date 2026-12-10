@@ -30,8 +30,8 @@
 Kontrak latest-request-wins ditegakkan di dua lapisan: service mencegah publikasi hasil yang sudah kedaluwarsa; controller menolak ID yang bukan latest dan mencegah konsumsi ulang. Re-entrancy callback juga dilindungi dengan pemeriksaan latest ID setelah callback. Tidak ada perubahan GUI, recovery mutatif, transport GitHub nyata, V8, atau main.
 
 ### Verifikasi CI
-- Run [48576082445](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48576082445) — menunggu hasil Windows pada saat dokumen ini dibuat.
+- Run [48576082445](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48576082445) — SUCCESS.
 - Ubuntu: 388 tests, 387 passed, 1 skipped (native Windows mutex test); compileall sukses.
-- Windows: hasil akhir harus dibaca dari run di atas sebelum checkpoint ditandai selesai.
+- Windows: 388 tests passed; compileall sukses.
 - Implementation commits: `866acff0e74d6f7ca6356cf6f711a25895b8bde6`, `5a1e9f66a216580cba4c775f8c862d2a22e5f579`.
 
