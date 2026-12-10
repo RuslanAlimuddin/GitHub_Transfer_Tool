@@ -1,5 +1,8 @@
 """Tests for the read-only Indonesian Recovery Center presentation contract."""
 import unittest
+import threading
+import json
+from uuid import uuid4
 from unittest.mock import patch
 
 from engine_v9.recovery_diagnostics import (
@@ -8,6 +11,8 @@ from engine_v9.recovery_diagnostics import (
     RecoveryDiagnosticReport,
 )
 from engine_v9.recovery_center_presentation import build_recovery_center_view
+from engine_v9.concurrency import ConcurrencyCoordinator, BranchResource
+from engine_v9.contracts import OperationStatus
 
 
 def make_report(**changes):
@@ -160,6 +165,31 @@ class RecoveryCenterPresentationTests(unittest.TestCase):
         with patch("engine_v9.recovery_center_presentation.MAX_SERIALIZED_RECOVERY_VIEW_BYTES", 1):
             with self.assertRaises(ValueError):
                 build_recovery_center_view(report)
+
+    def test_view_serialization_does_not_hold_coordinator_lock(self):
+        coordinator = ConcurrencyCoordinator()
+        report = make_report()
+        entered = threading.Event()
+        release = threading.Event()
+        original_dumps = json.dumps
+
+        def blocking_dumps(*args, **kwargs):
+            entered.set()
+            if not release.wait(2):
+                raise TimeoutError("test serializer release timed out")
+            return original_dumps(*args, **kwargs)
+
+        result = []
+        with patch("engine_v9.recovery_center_presentation.json.dumps", side_effect=blocking_dumps):
+            worker = threading.Thread(target=lambda: result.append(build_recovery_center_view(report)))
+            worker.start()
+            self.assertTrue(entered.wait(1))
+            lease = coordinator.acquire(uuid4(), [BranchResource("github-repo-id:9002", "main")])
+            coordinator.release(lease, OperationStatus.SUCCESS)
+            release.set()
+            worker.join(1)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(result), 1)
 
     def test_rejects_non_diagnostics_input(self):
         with self.assertRaises(TypeError):
