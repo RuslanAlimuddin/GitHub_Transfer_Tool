@@ -7,6 +7,7 @@ from engine_v9.recovery_event_v5 import (
     canonical_envelope, envelope_from_dict, envelope_to_dict,
     parse_canonical_envelope, replay_events, _validate_resource_transition,
     ENVELOPE_VERSION, ALLOWED_TRANSITIONS, TERMINAL_STATES,
+    EVENT_METADATA_SCHEMA, MAX_METADATA_CANONICAL_BYTES,
 )
 from engine_v9.recovery_event_v4 import (
     EventContractError as EventContractErrorV4,
@@ -144,6 +145,58 @@ class RecoveryEventV5Tests(unittest.TestCase):
         with self.assertRaises(EventContractError):
             EventEnvelope("op", 1, "key", "operation_created", "", STAMP,
                           initial, initial, metadata=(("bad", object()),))
+
+    def test_metadata_schema_rejects_unknown_keys_and_wrong_event_keys(self):
+        initial = snap()
+        cases = (
+            ("operation_created", (("unexpected", "value"),)),
+            ("lease_acquired", (("exception_type", "OSError"),)),
+            ("terminal_result", (("status", "SUCCESS"),)),
+            ("workflow_exception", (("phase", "pre_mutation"),)),
+        )
+        for event_type, metadata in cases:
+            with self.subTest(event_type=event_type):
+                with self.assertRaisesRegex(EventContractError, "schema"):
+                    event(1, event_type, initial, initial, metadata, "" if event_type == "operation_created" else "stage")
+
+    def test_metadata_rejects_nested_objects_arrays_and_non_string_values(self):
+        initial = snap()
+        invalid_values = (
+            (("lease_id", {"nested": "value"}),),
+            (("lease_id", ["value"]),),
+            (("lease_id", 7),),
+        )
+        for metadata in invalid_values:
+            with self.subTest(metadata=metadata):
+                with self.assertRaises(EventContractError):
+                    event(2, "lease_acquired", initial, initial, metadata, "lease")
+
+    def test_metadata_field_character_limits_are_enforced(self):
+        initial = snap()
+        with self.assertRaisesRegex(EventContractError, "batas karakter"):
+            event(2, "lease_acquired", initial, initial,
+                  (("lease_id", "x" * 257),), "lease")
+        with self.assertRaisesRegex(EventContractError, "batas karakter"):
+            event(4, "terminal_result", initial, initial,
+                  (("status", "S" * 33), ("summary", "ok")), "complete")
+
+    def test_metadata_canonical_utf8_byte_limit_is_enforced(self):
+        initial = snap()
+        # Nilai di bawah batas karakter field, tetapi canonical JSON UTF-8
+        # melewati 4096 bytes setelah tanda kutip dan nama key dihitung.
+        oversized = "é" * 2040
+        self.assertLessEqual(len(oversized), EVENT_METADATA_SCHEMA["terminal_result"]["summary"])
+        with self.assertRaisesRegex(EventContractError, "UTF-8 bytes"):
+            event(4, "terminal_result", initial, initial,
+                  (("status", "SUCCESS"), ("summary", oversized)), "complete")
+
+    def test_metadata_utf8_size_is_measured_in_bytes(self):
+        initial = snap()
+        valid_summary = "é" * 1900
+        ev = event(4, "terminal_result", initial, initial,
+                   (("status", "SUCCESS"), ("summary", valid_summary)), "complete")
+        self.assertLessEqual(len(canonical_envelope(ev).encode("utf-8")), 8192)
+        self.assertEqual(dict(ev.metadata)["summary"], valid_summary)
 
 
     def test_canonical_serialization_round_trip(self):
