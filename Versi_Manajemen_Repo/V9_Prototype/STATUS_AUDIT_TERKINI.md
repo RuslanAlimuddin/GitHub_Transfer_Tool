@@ -3121,6 +3121,7 @@ Audit strategi lifecycle untuk memastikan native guard release benar-benar dijal
 - Sisa waktu absolute ShutdownDeadline diteruskan ke dispatcher.
 - Empat tes baru mencakup shutdown dari background thread, timeout + retry, callback failure + retry, serta dispatcher yang kembali tanpa mengeksekusi callback.
 - Batas: belum ada dispatcher Tkinter/event-loop konkret. Fake dispatcher menguji kontrak host, bukan bukti integrasi UI atau Windows kernel. Integrasi UI nanti wajib memastikan owner event loop tetap memproses request sampai guard release terminal.
+- CI Run [48602268315](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48602268315) SUCCESS: Ubuntu 402 tests (401 pass + 1 skip), Windows 402 pass; compileall sukses pada kedua OS. Setelah CI, duplikasi blok `__main__` yang tidak ikut dieksekusi dirapikan; empat tes dispatcher yang dieksekusi tidak berubah.
 - Audit: AUDIT_OWNER_THREAD_GUARD_DISPATCHER_V9.md.
 
 ### Tugas berikutnya — Checkpoint 79
