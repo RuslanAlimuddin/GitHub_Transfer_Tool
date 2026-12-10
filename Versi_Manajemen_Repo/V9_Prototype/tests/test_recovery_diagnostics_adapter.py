@@ -219,6 +219,42 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         self.assertEqual(self.host.state, HostState.STOPPED)
         self.assertFalse(guard.is_held)
 
+    def test_expired_deadline_after_diagnostics_stop_does_not_repeat_completed_phase(self):
+        service = self.make_service()
+        service.start()
+        calls = []
+        original_shutdown = service.shutdown
+
+        def counted_shutdown(deadline):
+            calls.append(deadline)
+            return original_shutdown(deadline)
+
+        service.shutdown = counted_shutdown
+        orchestrator = RecoveryCenterShutdownOrchestrator(service, self.host)
+        guard = self.host.guard
+        journal = self.host.journal
+
+        # The diagnostics worker is idle, so its join succeeds immediately;
+        # the already-expired shared budget prevents host cleanup from starting.
+        expired = ShutdownDeadline(time.monotonic() - 1)
+        with self.assertRaises(TimeoutError):
+            orchestrator.shutdown(expired)
+
+        self.assertTrue(orchestrator.diagnostics_stopped)
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(service.is_alive)
+        self.assertEqual(self.host.state, HostState.READY)
+        self.assertFalse(self.host.is_ready)
+        self.assertIs(self.host.guard, guard)
+        self.assertTrue(guard.is_held)
+        self.assertIs(self.host.journal, journal)
+
+        orchestrator.shutdown(ShutdownDeadline.after(2))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.host.state, HostState.STOPPED)
+        self.assertFalse(guard.is_held)
+        self.assertIsNone(self.host.guard)
+
     def test_host_shutdown_failure_after_service_stop_keeps_guard(self):
         service = self.make_service()
         service.start()
