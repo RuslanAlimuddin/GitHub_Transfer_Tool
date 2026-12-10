@@ -211,7 +211,7 @@ class RecoveryCenterApplication:
         """Dispose only after application shutdown has reached CLOSED."""
         if get_ident() != self._ui_thread_id:
             raise RuntimeError("Dispatcher hanya dapat ditutup dari thread UI.")
-        if self._state is not RecoveryCenterApplicationState.CLOSED:
+        if self._state not in {RecoveryCenterApplicationState.NEW, RecoveryCenterApplicationState.CLOSED}:
             raise RuntimeError("Dispatcher tidak boleh ditutup sebelum cleanup terminal.")
         if self._owner_dispatcher is not None and not self._owner_dispatcher.is_closed:
             self._owner_dispatcher.close()
