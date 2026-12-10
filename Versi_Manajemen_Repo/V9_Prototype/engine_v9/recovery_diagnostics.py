@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import re
 from typing import Any
+from uuid import UUID
 
 from .application_host import ApplicationHost, HostState
 
@@ -34,7 +35,16 @@ def _safe_identifier(value: object, *, maximum: int) -> str | None:
     value = value.strip()
     if not value or len(value) > maximum or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
         return None
-    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}', value):
+    return value
+
+
+def _safe_resource_identifier(value: object, *, maximum: int) -> str | None:
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if not value or len(value) > maximum or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]*", value):
         return None
     return value
 
@@ -98,8 +108,8 @@ class RecoveryDiagnostics:
 
     @staticmethod
     def _safe_resource(repository_key: object, branch_name: object, state: object) -> DiagnosticResource | None:
-        repository_key = _safe_identifier(repository_key, maximum=_MAX_REPOSITORY_KEY)
-        branch_name = _safe_identifier(branch_name, maximum=_MAX_BRANCH_NAME)
+        repository_key = _safe_resource_identifier(repository_key, maximum=_MAX_REPOSITORY_KEY)
+        branch_name = _safe_resource_identifier(branch_name, maximum=_MAX_BRANCH_NAME)
         if repository_key is None or branch_name is None:
             return None
         # Resource identifiers are the canonical repository key + branch only.
@@ -126,8 +136,11 @@ class RecoveryDiagnostics:
                 snapshots = journal.list_unresolved_operations_snapshot()
                 for operation in snapshots:
                     operation_id = operation.get("operation_id")
-                    operation_id = _safe_identifier(operation_id, maximum=128)
-                    if operation_id is None:
+                    if not isinstance(operation_id, str):
+                        continue
+                    try:
+                        operation_id = str(UUID(operation_id))
+                    except (ValueError, TypeError, AttributeError):
                         continue
                     resources = []
                     for item in operation.get("resources", ()):
