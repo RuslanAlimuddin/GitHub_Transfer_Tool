@@ -60,14 +60,18 @@ class PortableGuard:
         self.gate = gate
         self.entered = threading.Event()
         self.is_held = False
+        self.acquire_thread_id = None
+        self.release_thread_id = None
 
     def acquire(self):
+        self.acquire_thread_id = threading.get_ident()
         self.entered.set()
         if self.gate is not None:
             self.gate.wait(2)
         self.is_held = True
 
     def close(self):
+        self.release_thread_id = threading.get_ident()
         self.is_held = False
 
 
@@ -188,6 +192,8 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
         self.root.close()
         self.pump_until(lambda: self.root.destroyed)
         self.assertEqual(self.root.destroy_thread, self.main_thread)
+        self.assertEqual(self.guard.acquire_thread_id, self.main_thread)
+        self.assertEqual(self.guard.release_thread_id, self.main_thread)
 
     def test_startup_exception_cleans_up_in_worker_but_destroys_root_on_main(self):
         self.host._ui_start = lambda: (_ for _ in ()).throw(RuntimeError("injected UI activation failure"))
