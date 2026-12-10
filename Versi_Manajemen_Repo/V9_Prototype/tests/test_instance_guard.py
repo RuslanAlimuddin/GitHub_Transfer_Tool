@@ -3,7 +3,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from engine_v9.instance_guard import _WindowsMutexBackend
+from engine_v9.instance_guard import SingleInstanceGuard, _WindowsMutexBackend
 
 
 class FakeKernel32:
@@ -97,6 +97,28 @@ class WindowsMutexThreadAffinityTests(unittest.TestCase):
         self.assertFalse(backend._mutex_released)
         self.assertEqual(backend._handle, 123)
 
+
+
+class GuardOwnerRegistrationTests(unittest.TestCase):
+    def test_owner_thread_is_registered_only_after_successful_acquire(self):
+        backend = type("Backend", (), {"close": lambda self: None})()
+        guard = SingleInstanceGuard("owner-registration", backend_factory=lambda name: backend)
+        self.assertIsNone(guard.owner_thread_id)
+        owner = threading.get_ident()
+        guard.acquire()
+        self.assertEqual(guard.owner_thread_id, owner)
+        guard.close()
+        self.assertIsNone(guard.owner_thread_id)
+        self.assertEqual(guard.ownership_state, "RELEASED")
+
+    def test_failed_acquire_does_not_register_owner_thread(self):
+        def fail(name):
+            raise OSError("injected acquire failure")
+        guard = SingleInstanceGuard("failed-owner-registration", backend_factory=fail)
+        with self.assertRaises(OSError):
+            guard.acquire()
+        self.assertIsNone(guard.owner_thread_id)
+        self.assertFalse(guard.is_held)
 
 if __name__ == "__main__":
     unittest.main()
