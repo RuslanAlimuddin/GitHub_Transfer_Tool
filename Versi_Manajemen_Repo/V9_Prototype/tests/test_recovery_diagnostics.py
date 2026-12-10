@@ -690,9 +690,11 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report.cross_source_status, "UNKNOWN")
         self.assertIn("COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
                       report.consistency_warnings)
-        # A separately provable mismatch may be reported, but it cannot
-        # downgrade UNKNOWN to MISMATCH or CONSISTENT.
-        self.assertIn("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED",
+        # Once one source pair is missing, comparison is unavailable; do not
+        # emit partial mismatch claims from the remaining evidence.
+        self.assertNotIn("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED",
+                         report.consistency_warnings)
+        self.assertIn("CROSS_SOURCE_COMPARISON_UNAVAILABLE",
                       report.consistency_warnings)
         warning_text = json.dumps(report.consistency_warnings)
         for secret in (str(missing_id), str(journal_id),
