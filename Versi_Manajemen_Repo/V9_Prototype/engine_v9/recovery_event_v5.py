@@ -203,8 +203,7 @@ class EventEnvelope:
         _validate_text(self.idempotency_key, "idempotency_key", MAX_IDEMPOTENCY_KEY_CHARS)
         if self.event_type not in EVENT_TYPES:
             raise EventContractError("event_type tidak termasuk katalog v4.")
-        _validate_text(self.stage, "stage", MAX_STAGE_CHARS,
-                       allow_empty=self.event_type == "operation_created")
+        _validate_text(self.stage, "stage", MAX_STAGE_CHARS, allow_empty=True)
         if self.event_type != "operation_created" and not self.stage.strip():
             raise EventContractError("stage wajib nonkosong setelah operation_created.")
         if not isinstance(self.before, OperationSnapshot) or not isinstance(self.after, OperationSnapshot):
