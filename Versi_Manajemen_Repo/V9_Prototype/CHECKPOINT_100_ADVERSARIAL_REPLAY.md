@@ -43,14 +43,14 @@ Enam tes baru:
 5. Sequence integer sangat besar ditolak sebagai sequence mismatch.
 6. Current mismatch memastikan snapshot awal dan event tidak berubah.
 
-Jumlah suite yang diharapkan: 524 (518 baseline + 6). Angka ini baru menjadi hasil terverifikasi setelah CI selesai.
+Jumlah suite: 524 (518 baseline + 6); seluruhnya lulus sesuai hasil CI di bawah.
 
 ## 5. Matriks status CI
 
 | Platform | Compileall | Tes | Status |
 |---|---|---:|---|
-| Ubuntu | Menunggu workflow | Menunggu | Pending |
-| Windows | Menunggu workflow | Menunggu | Pending |
+| Ubuntu | Lulus | 524 (2 skipped) | SUCCESS |
+| Windows | Lulus | 524 (0 skipped) | SUCCESS |
 
 CI harus dijalankan pada commit source+test final. Jangan menganggap lulus sebelum run dan log kedua job diperiksa.
 
