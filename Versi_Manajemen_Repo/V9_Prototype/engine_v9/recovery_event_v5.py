@@ -10,6 +10,7 @@ from datetime import datetime
 import json
 import math
 from typing import Any, Iterable
+from types import MappingProxyType
 
 ENVELOPE_VERSION = 5
 OPERATION_STATES = frozenset({
@@ -39,13 +40,13 @@ TERMINAL_STATUS_TO_STATE = {
 # Metadata v5 bersifat flat dan event-specific. Batas dihitung atas UTF-8
 # canonical JSON bytes, bukan jumlah karakter Python.
 MAX_METADATA_CANONICAL_BYTES = 4096
-EVENT_METADATA_SCHEMA = {
-    "operation_created": {},
-    "lease_acquired": {"lease_id": 256},
-    "mutation_boundary": {"lease_id": 256, "stage": 128},
-    "terminal_result": {"status": 32, "summary": 4096},
-    "workflow_exception": {"exception_type": 256, "phase": 32},
-}
+EVENT_METADATA_SCHEMA = MappingProxyType({
+    "operation_created": MappingProxyType({}),
+    "lease_acquired": MappingProxyType({"lease_id": 256}),
+    "mutation_boundary": MappingProxyType({"lease_id": 256, "stage": 128}),
+    "terminal_result": MappingProxyType({"status": 32, "summary": 4096}),
+    "workflow_exception": MappingProxyType({"exception_type": 256, "phase": 32}),
+})
 
 ALLOWED_TRANSITIONS = {
     "PENDING": frozenset({"LEASED", "FAILED", "CANCELLED"}),
