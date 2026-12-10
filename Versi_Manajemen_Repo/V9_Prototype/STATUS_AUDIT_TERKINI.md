@@ -2932,3 +2932,19 @@ Baca `AUDIT_UNKNOWN_REDAKSI_PAYLOAD_V9.md`.
 
 ### Tugas berikutnya — Checkpoint 66
 Audit kontrak state refresh di controller dan callback consumer: pastikan LOADING/LOADED/STALE/ERROR konsisten ketika refresh beruntun, callback UI gagal, view generation dibatalkan, dan hasil tidak tersedia. Pastikan kegagalan callback tidak merusak polling atau menelan status error, serta tidak ada data sensitif pada jalur error. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 66 — refresh state, callback failure, dan generation lifecycle
+
+- Audit menemukan callback `on_result` yang melempar exception dapat menghentikan rantai polling; kini exception callback ditahan tanpa meneruskan teks/detailnya, refresh state menjadi ERROR, dan timer polling tetap dijadwalkan.
+- Last-good result baru diperbarui setelah callback sukses. Jika callback gagal, hasil baru tidak dicatat sebagai hasil yang berhasil dikonsumsi.
+- Poll port yang gagal dibaca menghasilkan ERROR dan polling berlanjut; detail exception tidak diteruskan.
+- Callback dari generation halaman/skin lama kini tidak mengonsumsi result queue. Polling dijadwalkan ulang dengan generation baru sehingga hasil dapat diterima oleh consumer terbaru.
+- Regression tests mencakup callback sukses/error gagal, poll port exception, dan hasil queue yang tetap tersedia ketika generation invalid.
+- CI final Run [48570053000](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48570053000) SUCCESS: Ubuntu 358 tests (357 pass, 1 skip), Windows 358/358 pass; compileall sukses pada kedua OS.
+- CI awal pada perubahan test generation invalidation gagal karena fake scheduler test menyimpan callback lama seolah-olah belum didispatch. Test harness dikoreksi agar meniru dispatch event-loop (callback lama dikeluarkan dari daftar aktif); CI final lulus.
+- Commit controller: `c9798a364033b090f468055582cc5d832b2b28d1`; commit regression tests: `6d33d4adb65d0b7576faf535fc6941c9c294c376`; koreksi test harness: `4544f27603d5fd2411ee979ed8cf849964c38792`.
+- Detail: `AUDIT_REFRESH_CALLBACK_GENERATION_V9.md`.
+
+### Tugas berikutnya — Checkpoint 67
+Audit lifecycle retry setelah state ERROR/STALE: pastikan refresh baru memulihkan LOADING lalu LOADED hanya setelah consumer berhasil menerima hasil, tidak ada snapshot lama yang keliru dianggap current, dan request yang gagal/queue kosong tidak mengubah status tanpa bukti. Periksa juga callback blocked/exception berulang dan shutdown saat polling dijadwalkan. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
