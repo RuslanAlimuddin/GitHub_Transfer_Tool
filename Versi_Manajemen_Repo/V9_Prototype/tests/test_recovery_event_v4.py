@@ -5,7 +5,7 @@ from dataclasses import FrozenInstanceError
 from engine_v9.recovery_event_v4 import (
     EventContractError, EventEnvelope, OperationSnapshot, ResourceSnapshot,
     canonical_envelope, envelope_from_dict, envelope_to_dict,
-    parse_canonical_envelope, replay_events,
+    parse_canonical_envelope, replay_events, _validate_resource_transition,
 )
 
 STAMP = "2026-12-11T00:00:00.000000Z"
