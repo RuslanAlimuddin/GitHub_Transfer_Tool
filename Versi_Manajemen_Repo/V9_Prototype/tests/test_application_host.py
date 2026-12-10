@@ -404,6 +404,21 @@ class ApplicationHostTests(unittest.TestCase):
         ).start()
         guard = host.guard
         journal = host.journal
+        checkpoint_calls = []
+        quarantine_calls = []
+        original_checkpoint = journal.checkpoint
+        original_quarantine = host.coordinator.quarantine_unresolved_on_shutdown
+
+        def counted_checkpoint():
+            checkpoint_calls.append("checkpoint")
+            return original_checkpoint()
+
+        def counted_quarantine(reason):
+            quarantine_calls.append(reason)
+            return original_quarantine(reason)
+
+        journal.checkpoint = counted_checkpoint
+        host.coordinator.quarantine_unresolved_on_shutdown = counted_quarantine
 
         with self.assertRaisesRegex(RuntimeError, "belum aman"):
             host.shutdown()
@@ -415,19 +430,32 @@ class ApplicationHostTests(unittest.TestCase):
         self.assertTrue(guard.is_held)
         self.assertNotIn(name, _ACTIVE)
         self.assertEqual(close_attempts, ["close"])
+        self.assertEqual(checkpoint_calls, ["checkpoint"])
+        self.assertEqual(len(quarantine_calls), 1)
 
-        # A new process may acquire after the first backend actually released
-        # the mutex. Retrying the old handle must not release the new owner.
-        competitor = SingleInstanceGuard(name, backend_factory=FakeMutexBackend).acquire()
-        self.addCleanup(competitor.close)
+        # ReleaseMutex already succeeded before CloseHandle failed. A second
+        # process may therefore acquire the mutex. It may open the same journal;
+        # the old host's retry must perform handle cleanup only, with no further
+        # journal/coordinator activity and no second ReleaseMutex.
+        competitor = ApplicationHost(
+            self.path,
+            guard_factory=lambda: SingleInstanceGuard(
+                name, backend_factory=FakeMutexBackend
+            ),
+        ).start()
+        self.assertTrue(competitor.is_ready)
+        self.assertIn(name, _ACTIVE)
         host.shutdown()
 
         self.assertEqual(host.state, HostState.STOPPED)
         self.assertIsNone(host.guard)
         self.assertIs(host.journal, journal)
         self.assertEqual(close_attempts, ["close", "close"])
-        self.assertTrue(competitor.is_held)
+        self.assertEqual(checkpoint_calls, ["checkpoint"])
+        self.assertEqual(len(quarantine_calls), 1)
+        self.assertTrue(competitor.guard.is_held)
         self.assertIn(name, _ACTIVE)
+        competitor.shutdown()
 
     def test_shutdown_retries_only_incomplete_phases_after_combined_failures(self):
         events = []
