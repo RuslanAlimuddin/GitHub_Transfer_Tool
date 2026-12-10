@@ -3249,3 +3249,15 @@ Addendum Checkpoint 94: CI Run 48655601132 menguji commit tes `93dfd8a88c1f2807d
 
 
 Addendum Checkpoint 95: CI terbaru Run 48657788493 selesai SUCCESS di Ubuntu dan Windows untuk commit source v5 `bf6f41ebebb8350d49b89fe6614fc084c78cb721`. Laporan rinci: `CHECKPOINT_95_EVENT_JOURNAL_V5.md`.
+
+
+## Checkpoint 96 — konsistensi status v5 dan kompatibilitas golden v4/v5
+
+- Laporan: `CHECKPOINT_96_V5_STATUS_GOLDEN_COMPATIBILITY.md`.
+- `terminal_result.metadata.status` kini harus konsisten dengan `after.state`; alias historis `SUCCESS` hanya dipetakan ke `SUCCEEDED`. Status tidak dikenal atau mismatch ditolak.
+- Ditambahkan golden canonical serialization v4 dan v5; tes memastikan representasi v4 tidak berubah.
+- Tes kompatibilitas memastikan reader/parser v4 menolak envelope v5 dan reader/parser v5 menolak envelope v4. Tidak ada konversi otomatis.
+- Source v4 tidak diubah. Tidak ada adapter durable, migrator, SQLite v3, atau integrasi workflow produksi.
+- Commit source+tes awal checkpoint: `7f0b266bd9db7773be1c5865a8f66a08a5e5b6f0`; Run [48658861709](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48658861709) berjalan untuk commit tersebut. Tes golden v4 tambahan kemudian ditambahkan pada `693d6a2f8380ba1ad6f31d6a7ff4f06f98ecf71b`; CI commit terbaru masih perlu diverifikasi.
+- Rancangan adapter hanya di atas kertas: unique constraint per operation untuk sequence/idempotency key, append compare-and-swap/serialisasi per operasi, append + projection atomik, serta penanganan retry berdasarkan canonical payload. Tidak menjanjikan exactly-once remote side effect.
+
