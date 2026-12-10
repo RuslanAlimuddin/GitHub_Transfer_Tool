@@ -3258,6 +3258,8 @@ Addendum Checkpoint 95: CI terbaru Run 48657788493 selesai SUCCESS di Ubuntu dan
 - Ditambahkan golden canonical serialization v4 dan v5; tes memastikan representasi v4 tidak berubah.
 - Tes kompatibilitas memastikan reader/parser v4 menolak envelope v5 dan reader/parser v5 menolak envelope v4. Tidak ada konversi otomatis.
 - Source v4 tidak diubah. Tidak ada adapter durable, migrator, SQLite v3, atau integrasi workflow produksi.
-- Commit source+tes awal checkpoint: `7f0b266bd9db7773be1c5865a8f66a08a5e5b6f0`; Run [48658861709](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48658861709) berjalan untuk commit tersebut. Tes golden v4 tambahan kemudian ditambahkan pada `693d6a2f8380ba1ad6f31d6a7ff4f06f98ecf71b`; CI commit terbaru masih perlu diverifikasi.
+- Commit source+tes awal: `7f0b266bd9db7773be1c5865a8f66a08a5e5b6f0`; Run 48658861709 selesai sukses di Ubuntu dan Windows. Commit final source+tes: `693d6a2f8380ba1ad6f31d6a7ff4f06f98ecf71b`; Run [48658971804](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48658971804) **SUCCESS** di Ubuntu dan Windows. Keduanya menjalankan compileall dan 501 tests; Ubuntu 2 skipped, Windows 0 skipped.
 - Rancangan adapter hanya di atas kertas: unique constraint per operation untuk sequence/idempotency key, append compare-and-swap/serialisasi per operasi, append + projection atomik, serta penanganan retry berdasarkan canonical payload. Tidak menjanjikan exactly-once remote side effect.
 
+
+Addendum Checkpoint 96: verifikasi log Run 48658971804 selesai. Ubuntu: 501 tests, 2 skipped, OK; Windows: 501 tests, 0 skipped, OK. Langkah compileall sukses pada kedua platform. HEAD branch setelah dokumentasi checkpoint: `569de3e8faa87667fc8ae251c90fac6c7fb89dcb`. Laporan: `CHECKPOINT_96_V5_STATUS_GOLDEN_COMPATIBILITY.md`.
