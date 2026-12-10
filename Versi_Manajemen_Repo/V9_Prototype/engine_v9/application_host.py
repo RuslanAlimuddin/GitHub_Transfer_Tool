@@ -87,6 +87,7 @@ class ApplicationHost:
             raise TypeError("guard_acquire_dispatcher harus callable.")
         self.guard_release_dispatcher = guard_release_dispatcher
         self.guard_acquire_dispatcher = guard_acquire_dispatcher
+        self.guard_owner_thread_id: int | None = None
         self.shutdown_timeout_seconds = float(shutdown_timeout_seconds)
         self.retention_days = retention_days
         self.state = HostState.NEW
@@ -158,7 +159,7 @@ class ApplicationHost:
                 self.guard_acquire_dispatcher(self.guard.acquire, self.shutdown_timeout_seconds)
             self._guard_acquired = True
             registered_owner = getattr(self.guard, "owner_thread_id", None)
-            dispatcher_owner = getattr(self.guard_acquire_dispatcher, "owner_thread_id", None)
+            dispatcher_owner = self.guard_owner_thread_id or getattr(self.guard_acquire_dispatcher, "owner_thread_id", None)
             self._guard_owner_thread_id = registered_owner or dispatcher_owner or get_ident()
             registered_owner = getattr(self.guard, "owner_thread_id", None)
             if registered_owner is not None and registered_owner != self._guard_owner_thread_id:
@@ -283,7 +284,7 @@ class ApplicationHost:
                     callback_lock = Lock()
                     callback_state = {"state": "PENDING", "error": None}
                     registered_owner = getattr(guard, "owner_thread_id", None)
-                    expected_owner = registered_owner if registered_owner is not None else owner_thread_id
+                    expected_owner = registered_owner if registered_owner is not None else (self.guard_owner_thread_id or owner_thread_id)
 
                     def release_on_owner_thread():
                         with callback_lock:
