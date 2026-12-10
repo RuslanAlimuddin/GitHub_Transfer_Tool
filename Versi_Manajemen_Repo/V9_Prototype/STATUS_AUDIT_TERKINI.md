@@ -3024,3 +3024,16 @@ Audit konsistensi hasil render adapter dan state controller pada retry beruntun:
 
 ### Tugas berikutnya — Checkpoint 72
 Audit kontrak refresh saat request beruntun/coalescing: pastikan hasil request lama, hasil tertukar, duplikat, dan request yang sudah digantikan tidak dapat mengubah current view, last-good result, atau refresh state. Cocokkan request_id pada service, queue, controller, dan render consumer; tambahkan tests deterministik untuk latest-request-wins. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 72 — latest-request-wins dan coalescing
+
+- Service menolak publikasi hasil worker aktif bila sudah ada request lebih baru; pending request di-coalesce menjadi yang terbaru; antrean hasil maksimal satu dan dibersihkan saat request baru masuk.
+- Controller kini mengonsumsi setiap request ID hanya sekali, memvalidasi ID positif dan monoton, serta menolak hasil lama/duplikat sebelum consumer dipanggil.
+- Ditemukan dan diperbaiki pula celah re-entrancy: callback render yang memulai refresh baru tidak dapat mengubah state baru dari LOADING menjadi LOADED/STALE/ERROR setelah callback kembali.
+- Tests baru mencakup queue result yang dibuang, duplicate success/error, ID tidak monoton, dan refresh baru dari callback.
+- CI Run [48576082445](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48576082445): Ubuntu 388 tests (387 pass, 1 skip), compileall sukses. Status Windows sedang diverifikasi.
+- Detail: `AUDIT_LATEST_REQUEST_WINS_V9.md`.
+
+### Tugas berikutnya — Checkpoint 73
+Audit integrasi end-to-end antara RecoveryDiagnosticsService, shutdown orchestrator, dan controller: pastikan stop admission, pending request discard, active snapshot completion, queue cleanup, dan deadline shutdown tidak dapat mempublikasikan atau merender hasil setelah close dimulai. Tambahkan deterministic tests untuk race refresh-vs-close dan timeout/retry shutdown. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
