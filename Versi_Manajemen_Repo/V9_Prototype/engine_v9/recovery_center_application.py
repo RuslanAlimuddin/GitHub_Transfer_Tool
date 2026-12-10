@@ -93,6 +93,18 @@ class RecoveryCenterApplication:
     def startup_cleanup_error_codes(self) -> tuple[str, ...]:
         return self._startup_cleanup_error_codes
 
+    def configure_owner_thread_dispatcher(self, dispatcher) -> None:
+        """Route native guard acquire/release through the Tk owner event loop."""
+        if get_ident() != self._ui_thread_id:
+            raise RuntimeError("Dispatcher owner hanya dapat dikonfigurasi dari thread UI.")
+        if self._state is not RecoveryCenterApplicationState.NEW:
+            raise RuntimeError("Dispatcher harus dikonfigurasi sebelum startup.")
+        dispatch = getattr(dispatcher, "dispatch", None)
+        if not callable(dispatch) or getattr(dispatcher, "owner_thread_id", None) != self._ui_thread_id:
+            raise TypeError("Dispatcher harus terikat pada thread UI saat ini.")
+        self._host.guard_acquire_dispatcher = dispatch
+        self._host.guard_release_dispatcher = dispatch
+
     def set_lifecycle_status_callback(self, callback: Callable[[str], object]) -> None:
         """Connect generic lifecycle feedback before startup, on the UI thread."""
         if get_ident() != self._ui_thread_id:
