@@ -171,7 +171,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
             [{"operation_id": str(uuid4()), "state": "LEASED",
               "last_stage": "lease", "remote_outcome": "not_started",
               "resources": [{"repository_key": "github-repo-id:42",
-                             "branch_name": "main\\nspoof", "recovery_state": "locked"}]}],
+                             "branch_name": "main" + chr(10) + "spoof", "recovery_state": "locked"}]}],
             [{"operation_id": str(uuid4()), "state": "LEASED",
               "last_stage": "lease", "remote_outcome": "not_started",
               "resources": []}],
