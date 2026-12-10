@@ -288,12 +288,15 @@ class AsyncDesktopBootstrap:
             if token is not None:
                 try:
                     self._root.after_cancel(token)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    self._after_cancel_errors.append(type(exc).__name__)
             self._destroy_after_terminal_cleanup()
             return
         if state is DesktopBootstrapState.STARTING:
             self._close_requested = True
+            # A close event is also an owner-thread admission point for work
+            # queued before an after() scheduling failure.
+            self._owner_dispatcher.drain(limit=16)
             worker = self._worker
             # A failed after() leaves no poll timer; a close event can safely
             # consume a result once the worker is confirmed terminated.
