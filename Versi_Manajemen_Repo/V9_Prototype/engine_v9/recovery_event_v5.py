@@ -23,6 +23,18 @@ EVENT_TYPES = frozenset({
     "terminal_result", "workflow_exception",
 })
 TERMINAL_STATES = frozenset({"SUCCEEDED", "FAILED", "CANCELLED", "PARTIAL", "RECONCILED"})
+# SUCCESS dipertahankan sebagai alias historis; selain alias ini status harus sama
+# persis dengan state snapshot agar metadata tidak dapat menyampaikan hasil berbeda.
+TERMINAL_STATUS_TO_STATE = {
+    "SUCCESS": "SUCCEEDED",
+    "SUCCEEDED": "SUCCEEDED",
+    "FAILED": "FAILED",
+    "CANCELLED": "CANCELLED",
+    "PARTIAL": "PARTIAL",
+    "UNCERTAIN": "UNCERTAIN",
+    "QUARANTINED": "QUARANTINED",
+    "RECONCILED": "RECONCILED",
+}
 ALLOWED_TRANSITIONS = {
     "PENDING": frozenset({"LEASED", "FAILED", "CANCELLED"}),
     "LEASED": frozenset({"MUTATION_STARTED", "FAILED", "CANCELLED"}),
@@ -308,6 +320,9 @@ def validate_event_semantics(event: EventEnvelope) -> None:
             raise EventContractError("terminal_result harus memperbarui last_stage sesuai stage.")
         if meta.keys() != {"status", "summary"} or not isinstance(meta["status"], str) or not isinstance(meta["summary"], str):
             raise EventContractError("terminal_result wajib memiliki status dan summary.")
+        mapped_status = TERMINAL_STATUS_TO_STATE.get(meta["status"])
+        if mapped_status is None or mapped_status != after.state:
+            raise EventContractError("terminal_result.metadata.status harus konsisten dengan after.state.")
         if before.state not in {"MUTATION_STARTED", "LEASED", "PENDING", "QUARANTINED", "UNCERTAIN"}:
             raise EventContractError("terminal_result tidak dapat mengikuti state ini.")
         if before.state in {"PENDING", "LEASED"}:
