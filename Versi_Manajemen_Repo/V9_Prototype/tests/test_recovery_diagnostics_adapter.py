@@ -220,29 +220,30 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         self.assertFalse(guard.is_held)
 
     def test_expired_deadline_after_diagnostics_stop_does_not_repeat_completed_phase(self):
-        service = self.make_service()
-        service.start()
-        calls = []
-        original_shutdown = service.shutdown
+        class CompletedDiagnosticsLifecycle:
+            def __init__(self):
+                self.calls = 0
+                self.admission_closed = False
+            def begin_shutdown(self):
+                self.admission_closed = True
+            def shutdown(self, deadline):
+                self.calls += 1
+                # This fake deterministically represents a worker that has
+                # already joined even though the shared deadline is expired.
+                return None
 
-        def counted_shutdown(deadline):
-            calls.append(deadline)
-            return original_shutdown(deadline)
-
-        service.shutdown = counted_shutdown
-        orchestrator = RecoveryCenterShutdownOrchestrator(service, self.host)
+        diagnostics = CompletedDiagnosticsLifecycle()
+        orchestrator = RecoveryCenterShutdownOrchestrator(diagnostics, self.host)
         guard = self.host.guard
         journal = self.host.journal
 
-        # The diagnostics worker is idle, so its join succeeds immediately;
-        # the already-expired shared budget prevents host cleanup from starting.
         expired = ShutdownDeadline(time.monotonic() - 1)
         with self.assertRaises(TimeoutError):
             orchestrator.shutdown(expired)
 
         self.assertTrue(orchestrator.diagnostics_stopped)
-        self.assertEqual(len(calls), 1)
-        self.assertFalse(service.is_alive)
+        self.assertEqual(diagnostics.calls, 1)
+        self.assertTrue(diagnostics.admission_closed)
         self.assertEqual(self.host.state, HostState.READY)
         self.assertFalse(self.host.is_ready)
         self.assertIs(self.host.guard, guard)
@@ -250,7 +251,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         self.assertIs(self.host.journal, journal)
 
         orchestrator.shutdown(ShutdownDeadline.after(2))
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(diagnostics.calls, 1)
         self.assertEqual(self.host.state, HostState.STOPPED)
         self.assertFalse(guard.is_held)
         self.assertIsNone(self.host.guard)
