@@ -33,4 +33,6 @@ Empat tes baru:
 - Tidak ada WAIT_ABANDONED karena backend tidak memakai WaitForSingleObject.
 
 ## Verifikasi
-CI harus selesai untuk commit kode/tes terbaru sebelum checkpoint dinyatakan final.
+- CI Run [48602268315](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48602268315) SUCCESS pada commit tes `8e214310fbce3667a68e51a8b9a7b4ccca644f5b`.
+- Ubuntu: 402 tests, 401 pass + 1 skip; Windows: 402 tests pass; compileall sukses pada kedua OS.
+- Setelah run tersebut, file test dirapikan untuk menghapus duplikasi blok `__main__`; empat test dispatcher yang relevan sudah berada di dalam `ApplicationHostTests` dan semuanya termasuk dalam hitungan 402. Perubahan tersebut hanya menghapus duplikasi tak terpakai, bukan mengubah isi test yang dieksekusi.
