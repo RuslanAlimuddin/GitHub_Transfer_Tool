@@ -3228,6 +3228,9 @@ Audit apakah kontrak event v4 memiliki transisi state yang lengkap dan dapat dic
 - Laporan: `CHECKPOINT_94_TRANSITION_REACHABILITY_AUDIT.md`; format: `CHECKPOINT_94_AUDIT_FORMAT.md`.
 - Temuan utama: PARTIAL reachable tetapi buntu; UNCERTAIN tidak reachable; MUTATION_STARTED→RECONCILED tidak konsisten antara semantik dan ALLOWED_TRANSITIONS; LEASED→QUARANTINED tercantum tetapi tidak punya jalur event semantik; terminal_result pra-mutasi memakai remote_outcome=known sedangkan workflow_exception pra-mutasi memakai not_started.
 - Tes deterministik matriks resource dan duplicate/idempotency ditambahkan di `tests/test_recovery_event_v4.py`.
-- Commit tes terbaru: `93dfd8a88c1f2807df814e6d8f9407d11027027c`; CI run masih berjalan saat catatan ini ditulis.
+- Commit tes terbaru: `93dfd8a88c1f2807df814e6d8f9407d11027027c`; CI Run [48655601132](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48655601132) SUCCESS: Ubuntu 462 tests (460 passed, 2 skipped), Windows 462/462 passed; compileall sukses di kedua OS.
 - Status kontrak: PERLU PERBAIKAN; jangan integrasikan ke SQLite v3/produksi. Semantik PARTIAL/UNCERTAIN dan outcome pra-mutasi perlu keputusan sebelum perbaikan kode.
 - Tidak ada perubahan source engine, SQLite v3, main, V8, workflow produksi, transport GitHub nyata, recovery mutatif, atau force-kill worker.
+
+
+Addendum Checkpoint 94: CI Run 48655601132 menguji commit tes `93dfd8a88c1f2807df814e6d8f9407d11027027c`. Tiga tes matriks baru terdeteksi lulus di kedua platform. Laporan lengkap diperbarui pada `CHECKPOINT_94_TRANSITION_REACHABILITY_AUDIT.md`. Temuan semantik tetap terbuka; status kontrak tetap PERLU PERBAIKAN.
