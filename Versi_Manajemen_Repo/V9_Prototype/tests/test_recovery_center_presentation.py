@@ -20,6 +20,7 @@ def make_report(**changes):
         "unresolved_operations": (),
         "quarantined_resources": (),
         "next_action": "NO_RECOVERY_ACTION_REQUIRED",
+        "snapshot_at_utc": "2026-12-01T00:00:00+00:00",
     }
     values.update(changes)
     return RecoveryDiagnosticReport(**values)
@@ -102,6 +103,20 @@ class RecoveryCenterPresentationTests(unittest.TestCase):
         self.assertEqual(view.empty_state_message, "")
         self.assertEqual(view.journal_status_label, "Tidak tersedia atau gagal dibaca")
         self.assertEqual(view.available_actions, ())
+
+    def test_ready_and_safe_mode_are_distinct_states(self):
+        view = build_recovery_center_view(make_report(
+            host_state="ready",
+            safe_mode=True,
+            safe_reason_code="SAFE_MODE_ACTIVE",
+        ))
+        self.assertEqual(view.host_state_label, "Siap")
+        self.assertTrue(any(b.code == "SAFE_MODE_ACTIVE" for b in view.banners))
+        self.assertIn("Pengamanan aktif", view.footer_guidance)
+
+    def test_snapshot_timestamp_is_preserved_in_view(self):
+        view = build_recovery_center_view(make_report())
+        self.assertEqual(view.snapshot_at_utc, "2026-12-01T00:00:00+00:00")
 
     def test_empty_recovery_state_and_non_ready_host_are_explained(self):
         view = build_recovery_center_view(make_report(
