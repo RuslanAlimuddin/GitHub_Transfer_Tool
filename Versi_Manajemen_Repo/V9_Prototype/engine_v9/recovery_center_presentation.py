@@ -61,6 +61,8 @@ class RecoveryCenterView:
     coordinator_snapshot_at_utc: str | None = None
     consistency_kind: str = "BEST_EFFORT_NON_ATOMIC"
     snapshot_skew_ms: float | None = None
+    cross_source_status: str = "UNKNOWN"
+    consistency_warnings: Tuple[str, ...] = ()
 
 
 _HOST_LABELS = {
@@ -186,6 +188,19 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
             report.journal_error_code,
         ))
 
+    if report.cross_source_status == "MISMATCH":
+        banners.append(RecoveryCenterBanner(
+            "warning", "Status journal dan coordinator berbeda",
+            "Pasangan operasi/resource tidak cocok pada dua snapshot. Kedua sumber bersifat non-atomik; jangan menganggap salah satunya pasti benar. Periksa secara manual dan jangan melakukan perubahan otomatis.",
+            "CROSS_SOURCE_MISMATCH",
+        ))
+    elif report.cross_source_status != "CONSISTENT":
+        banners.append(RecoveryCenterBanner(
+            "warning", "Konsistensi lintas sumber belum dapat dipastikan",
+            "Satu atau lebih sumber tidak tersedia atau tidak valid. Tidak ada kesimpulan bahwa status operasi dan resource cocok. Pertahankan mutasi dalam keadaan nonaktif.",
+            "CROSS_SOURCE_UNKNOWN",
+        ))
+
     if report.journal_available:
         journal_label = "Tersedia dan dapat dibaca"
     elif report.journal_error_code == "JOURNAL_NOT_ATTACHED":
@@ -226,6 +241,8 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
         coordinator_snapshot_at_utc=report.coordinator_snapshot_at_utc,
         consistency_kind=report.consistency_kind,
         snapshot_skew_ms=report.snapshot_skew_ms,
+        cross_source_status=report.cross_source_status,
+        consistency_warnings=report.consistency_warnings,
         read_only=True,
         host_state_label=_HOST_LABELS.get(report.host_state, "Status aplikasi tidak dikenali"),
         banners=tuple(banners),

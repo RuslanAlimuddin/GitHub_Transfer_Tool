@@ -31,6 +31,8 @@ def make_report(**changes):
         "coordinator_snapshot_at_utc": "2026-12-01T00:00:00+00:00",
         "consistency_kind": "BEST_EFFORT_NON_ATOMIC",
         "snapshot_skew_ms": 0.5,
+        "cross_source_status": "CONSISTENT",
+        "consistency_warnings": (),
     }
     values.update(changes)
     return RecoveryDiagnosticReport(**values)
@@ -211,6 +213,34 @@ class RecoveryCenterPresentationTests(unittest.TestCase):
     def test_rejects_non_diagnostics_input(self):
         with self.assertRaises(TypeError):
             build_recovery_center_view({"safe_mode": True})
+
+    def test_cross_source_mismatch_is_a_read_only_warning(self):
+        report = make_report(
+            cross_source_status="MISMATCH",
+            consistency_warnings=(
+                "JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED",
+                "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
+            ),
+        )
+        view = build_recovery_center_view(report)
+        self.assertEqual(view.cross_source_status, "MISMATCH")
+        self.assertEqual(view.consistency_warnings, report.consistency_warnings)
+        warning = next(item for item in view.banners if item.code == "CROSS_SOURCE_MISMATCH")
+        self.assertEqual(warning.severity, "warning")
+        self.assertIn("jangan menganggap salah satunya pasti benar", warning.message)
+        self.assertTrue(view.read_only)
+        self.assertEqual(view.available_actions, ())
+
+    def test_cross_source_unknown_is_not_presented_as_consistent(self):
+        view = build_recovery_center_view(make_report(
+            cross_source_status="UNKNOWN",
+            consistency_warnings=("CROSS_SOURCE_COMPARISON_UNAVAILABLE",),
+        ))
+        warning = next(item for item in view.banners if item.code == "CROSS_SOURCE_UNKNOWN")
+        self.assertEqual(warning.severity, "warning")
+        self.assertIn("belum dapat dipastikan", warning.title.lower())
+        self.assertEqual(view.cross_source_status, "UNKNOWN")
+        self.assertEqual(view.available_actions, ())
 
 
 if __name__ == "__main__":
