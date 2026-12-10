@@ -88,6 +88,12 @@ class SingleInstanceGuard:
         self._backend_factory = backend_factory or _WindowsMutexBackend
         self._backend = None
         self._ownership_uncertain = False
+        self._owner_thread_id = None
+
+    @property
+    def owner_thread_id(self) -> int | None:
+        """Thread identity that acquired the current backend, if any."""
+        return self._owner_thread_id
 
     @property
     def is_held(self) -> bool:
@@ -104,7 +110,12 @@ class SingleInstanceGuard:
     def acquire(self) -> "SingleInstanceGuard":
         if self._backend is not None:
             raise RuntimeError("Guard ini sudah diakuisisi.")
-        self._backend = self._backend_factory(self.name)
+        backend = self._backend_factory(self.name)
+        # Register only after backend acquisition succeeds. Native Windows
+        # mutex ownership is thread-affine; the host uses this identity to
+        # validate dispatcher delivery before invoking backend.close().
+        self._backend = backend
+        self._owner_thread_id = threading.get_ident()
         return self
 
     def close(self) -> None:
@@ -119,6 +130,7 @@ class SingleInstanceGuard:
             raise
         else:
             self._backend = None
+            self._owner_thread_id = None
             self._ownership_uncertain = False
 
     def __enter__(self) -> "SingleInstanceGuard":
