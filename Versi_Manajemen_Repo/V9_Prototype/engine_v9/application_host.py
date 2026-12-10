@@ -254,10 +254,18 @@ class ApplicationHost:
                     timeout = deadline.remaining() if deadline is not None else self.shutdown_timeout_seconds
                     if timeout <= 0:
                         raise TimeoutError("Waktu dispatch guard habis; guard dipertahankan.")
-                    # Dispatcher must execute on the acquiring thread and return
-                    # only after callback completion. Failure is ambiguous:
-                    # retain the exact guard for an explicit retry.
-                    self.guard_release_dispatcher(guard.close, timeout)
+                    # Dispatcher must execute on the acquiring thread, cancel
+                    # a still-pending callback on timeout, and return only after
+                    # callback completion. Never trust a bare dispatcher return.
+                    completed = []
+                    def release_on_owner_thread():
+                        guard.close()
+                        completed.append(True)
+                    self.guard_release_dispatcher(release_on_owner_thread, timeout)
+                    if not completed:
+                        raise RuntimeError(
+                            "Dispatcher kembali tanpa mengonfirmasi guard.close()."
+                        )
             self.guard = None
             self._guard_acquired = False
 
