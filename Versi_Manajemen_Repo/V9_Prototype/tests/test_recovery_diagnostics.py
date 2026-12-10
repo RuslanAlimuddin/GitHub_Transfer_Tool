@@ -363,7 +363,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
     def test_unresolved_journal_resource_without_active_or_quarantine_is_mismatch(self):
         self._add_operation("LEASED", "github-repo-id:orphan-journal", "main")
         report = RecoveryDiagnostics(self.host).snapshot()
-        self.assertEqual(report.cross_source_status, "MISMATCH")
+        self.assertEqual(report.cross_source_status, "MISMATCH", report.consistency_warnings)
         self.assertIn("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED", report.consistency_warnings)
         self.assertEqual(report.next_action, "MANUAL_RECONCILIATION_REQUIRED")
 
@@ -373,7 +373,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         lease = self.coordinator.acquire(operation_id, [resource])
         self.coordinator.quarantine(lease, "test quarantine", "copy")
         report = RecoveryDiagnostics(self.host).snapshot()
-        self.assertEqual(report.cross_source_status, "MISMATCH")
+        self.assertEqual(report.cross_source_status, "MISMATCH", report.consistency_warnings)
         self.assertIn(
             "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
             report.consistency_warnings,
@@ -397,7 +397,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         ])
         self.coordinator.quarantine(quarantine_lease, "test quarantine", "copy")
         quarantine_report = RecoveryDiagnostics(self.host).snapshot()
-        self.assertEqual(quarantine_report.cross_source_status, "CONSISTENT")
+        self.assertEqual(quarantine_report.cross_source_status, "CONSISTENT", quarantine_report.consistency_warnings)
         self.assertEqual(quarantine_report.consistency_warnings, ())
 
     def test_failed_source_makes_cross_source_status_unknown_not_consistent(self):
@@ -539,7 +539,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.coordinator.snapshot_for_diagnostics = oversized
         report = RecoveryDiagnostics(self.host).snapshot()
         self.assertEqual(report.cross_source_status, "UNKNOWN")
-        self.assertIn("COORDINATOR_PAIR_SNAPSHOT_INVALID", report.consistency_warnings)
+        self.assertIn("COORDINATOR_RESOURCE_SNAPSHOT_INVALID", report.consistency_warnings)
 
     def test_journal_invalid_and_coordinator_invalid_warning_order_is_stable(self):
         self.host.journal.list_unresolved_operations_snapshot = lambda: [{"broken": True}]
@@ -552,6 +552,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         report = RecoveryDiagnostics(self.host).snapshot()
         self.assertEqual(report.cross_source_status, "UNKNOWN")
         self.assertEqual(report.consistency_warnings, (
+            "JOURNAL_SNAPSHOT_UNAVAILABLE",
             "COORDINATOR_PAIR_SNAPSHOT_INVALID",
             "JOURNAL_SNAPSHOT_INVALID",
             "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
