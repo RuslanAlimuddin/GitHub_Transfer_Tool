@@ -248,5 +248,35 @@ class RecoveryEventV4Tests(unittest.TestCase):
 
 
 
+    def test_remote_outcome_cannot_regress(self):
+        initial = snap("MUTATION_STARTED", "unknown", "copy", "quarantined")
+        created = event(1, "operation_created", snap(), snap())
+        # Build a valid first mutation stream, then tamper the next snapshot.
+        pending = snap()
+        leased = snap("LEASED", "not_started", "lease")
+        mutating = snap("MUTATION_STARTED", "unknown", "copy", "quarantined")
+        path = [
+            event(1, "operation_created", pending, pending),
+            event(2, "lease_acquired", pending, leased, (("lease_id", "lease-1"),), "lease"),
+            event(3, "mutation_boundary", leased, mutating,
+                  (("lease_id", "lease-1"), ("stage", "copy")), "copy"),
+        ]
+        regressed = snap("MUTATION_STARTED", "not_started", "copy-again", "quarantined")
+        altered = event(4, "mutation_boundary", mutating, regressed,
+                        (("lease_id", "lease-1"), ("stage", "copy-again")), "copy-again")
+        with self.assertRaisesRegex(EventContractError, "remote_outcome"):
+            replay_events(pending, path + [altered])
+
+    def test_non_creation_event_requires_nonempty_stage(self):
+        initial = snap()
+        with self.assertRaisesRegex(EventContractError, "stage wajib nonkosong"):
+            event(2, "lease_acquired", initial, initial, (("lease_id", "lease"),), "")
+
+    def test_snapshot_rejects_non_resource_members(self):
+        with self.assertRaisesRegex(EventContractError, "ResourceSnapshot"):
+            OperationSnapshot("PENDING", "not_started", "", (object(),))
+
+
+
 if __name__ == "__main__":
     unittest.main()
