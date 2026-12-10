@@ -2902,4 +2902,5 @@ Baca `AUDIT_UNKNOWN_REDAKSI_PAYLOAD_V9.md`.
 - Regression test tambahan membalik urutan pasangan/proyeksi; status dan warning tetap deterministik serta overlay tidak menghasilkan owner-conflict warning.
 - Tidak ditemukan defect algoritme produksi pada skenario ini; perubahan kode dibatasi pada test dan dokumentasi.
 - Detail: `AUDIT_OVERLAY_UNKNOWN_V9.md`.
-- Verifikasi CI dan SHA final dicatat setelah workflow selesai.
+- CI Run [48540797290](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48540797290) SUCCESS: Ubuntu 346 tests (345 passed, 1 skipped), Windows 346/346 passed; compileall sukses pada kedua OS.
+- Commit final Checkpoint 63: `0bdd64274ec7baa8e2d16cbb7b6ec95a9eaf980d`.
