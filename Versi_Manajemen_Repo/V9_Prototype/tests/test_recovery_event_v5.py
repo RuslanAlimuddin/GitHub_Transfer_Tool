@@ -650,5 +650,97 @@ class RecoveryEventV5Tests(unittest.TestCase):
                     replay_events(initial, events, expected_event_count=invalid)
 
 
+    def test_replay_accepts_non_repeatable_single_pass_iterable(self):
+        initial, events = happy_path()
+
+        class SinglePass:
+            def __init__(self, values):
+                self.values = values
+                self.iter_calls = 0
+
+            def __iter__(self):
+                self.iter_calls += 1
+                if self.iter_calls > 1:
+                    raise AssertionError("iterable dibaca lebih dari sekali")
+                return iter(self.values)
+
+        stream = SinglePass(events)
+        result = replay_events(initial, stream, expected_event_count=4)
+        self.assertEqual(result.event_count, 4)
+        self.assertEqual(stream.iter_calls, 1)
+
+    def test_replay_rejects_current_snapshot_with_untrusted_equality(self):
+        initial, events = happy_path()
+
+        class HostileSnapshot(OperationSnapshot):
+            def __eq__(self, other):
+                raise RuntimeError("equality must not run")
+
+        hostile = HostileSnapshot(
+            state="SUCCEEDED", remote_outcome="known", last_stage="complete",
+            resources=events[-1].after.resources,
+        )
+        with self.assertRaisesRegex(EventContractError, "Current snapshot"):
+            replay_events(initial, events, current=hostile)
+
+    def test_replay_rejects_event_subclass_before_custom_equality(self):
+        initial, events = happy_path()
+
+        class HostileEvent(EventEnvelope):
+            def __eq__(self, other):
+                raise RuntimeError("equality must not run")
+
+        original = events[0]
+        hostile = HostileEvent(
+            operation_id=original.operation_id,
+            sequence_no=original.sequence_no,
+            idempotency_key=original.idempotency_key,
+            event_type=original.event_type,
+            stage=original.stage,
+            created_at_utc=original.created_at_utc,
+            before=original.before,
+            after=original.after,
+            metadata=original.metadata,
+        )
+        with self.assertRaisesRegex(EventContractError, "konkret"):
+            replay_events(initial, [hostile])
+
+    def test_replay_rejects_initial_snapshot_subclass(self):
+        initial, events = happy_path()
+
+        class HostileSnapshot(OperationSnapshot):
+            def __eq__(self, other):
+                raise RuntimeError("equality must not run")
+
+        hostile = HostileSnapshot(
+            state=initial.state, remote_outcome=initial.remote_outcome,
+            last_stage=initial.last_stage, resources=initial.resources,
+        )
+        with self.assertRaisesRegex(EventContractError, "Initial snapshot"):
+            replay_events(hostile, events)
+
+    def test_replay_rejects_extreme_sequence_number_without_numeric_work(self):
+        initial, events = happy_path()
+        extreme = EventEnvelope(
+            operation_id=events[0].operation_id,
+            sequence_no=10 ** 10000,
+            idempotency_key="extreme-sequence",
+            event_type="operation_created", stage="", created_at_utc=STAMP,
+            before=initial, after=initial, metadata=(),
+        )
+        with self.assertRaisesRegex(EventContractError, "Sequence"):
+            replay_events(initial, [extreme])
+
+    def test_replay_current_mismatch_does_not_mutate_snapshots(self):
+        initial, events = happy_path()
+        before_state = initial.state
+        before_after_state = events[-1].after.state
+        stale = snap("QUARANTINED", "unknown", "stale", "quarantined")
+        with self.assertRaisesRegex(EventContractError, "read-only mismatch"):
+            replay_events(initial, events, current=stale)
+        self.assertEqual(initial.state, before_state)
+        self.assertEqual(events[-1].after.state, before_after_state)
+
+
 if __name__ == "__main__":
     unittest.main()
