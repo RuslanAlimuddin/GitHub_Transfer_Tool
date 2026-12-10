@@ -44,6 +44,7 @@ class RecoveryCenterOperation:
 @dataclass(frozen=True)
 class RecoveryCenterView:
     contract_version: int
+    snapshot_at_utc: str
     read_only: bool
     host_state_label: str
     banners: Tuple[RecoveryCenterBanner, ...]
@@ -211,6 +212,7 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
 
     return RecoveryCenterView(
         contract_version=1,
+        snapshot_at_utc=report.snapshot_at_utc,
         read_only=True,
         host_state_label=_HOST_LABELS.get(report.host_state, "Status aplikasi tidak dikenali"),
         banners=tuple(banners),
