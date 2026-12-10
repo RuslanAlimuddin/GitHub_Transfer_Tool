@@ -97,6 +97,10 @@ class RecoveryCenterTkController:
         self._state = RecoveryCenterControllerState.RUNNING
         self._shutdown_results = Queue(maxsize=1)
         self._shutdown_thread = None
+        self._shutdown_terminal_result = None
+        self._shutdown_error_code = "NONE"
+        self._shutdown_scheduler_errors = []
+        self._shutdown_after_cancel_errors = []
 
     @property
     def state(self) -> RecoveryCenterControllerState:
@@ -117,6 +121,18 @@ class RecoveryCenterTkController:
     @property
     def shutdown_after_id(self):
         return self._shutdown_after_id
+
+    @property
+    def shutdown_worker_liveness(self):
+        worker = self._shutdown_thread
+        return {"thread_present": worker is not None,
+                "alive": bool(worker is not None and worker.is_alive()),
+                "result_ready": not self._shutdown_results.empty(),
+                "state": self._state.value,
+                "terminal_success": bool(self._shutdown_terminal_result is not None and self._shutdown_terminal_result.success),
+                "error_code": self._shutdown_error_code,
+                "scheduler_errors": tuple(self._shutdown_scheduler_errors),
+                "after_cancel_errors": tuple(self._shutdown_after_cancel_errors)}
 
     def _assert_main_thread(self) -> None:
         if get_ident() != self._main_thread_id:
@@ -272,15 +288,24 @@ class RecoveryCenterTkController:
         if self._state is RecoveryCenterControllerState.CLOSED:
             return
         if self._state is RecoveryCenterControllerState.CLOSING:
+            self.observe_shutdown()
             return
+        if self._state is RecoveryCenterControllerState.CLOSE_BLOCKED:
+            worker = self._shutdown_thread
+            if worker is not None and worker.is_alive():
+                self._state = RecoveryCenterControllerState.CLOSING
+                self.observe_shutdown()
+                return
+            if self._shutdown_terminal_result is not None and self._shutdown_terminal_result.success:
+                self.observe_shutdown()
+                return
         self._state = RecoveryCenterControllerState.CLOSING
         self._refresh_state = RecoveryCenterRefreshState.CLOSING
         try:
-            # Close admission synchronously before cancelling timers or starting
-            # the shutdown worker. This call is non-blocking and touches no Tk.
             self._orchestrator.begin_shutdown()
         except BaseException:
             self._state = RecoveryCenterControllerState.CLOSE_BLOCKED
+            self._shutdown_error_code = "SHUTDOWN_ADMISSION_FAILED"
             self._on_shutdown_blocked(
                 "Penutupan belum aman. Resources dan guard dipertahankan; coba tutup kembali."
             )
@@ -288,6 +313,7 @@ class RecoveryCenterTkController:
         self.cancel_polling()
         deadline = ShutdownDeadline.after(timeout_seconds)
         self._shutdown_results = Queue(maxsize=1)
+        self._shutdown_terminal_result = None
 
         def run_shutdown():
             try:
@@ -296,19 +322,31 @@ class RecoveryCenterTkController:
                 result = _ShutdownResult(False, type(exc).__name__)
             else:
                 result = _ShutdownResult(True, "NONE")
-            # One worker produces one result; the bounded queue cannot grow.
             self._shutdown_results.put_nowait(result)
 
-        self._shutdown_thread = self._thread_factory(
-            target=run_shutdown,
-            name="V9RecoveryCenterShutdown",
-            daemon=True,
-        )
-        self._shutdown_thread.start()
+        try:
+            self._shutdown_thread = self._thread_factory(
+                target=run_shutdown,
+                name="V9RecoveryCenterShutdown",
+                daemon=True,
+            )
+            self._shutdown_thread.start()
+        except BaseException as exc:
+            self._shutdown_error_code = "SHUTDOWN_WORKER_START_FAILED:" + type(exc).__name__
+            worker = self._shutdown_thread
+            if worker is None or not worker.is_alive():
+                self._shutdown_thread = None
+                self._state = RecoveryCenterControllerState.CLOSE_BLOCKED
+                self._on_shutdown_blocked(
+                    "Penutupan belum aman. Resources dan guard dipertahankan; coba tutup kembali."
+                )
+                return
         self._schedule_shutdown_poll()
 
     def _schedule_shutdown_poll(self) -> None:
-        if self._shutdown_after_id is None:
+        if self._state is not RecoveryCenterControllerState.CLOSING or self._shutdown_after_id is not None:
+            return
+        try:
             token_holder = []
             token = self._scheduler.after(
                 self._shutdown_poll_interval_ms,
@@ -316,26 +354,86 @@ class RecoveryCenterTkController:
             )
             token_holder.append(token)
             self._shutdown_after_id = token
+        except BaseException as exc:
+            self._shutdown_error_code = "SHUTDOWN_AFTER_FAILED:" + type(exc).__name__
+            self._shutdown_scheduler_errors.append(type(exc).__name__)
 
     def _poll_shutdown(self, scheduled_token) -> None:
         self._assert_main_thread()
-        self._on_owner_dispatch()
+        if self._state is RecoveryCenterControllerState.CLOSED:
+            return
         if self._shutdown_after_id != scheduled_token:
             return
         self._shutdown_after_id = None
-        if self._state is not RecoveryCenterControllerState.CLOSING:
+        self.observe_shutdown()
+
+    def observe_shutdown(self) -> None:
+        """Owner-thread observation/retry point; never starts a second worker."""
+        self._assert_main_thread()
+        if self._state is RecoveryCenterControllerState.CLOSED:
             return
         try:
-            result = self._shutdown_results.get_nowait()
-        except Empty:
+            self._on_owner_dispatch()
+        except BaseException:
+            self._shutdown_error_code = "OWNER_DISPATCH_DRAIN_FAILED"
+            self._state = RecoveryCenterControllerState.CLOSE_BLOCKED
+            self._on_shutdown_blocked(
+                "Penutupan belum aman. Resources dan guard dipertahankan; coba tutup kembali."
+            )
+            return
+
+        worker = self._shutdown_thread
+        if worker is not None and worker.is_alive():
+            self._state = RecoveryCenterControllerState.CLOSING
             self._schedule_shutdown_poll()
             return
-        if result.success:
+
+        if worker is not None:
+            try:
+                self._shutdown_terminal_result = self._shutdown_results.get_nowait()
+            except Empty:
+                self._shutdown_thread = None
+                self._shutdown_error_code = "SHUTDOWN_WORKER_EXITED_WITHOUT_RESULT"
+                self._state = RecoveryCenterControllerState.CLOSE_BLOCKED
+                self._on_shutdown_blocked(
+                    "Penutupan belum aman. Resources dan guard dipertahankan; coba tutup kembali."
+                )
+                return
+            self._shutdown_thread = None
+
+        result = self._shutdown_terminal_result
+        if result is None:
+            self._state = RecoveryCenterControllerState.CLOSE_BLOCKED
+            self._shutdown_error_code = "SHUTDOWN_RESULT_MISSING"
+            self._on_shutdown_blocked(
+                "Penutupan belum aman. Resources dan guard dipertahankan; coba tutup kembali."
+            )
+            return
+        if not result.success:
+            self._state = RecoveryCenterControllerState.CLOSE_BLOCKED
+            self._shutdown_error_code = "SHUTDOWN_FAILED:" + result.error_code
+            self._shutdown_terminal_result = None
+            self._on_shutdown_blocked(
+                "Penutupan belum aman. Resources dan guard dipertahankan; coba tutup kembali."
+            )
+            return
+
+        dispatcher = getattr(self._on_owner_dispatch, "__self__", None)
+        if dispatcher is not None and (
+            getattr(dispatcher, "pending_count", 0) or getattr(dispatcher, "running_count", 0)
+        ):
+            self._state = RecoveryCenterControllerState.CLOSING
+            self._schedule_shutdown_poll()
+            return
+        try:
             self._state = RecoveryCenterControllerState.CLOSED
             self._refresh_state = RecoveryCenterRefreshState.CLOSED
             self._on_destroy()
+        except BaseException:
+            self._state = RecoveryCenterControllerState.CLOSE_BLOCKED
+            self._refresh_state = RecoveryCenterRefreshState.CLOSING
+            self._shutdown_error_code = "FINAL_DISPOSAL_BLOCKED"
+            self._on_shutdown_blocked(
+                "Penutupan belum aman. Resources dan guard dipertahankan; coba tutup kembali."
+            )
             return
-        self._state = RecoveryCenterControllerState.CLOSE_BLOCKED
-        # Never forward exception text, paths, SQL, or credentials to the UI.
-        self._on_shutdown_blocked("Penutupan belum aman. Resources dan guard dipertahankan; coba tutup kembali.")
-
