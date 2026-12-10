@@ -104,7 +104,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
             {
                 "contract_version", "host_state", "safe_mode", "safe_reason_code",
                 "journal_available", "journal_error_code", "unresolved_operations",
-                "quarantined_resources", "next_action",
+                "quarantined_resources", "next_action", "snapshot_at_utc",
             },
         )
         self.assertEqual(
@@ -121,6 +121,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         ):
             report = RecoveryDiagnostics(self.host).snapshot()
         self.assertTrue(report.journal_available)
+        self.assertTrue(report.snapshot_at_utc.endswith("+00:00"))
         self.assertEqual(len(report.unresolved_operations), 1)
         self.assertEqual(report.unresolved_operations[0].resources[0].branch_name, "main")
 
@@ -132,6 +133,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         report = RecoveryDiagnostics(self.host).snapshot()
         self.assertEqual(before, self.coordinator.snapshot())
         self.assertTrue(report.safe_mode)
+        self.assertEqual(report.host_state, "ready")
         self.assertEqual(report.safe_reason_code, "SAFE_MODE_ACTIVE")
         self.assertEqual(report.next_action, "STOP_MUTATIONS_AND_INSPECT_RECOVERY")
         self.assertNotIn("PRIVATE_EXCEPTION_TEXT", json.dumps(report.to_dict()))
