@@ -251,41 +251,47 @@ class RecoveryDiagnostics:
 
         # Cross-source comparison is deliberately best-effort. Each source has
         # already released its own lock/transaction; this is not an atomic view.
-        # Missing or malformed source data means UNKNOWN, never an inferred match.
+        # Match operation_id + repository + branch, not resource alone: another
+        # operation touching the same branch must not mask a missing journal pair.
         consistency_warnings: list[str] = []
         cross_source_status = "UNKNOWN"
-        coordinator_resources_valid = True
-        active_resources: set[tuple[str, str]] = set()
-        quarantined_resources: set[tuple[str, str]] = set()
-        raw_active = coordinator.get("active_resources", ())
-        if (not isinstance(raw_active, (list, tuple))
-                or len(raw_active) > _MAX_QUARANTINED_RESOURCES):
-            coordinator_resources_valid = False
-        else:
-            for resource in raw_active:
-                try:
-                    safe = self._safe_resource(
-                        resource.repository_key, resource.branch_name, "locked"
-                    )
-                except (AttributeError, TypeError):
-                    safe = None
-                if safe is None:
-                    coordinator_resources_valid = False
-                    break
-                active_resources.add((safe.repository_key, safe.branch_name))
+        coordinator_pairs_valid = True
 
-        if coordinator_resources_valid:
-            quarantined_resources = {
-                (item.repository_key, item.branch_name) for item in quarantined
-            }
+        def coordinator_pairs(field: str) -> set[tuple[str, str, str]]:
+            nonlocal coordinator_pairs_valid
+            raw = coordinator.get(field)
+            if not isinstance(raw, (list, tuple)) or len(raw) > _MAX_QUARANTINED_RESOURCES:
+                coordinator_pairs_valid = False
+                return set()
+            pairs: set[tuple[str, str, str]] = set()
+            for row in raw:
+                if not isinstance(row, (list, tuple)) or len(row) != 3:
+                    coordinator_pairs_valid = False
+                    break
+                operation_id, repository_key, branch_name = row
+                try:
+                    operation_id = str(UUID(operation_id))
+                except (ValueError, TypeError, AttributeError):
+                    coordinator_pairs_valid = False
+                    break
+                safe = self._safe_resource(repository_key, branch_name, "locked")
+                if safe is None:
+                    coordinator_pairs_valid = False
+                    break
+                pairs.add((operation_id, safe.repository_key, safe.branch_name))
+            return pairs
+
+        active_pairs = coordinator_pairs("active_operation_resources")
+        quarantine_pairs = coordinator_pairs("quarantined_operation_resources")
+        if coordinator_pairs_valid:
             if journal_available and coordinator_snapshot_valid:
-                journal_resources = {
-                    (resource.repository_key, resource.branch_name)
+                journal_pairs = {
+                    (operation.operation_id, resource.repository_key, resource.branch_name)
                     for operation in operations
                     for resource in operation.resources
                 }
-                missing_coordinator = journal_resources - active_resources - quarantined_resources
-                orphan_quarantine = quarantined_resources - journal_resources
+                missing_coordinator = journal_pairs - active_pairs - quarantine_pairs
+                orphan_quarantine = quarantine_pairs - journal_pairs
                 if missing_coordinator:
                     consistency_warnings.append("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED")
                 if orphan_quarantine:

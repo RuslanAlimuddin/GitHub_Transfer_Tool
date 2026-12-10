@@ -422,6 +422,24 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertIn(("github-repo-id:active-readonly", "main"),
                       {(x.repository_key, x.branch_name) for x in self.coordinator.snapshot_for_diagnostics()["active_resources"]})
 
+    def test_same_resource_owned_by_different_operation_does_not_form_a_pair(self):
+        journal_operation_id = self._add_operation(
+            "LEASED", "github-repo-id:shared-resource", "main"
+        )
+        coordinator_operation_id = uuid4()
+        self.assertNotEqual(journal_operation_id, coordinator_operation_id)
+        lease = self.coordinator.acquire(coordinator_operation_id, [
+            BranchResource("github-repo-id:shared-resource", "main")
+        ])
+        self.coordinator.quarantine(lease, "different operation", "copy")
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "MISMATCH")
+        self.assertIn("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED", report.consistency_warnings)
+        self.assertIn(
+            "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
+            report.consistency_warnings,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

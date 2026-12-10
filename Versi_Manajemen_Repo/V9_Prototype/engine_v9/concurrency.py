@@ -321,6 +321,16 @@ class ConcurrencyCoordinator:
                 # Both collections are immutable and captured under this lock.
                 "active_resources": tuple(sorted(self._owners)),
                 "quarantined_resources": tuple(sorted(self._quarantine)),
+                # Correlate resource observations to their owning operation. A
+                # resource-only match could hide a stale journal row for another op.
+                "active_operation_resources": tuple(sorted(
+                    (str(lease.operation_id), resource.repository_key, resource.branch_name)
+                    for resource, lease in self._owners.items()
+                )),
+                "quarantined_operation_resources": tuple(sorted(
+                    (str(record.operation_id), resource.repository_key, resource.branch_name)
+                    for resource, record in self._quarantine.items()
+                )),
             }
 
     def snapshot(self):
