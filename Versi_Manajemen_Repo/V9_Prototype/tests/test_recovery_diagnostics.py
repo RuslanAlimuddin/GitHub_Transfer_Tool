@@ -221,7 +221,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
 
     def test_diagnostics_rejects_oversized_quarantine_snapshot_fail_closed(self):
         from engine_v9.recovery_diagnostics import _MAX_QUARANTINED_RESOURCES
-        original = self.coordinator.snapshot
+        original = self.coordinator.snapshot_for_diagnostics
         def oversized_snapshot():
             result = original()
             result["quarantined_resources"] = tuple(
@@ -229,7 +229,7 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
                 for i in range(_MAX_QUARANTINED_RESOURCES + 1)
             )
             return result
-        self.coordinator.snapshot = oversized_snapshot
+        self.coordinator.snapshot_for_diagnostics = oversized_snapshot
         report = RecoveryDiagnostics(self.host).snapshot()
         self.assertTrue(report.safe_mode)
         self.assertEqual(report.safe_reason_code, "DIAGNOSTICS_SOURCE_INVALID")
