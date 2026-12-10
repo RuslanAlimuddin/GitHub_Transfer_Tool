@@ -78,6 +78,9 @@ class AsyncDesktopBootstrap:
         self._worker_results = Queue(maxsize=1)
         self._worker_operation: str | None = None
         self._close_requested = False
+        self._last_error_code = "NONE"
+        self._scheduler_errors = []
+        self._after_cancel_errors = []
 
     @property
     def state(self) -> DesktopBootstrapState:
@@ -99,6 +102,16 @@ class AsyncDesktopBootstrap:
     def close_requested_during_startup(self) -> bool:
         return self._close_requested
 
+    @property
+    def worker_liveness(self):
+        worker = self._worker
+        return {"operation": self._worker_operation, "thread_present": worker is not None,
+                "alive": bool(worker is not None and worker.is_alive()),
+                "result_ready": not self._worker_results.empty(), "state": self._state.value,
+                "last_error_code": self._last_error_code,
+                "scheduler_errors": tuple(self._scheduler_errors),
+                "after_cancel_errors": tuple(self._after_cancel_errors)}
+
     def _assert_main_thread(self) -> None:
         if get_ident() != self._main_thread_id:
             raise RuntimeError("Bootstrap UI hanya boleh diakses dari main thread.")
@@ -113,7 +126,12 @@ class AsyncDesktopBootstrap:
         else:
             self._root.install_close_handler(self.request_close)
         self._state = DesktopBootstrapState.START_SCHEDULED
-        self._start_after_id = self._root.after(0, self._launch_startup)
+        try:
+            self._start_after_id = self._root.after(0, self._launch_startup)
+        except BaseException as exc:
+            self._last_error_code = "START_AFTER_FAILED:" + type(exc).__name__
+            self._state = DesktopBootstrapState.STARTUP_BLOCKED
+            self._on_blocked("Startup belum dijalankan karena penjadwalan Tk gagal. Aplikasi tetap terbuka.")
 
     def _launch_startup(self) -> None:
         self._assert_main_thread()
@@ -123,7 +141,7 @@ class AsyncDesktopBootstrap:
         self._state = DesktopBootstrapState.STARTING
         self._start_worker("startup")
 
-    def _start_worker(self, operation: str) -> None:
+    def _start_worker(self, operation: str) -> bool:
         if self._worker_operation is not None:
             raise RuntimeError("Bootstrap worker masih menjalankan pekerjaan.")
         self._worker_operation = operation
@@ -143,51 +161,85 @@ class AsyncDesktopBootstrap:
                 result = _WorkerResult(operation, True)
             self._worker_results.put_nowait(result)
 
-        self._worker = self._thread_factory(
-            target=run,
-            name="V9DesktopBootstrap",
-            daemon=True,
-        )
-        self._worker.start()
+        try:
+            worker = self._thread_factory(target=run, name="V9DesktopBootstrap", daemon=True)
+            self._worker = worker
+            worker.start()
+        except BaseException as exc:
+            self._last_error_code = "WORKER_START_FAILED:" + type(exc).__name__
+            # A custom factory may raise after starting; retain that live thread.
+            if self._worker is None or not self._worker.is_alive():
+                self._worker = None
+                self._worker_operation = None
+                self._state = DesktopBootstrapState.STARTUP_BLOCKED
+                self._on_blocked("Worker tidak berhasil dimulai. Resources dipertahankan untuk pemeriksaan aman.")
+                return False
         self._schedule_result_poll()
+        return True
 
 
     def _destroy_after_terminal_cleanup(self) -> bool:
         """Cancel Tk timers and dispose dispatcher only after safe terminal cleanup."""
         self._assert_main_thread()
+        if self._worker is not None and self._worker.is_alive():
+            self._state = DesktopBootstrapState.CLOSE_BLOCKED
+            self._last_error_code = "WORKER_STILL_ALIVE"
+            self._on_blocked("Worker masih aktif. Jendela dan resources tetap dipertahankan.")
+            return False
         try:
             self._application.dispose_owner_thread_dispatcher()
         except BaseException:
             self._state = DesktopBootstrapState.CLOSE_BLOCKED
             self._on_blocked("Cleanup belum terkonfirmasi. Jendela dan resources tetap dipertahankan.")
             return False
+        # Commit CLOSED before cancellation; dequeued callbacks become inert.
+        self._state = DesktopBootstrapState.CLOSED
         for attribute in ("_start_after_id", "_poll_after_id"):
             token = getattr(self, attribute)
             setattr(self, attribute, None)
             if token is not None:
                 try:
                     self._root.after_cancel(token)
-                except Exception:
-                    # A callback may already have been dequeued by Tk.
-                    pass
-        self._state = DesktopBootstrapState.CLOSED
+                except Exception as exc:
+                    self._after_cancel_errors.append(type(exc).__name__)
         self._root.destroy()
         return True
 
     def _schedule_result_poll(self) -> None:
-        if self._poll_after_id is None and self._state is not DesktopBootstrapState.CLOSED:
+        if self._state is DesktopBootstrapState.CLOSED or self._poll_after_id is not None:
+            return
+        try:
             self._poll_after_id = self._root.after(self._poll_interval_ms, self._poll_worker_result)
+        except BaseException as exc:
+            self._last_error_code = "POLL_AFTER_FAILED:" + type(exc).__name__
+            self._scheduler_errors.append(type(exc).__name__)
+            # Preserve the worker/operation references for explicit owner-thread observation.
 
     def _poll_worker_result(self) -> None:
         self._assert_main_thread()
+        if self._state is DesktopBootstrapState.CLOSED:
+            return
         self._poll_after_id = None
+        worker = self._worker
+        if worker is not None and worker.is_alive():
+            self._schedule_result_poll()
+            return
         try:
             self._owner_dispatcher.drain(limit=16)
             result = self._worker_results.get_nowait()
         except Empty:
+            if self._worker_operation is not None and worker is not None:
+                self._last_error_code = "WORKER_EXITED_WITHOUT_RESULT"
+                self._state = DesktopBootstrapState.STARTUP_BLOCKED
+                self._worker = None
+                self._worker_operation = None
+                self._on_blocked("Worker berhenti tanpa hasil lifecycle. Resources tetap dipertahankan.")
+                return
             self._schedule_result_poll()
             return
         operation = self._worker_operation
+        # A result is not worker termination; clear the lifecycle slot only
+        # after is_alive() is false, preventing overlapping retries.
         self._worker_operation = None
         self._worker = None
         if result.operation != operation:
@@ -239,10 +291,25 @@ class AsyncDesktopBootstrap:
             self._destroy_after_terminal_cleanup()
             return
         if state is DesktopBootstrapState.STARTING:
-            # Do not interrupt host recovery. Defer close until startup reports.
             self._close_requested = True
+            worker = self._worker
+            # A failed after() leaves no poll timer; a close event can safely
+            # consume a result once the worker is confirmed terminated.
+            if worker is not None and not worker.is_alive():
+                self._poll_worker_result()
             return
         if state is DesktopBootstrapState.STARTUP_BLOCKED:
+            if self._worker_operation is not None:
+                worker = self._worker
+                if worker is not None and worker.is_alive():
+                    self._close_requested = True
+                    return
+                self._poll_worker_result()
+                if self._worker_operation is not None:
+                    return
+            if self._application.state is RecoveryCenterApplicationState.NEW:
+                self._destroy_after_terminal_cleanup()
+                return
             self._state = DesktopBootstrapState.CLOSING
             self._on_closing("Mencoba kembali cleanup startup. Jangan matikan proses secara paksa...")
             self._start_worker("partial_cleanup")
