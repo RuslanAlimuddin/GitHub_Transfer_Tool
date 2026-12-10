@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from enum import Enum
 from pathlib import Path
-from threading import RLock
+from threading import Lock, RLock, get_ident
 from typing import Callable
 
 from .concurrency import ConcurrencyCoordinator
@@ -149,7 +149,7 @@ class ApplicationHost:
             # V9 processes from migrating, restoring, or pruning concurrently.
             self.guard = self._guard_factory()
             self.guard.acquire()
-            self._guard_owner_thread_id = __import__("threading").get_ident()
+            self._guard_owner_thread_id = get_ident()
             self._guard_acquired = True
 
             self.bootstrap = self._bootstrap_factory(self.database_path, self.coordinator)
@@ -267,7 +267,6 @@ class ApplicationHost:
                     # The lock serializes callback completion against dispatcher
                     # return/timeout handling; late and duplicate delivery cannot
                     # invoke guard.close() a second time.
-                    from threading import Lock, get_ident
                     callback_lock = Lock()
                     callback_state = {"state": "PENDING", "error": None}
 
