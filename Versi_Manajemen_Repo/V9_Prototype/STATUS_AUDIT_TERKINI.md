@@ -3206,3 +3206,18 @@ Jalankan tes khusus v4, seluruh suite, dan compileall pada Ubuntu + Windows. Per
 - Run menguji kode dan tes pada commit `168bcb5eba6b17d410c3f050dc148c53c4f06c5d`. Commit dokumentasi setelahnya tidak mengubah kode atau tes.
 - Tes manual lokal pengguna belum dilakukan.
 - Dengan CI ini, Checkpoint 92 memiliki verifikasi lintas OS; integrasi v4 ke SQLite v3 tetap belum diizinkan.
+
+
+## Checkpoint 93 — deterministic replay dan validasi snapshot v4
+
+- Audit dan perketat replay pada `engine_v9/recovery_event_v4.py`: stream kosong, operation_id drift, timestamp mundur, perubahan identitas/role resource, resource-state regression, remote outcome regression, stage kosong, dan schema deserialisasi tidak valid ditolak.
+- Tambah parser schema ketat `snapshot_from_dict`, `envelope_from_dict`, dan `parse_canonical_envelope`; round-trip canonical serialization diuji.
+- Resource dan operation state divalidasi terpisah; resource tidak boleh kembali dari quarantined/reconciled. Remote outcome monoton not_started → unknown → known.
+- Tambah coverage multi-stage mutation, post-mutation quarantine, reconciliation, dan klaim terminal yang tidak sah sebelum mutation boundary.
+- SQLite journal v3, database, workflow produksi, V8, dan main tidak disentuh. Tidak ada transport GitHub nyata, I/O replay, migrasi, recovery mutatif, atau force-kill worker.
+- Detail desain dan batasan: `CHECKPOINT_93_REPLAY_AUDIT.md`.
+- GitHub Actions Run [48652379593](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48652379593): Ubuntu compile sukses dan 459 tests OK (2 skipped). Status Windows menunggu addendum final.
+- Tes manual lokal/native Windows belum dilakukan; v4 tetap eksperimental dan belum boleh diintegrasikan ke v3/produksi.
+
+### Tugas berikutnya — Checkpoint 94
+Audit apakah kontrak event v4 memiliki transisi state yang lengkap dan dapat dicapai: buat matriks event × before-state × after-state × remote outcome × resource state; identifikasi state/event yang tidak reachable, terminal yang tidak dapat direkonsiliasi, dan jalur duplikasi/idempotency yang ambigu. Tambahkan property/table-driven tests dan putuskan kontrak versioning sebelum durable storage. Jangan integrasikan ke SQLite v3/produksi, jangan sentuh main/V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.
