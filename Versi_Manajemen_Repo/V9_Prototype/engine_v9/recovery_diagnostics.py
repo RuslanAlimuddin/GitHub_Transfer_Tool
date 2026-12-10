@@ -138,7 +138,6 @@ class RecoveryDiagnostics:
             coordinator_completed = monotonic()
         except CoordinatorSnapshotLimitExceeded:
             coordinator_snapshot_valid = False
-            coordinator_completed = monotonic()
             coordinator = {
                 "safe_mode": True,
                 "safe_mode_reason": None,
