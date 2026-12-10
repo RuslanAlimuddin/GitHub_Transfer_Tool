@@ -4,6 +4,8 @@ import time
 import unittest
 
 from engine_v9.recovery_diagnostics_service import RecoveryDiagnosticsResult
+from engine_v9.recovery_diagnostics import RecoveryDiagnosticReport
+from engine_v9.recovery_center_presentation import build_recovery_center_view
 from engine_v9.recovery_center_tk_controller import (
     RecoveryCenterControllerState,
     RecoveryCenterRefreshState,
@@ -80,6 +82,21 @@ class FakeOrchestrator:
             raise TimeoutError("private exception detail")
 
 
+def make_view():
+    report = RecoveryDiagnosticReport(
+        contract_version=1,
+        host_state="ready",
+        safe_mode=False,
+        safe_reason_code="NONE",
+        journal_available=True,
+        journal_error_code="NONE",
+        unresolved_operations=(),
+        quarantined_resources=(),
+        next_action="NO_RECOVERY_ACTION_REQUIRED",
+    )
+    return build_recovery_center_view(report)
+
+
 class RecoveryCenterTkControllerTests(unittest.TestCase):
     def make_controller(self, orchestrator=None):
         scheduler = FakeScheduler()
@@ -112,7 +129,7 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
     def test_polling_runs_and_delivers_result_only_on_main_thread(self):
         controller, scheduler, diagnostics, events, main_id = self.make_controller()
         request_id = controller.request_refresh()
-        diagnostics.result = RecoveryDiagnosticsResult(request_id, "ok", object(), "NONE")
+        diagnostics.result = RecoveryDiagnosticsResult(request_id, "ok", make_view(), "NONE")
         controller.start_polling()
         scheduler.fire_next()
         self.assertEqual(events[0][0], "result")
@@ -123,7 +140,7 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
     def test_refresh_failure_keeps_last_good_snapshot_and_marks_stale(self):
         controller, scheduler, diagnostics, events, _ = self.make_controller()
         first_id = controller.request_refresh()
-        good_view = object()
+        good_view = make_view()
         diagnostics.result = RecoveryDiagnosticsResult(first_id, "ok", good_view, "NONE")
         controller.start_polling()
         scheduler.fire_next()
@@ -173,6 +190,49 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         old_callback()
         self.assertEqual(controller.poll_after_id, new_token)
         self.assertIn(new_token, scheduler.callbacks)
+
+    def test_out_of_order_result_from_older_request_is_ignored(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        old_id = controller.request_refresh()
+        new_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(old_id, "ok", make_view(), "NONE")
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(events, [])
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADING)
+        self.assertEqual(controller.last_good_result, None)
+        self.assertEqual(new_id, controller._latest_request_id)
+
+    def test_malformed_result_is_replaced_with_generic_error_not_forwarded(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        request_id = controller.request_refresh()
+        secret = "550e8400-e29b-41d4-a716-446655440000 repo-private secret-branch"
+        diagnostics.result = RecoveryDiagnosticsResult(
+            request_id, "ok", {"private": secret}, secret
+        )
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+        self.assertEqual(len(events), 1)
+        delivered = events[0][1]
+        self.assertEqual(delivered.status, "error")
+        self.assertIsNone(delivered.view)
+        self.assertEqual(delivered.error_code, "DIAGNOSTICS_RESULT_INVALID")
+        self.assertNotIn(secret, repr(delivered))
+
+    def test_error_payload_with_untrusted_error_code_is_sanitized(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        request_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(
+            request_id, "error", None, "RuntimeError: private-repo branch-secret"
+        )
+        controller.start_polling()
+        scheduler.fire_next()
+        delivered = events[0][1]
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+        self.assertEqual(delivered.error_code, "DIAGNOSTICS_RESULT_INVALID")
+        self.assertNotIn("private-repo", repr(delivered))
+        self.assertNotIn("branch-secret", repr(delivered))
 
     def test_shutdown_cancels_diagnostics_poll_and_destroys_only_after_success(self):
         gate = threading.Event()
