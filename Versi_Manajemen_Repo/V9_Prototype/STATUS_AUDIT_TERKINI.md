@@ -2787,3 +2787,20 @@ Audit lifecycle dan konkurensi snapshot: pastikan lock coordinator tidak ditahan
 
 ### Tugas berikutnya — Checkpoint 57
 Audit konsistensi antar snapshot journal dan coordinator yang diambil pada waktu berbeda. Jangan tampilkan dua sumber seolah-olah satu snapshot atomik. Tentukan semantik timestamp/generation minimal, serta strategi aman tanpa lock-order deadlock. Tambahkan regression tests. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 57 — konsistensi snapshot lintas sumber
+
+- Audit memastikan journal dan coordinator hanya konsisten secara internal masing-masing; tidak ada transaksi/generation bersama yang membuat keduanya atomik.
+- Urutan pembacaan tetap coordinator lalu journal, tanpa lock coordinator ditahan ketika SQLite dibaca dan tanpa koneksi/transaksi SQLite dibuka ketika coordinator lock diambil.
+- Report memiliki `coordinator_snapshot_at_utc`, `journal_snapshot_at_utc`, `consistency_kind=BEST_EFFORT_NON_ATOMIC`, dan `snapshot_skew_ms`.
+- `snapshot_at_utc` dipertahankan sebagai waktu report dibuat, bukan waktu atomik lintas sumber.
+- Timestamp sumber yang gagal adalah null; skew hanya tersedia jika kedua sumber berhasil.
+- View model meneruskan metadata non-atomic agar UI tidak menyatakan data sebagai satu snapshot serentak.
+- Regression tests memeriksa urutan baca, timestamp, skew, dan kegagalan parsial sumber.
+- Tidak ada generation counter semu, shared lock, nested lock, GUI page, recovery mutations, GitHub transport nyata, perubahan V8, atau merge main.
+
+CI Checkpoint 57: menunggu verifikasi kedua platform.
+
+### Tugas berikutnya — Checkpoint 58
+Audit apakah snapshot journal dan coordinator dapat menunjukkan status yang saling bertentangan (misalnya operasi unresolved di journal tetapi resource tidak lagi aktif/terkarantina di coordinator, atau quarantine coordinator tanpa pasangan journal). Tentukan aturan klasifikasi dan peringatan read-only tanpa menyimpulkan bahwa salah satu sumber pasti benar. Tambahkan regression tests yang membedakan mismatch, unknown, dan konsisten. Jangan menambah aksi rekonsiliasi, GUI page, atau GitHub transport nyata.
