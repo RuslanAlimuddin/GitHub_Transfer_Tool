@@ -2817,5 +2817,20 @@ CI Checkpoint 57 — Run [48527121095](https://github.com/RuslanAlimuddin/GitHub
 - Kode final: 249e7c0fd76acca125a4edb164b7b2df368236a4.
 - Batas: tidak ada GUI page, aksi rekonsiliasi/mutasi, GitHub transport nyata, credentials, remote side effects, perubahan V8, atau merge ke main.
 
-### Tugas berikutnya — Checkpoint 59
-Audit fail-closed handling untuk snapshot pasangan operasi/resource lintas sumber: malformed/oversized entries, pasangan duplikat atau overlap active/quarantine, prioritas warning ketika lebih dari satu sumber bermasalah, dan perlindungan agar UNKNOWN tidak pernah turun menjadi CONSISTENT. Tambahkan regression tests terarah tanpa membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+## Checkpoint 59 — fail-closed lintas sumber dan validasi pasangan (10 Desember 2026)
+
+- Audit menemukan set conversion sebelumnya berpotensi menghilangkan bukti pasangan duplikat. Journal kini menolak duplicate unresolved operation ID dan duplicate (operation_id, repository_key, branch_name); seluruh snapshot journal dibuang dan status lintas sumber menjadi UNKNOWN.
+- Coordinator pair arrays divalidasi sebelum dibandingkan: tipe/shape, UUID, identifier resource, batas jumlah, duplicate pair, serta kesesuaian pasangan dengan proyeksi active_resources/quarantined_resources. Data malformed/oversized tidak pernah dipotong atau diperlakukan sebagai daftar kosong yang valid.
+- Semantik overlap dikoreksi setelah audit lifecycle coordinator: quarantine adalah overlay atas lease yang masih aktif; triple identik yang muncul pada active dan quarantine adalah kondisi sah. Resource yang sama dengan operation_id berbeda pada active vs quarantine adalah konflik struktural dan menghasilkan UNKNOWN.
+- Klasifikasi fail-closed:
+  - UNKNOWN menang atas mismatch bila ada sumber gagal/tidak valid, pasangan duplikat, proyeksi tidak cocok, atau konflik ownership.
+  - MISMATCH hanya dihitung bila kedua sumber lengkap dan valid, tetapi pasangan antar-sumber tidak cocok.
+  - CONSISTENT hanya bila seluruh validasi struktural lolos dan tidak ditemukan mismatch.
+- Warning codes diurutkan deterministik: source unavailable, invalid resource/pair snapshots, invalid journal, ownership conflict, comparison unavailable, lalu mismatch findings. Tidak ada exception detail atau payload sensitif pada warning.
+- Regression tests baru mencakup duplicate journal operation/resource pair, duplicate coordinator active/quarantine pair, malformed UUID/pair, oversized pair arrays, owner conflict, overlap sah same-operation, prioritas warning, dan invariant UNKNOWN tidak dapat turun menjadi CONSISTENT.
+- Test suite final: 334 tests. Ubuntu SUCCESS: 333 passed, 1 skipped; Windows SUCCESS: 334 passed. Compileall sukses pada kedua OS.
+- CI Run [48530565392](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48530565392), kode final diuji pada commit `c220a5a41557caaabcebd3668ccaf67d53977f72`.
+- Tidak ada GUI page, aksi rekonsiliasi/mutasi, GitHub transport nyata, credentials, remote side effects, perubahan V8, atau merge ke main.
+
+### Tugas berikutnya — Checkpoint 60
+Audit kontrak semantik unresolved journal vs coordinator terminal/lifecycle states: apakah operasi yang state-nya masih unresolved tetapi recovery_state resource-nya reconciled, atau coordinator masih menyimpan active/quarantine setelah journal terminal, dapat menghasilkan false CONSISTENT/MISMATCH. Tetapkan aturan validasi lintas sumber yang konservatif, tanpa menyamakan status operasi dengan status resource. Tambahkan regression tests read-only. Jangan membuat GUI page, aksi rekonsiliasi, atau GitHub transport nyata.
