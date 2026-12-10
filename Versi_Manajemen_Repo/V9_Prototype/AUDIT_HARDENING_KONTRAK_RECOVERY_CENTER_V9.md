@@ -91,3 +91,42 @@ Sebelumnya, diagnostics mengabaikan operation ID yang invalid dan mengabaikan re
 - Belum ada GUI display test atau halaman Recovery Center.
 - Tidak ada aksi recovery mutatif, GitHub transport nyata, credentials, remote side effects, perubahan V8, atau merge ke main.
 - CI final Checkpoint 53 — Run [48475988834](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48475988834), commit kode `b37f9bf8f6940cd3d0342f1d5e394a8465ec55b2`: Ubuntu SUCCESS, 300 tests (299 lulus, 1 skip), compileall sukses; Windows SUCCESS, 300/300 lulus, compileall sukses. Kedua job SUCCESS. Commit dokumentasi setelahnya tidak mengubah kode yang diuji.
+
+
+# CHECKPOINT 54 — BOUNDED DIAGNOSTICS DAN UKURAN DATA
+
+Tanggal: 10 Desember 2026  
+Branch: `v9-engine-foundation`
+
+## Temuan
+
+Metode `SQLiteRecoveryJournal.list_unresolved_operations_snapshot()` memakai `fetchall()` tanpa SQL row limit. Jadi klaim "bounded read" pada komentar sebelumnya tidak benar: semua joined rows dapat dimaterialisasi sebelum diagnostics memvalidasi data.
+
+## Perubahan
+
+- SQLite query sekarang memiliki hard LIMIT `MAX_DIAGNOSTIC_RESOURCE_ROWS + 1`; baris sentinel tambahan dipakai untuk mendeteksi overflow, bukan menampilkan hasil parsial.
+- Batas journal: maksimum 500 operasi, 2.000 joined resource rows, dan 50 resource per operasi. Setiap batas dilanggar -> `JournalIntegrityError`; tidak ada truncation.
+- Diagnostics memvalidasi ulang batas provider: 500 operasi, 50 resource per operasi, 2.000 resource total. Provider palsu/eksternal yang mengirim koleksi oversized ditolak secara fail-closed.
+- Coordinator quarantine snapshot dibatasi 2.000 resource. Overflow/tipe collection yang salah menyalakan SAFE_MODE diagnostics dengan `DIAGNOSTICS_SOURCE_INVALID` dan tidak menampilkan subset.
+- Data invalid/oversized tidak dipotong. Daftar unresolved seluruhnya dibuang, journal ditandai gagal dibaca, dan UI tetap diberi instruksi untuk menahan mutasi.
+- Diagnostics service sudah menangkap exception provider dan hanya mengirim error code generik ke UI; worker tetap dapat memproses refresh berikutnya.
+
+## Regression tests
+
+- SQL row overflow dan operation overflow pada SQLite, dengan exception yang membuktikan tidak ada hasil parsial.
+- Per-operation resource overflow.
+- Provider unresolved list >500 dan resource list >50.
+- Quarantine snapshot >2.000 memicu SAFE_MODE diagnostics.
+- Test redaksi, malformed types, stale/refresh service, dan journal failure sebelumnya tetap dijalankan.
+
+## Batas yang dicatat
+
+- SQL query benar-benar membatasi jumlah joined rows yang diambil dari SQLite sebelum `fetchall()`; data yang melebihi batas ditolak, tidak dipotong.
+- Coordinator saat ini membentuk snapshot immutable dari set quarantine sebelum diagnostics menerapkan batas 2.000. Batas tersebut melindungi report/view UI, tetapi bukan pembatas alokasi internal coordinator. Jika jumlah quarantine berkembang menjadi sangat besar, perlu desain bounded snapshot API pada coordinator sebagai tugas terpisah.
+- Batas ini adalah proteksi jumlah record, bukan hard byte budget untuk seluruh proses Python. Setiap identifier tetap dibatasi 200 karakter; report maksimum dibatasi oleh jumlah operasi/resource tersebut.
+- Belum ada GUI/display test atau halaman Recovery Center.
+- Tidak ada aksi recovery mutatif, GitHub transport nyata, credentials, remote side effects, perubahan V8, atau merge ke main.
+
+## CI
+
+Hasil Ubuntu dan Windows untuk commit kode final harus dicatat setelah kedua job selesai diverifikasi dari log.
