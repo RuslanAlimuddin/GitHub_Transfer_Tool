@@ -235,10 +235,10 @@ class RecoveryCenterTkController:
         )
         # ERROR is committed only after the consumer callback returns. During
         # callback execution the request remains LOADING.
-        if self._notify_result(error_result):
-            self._refresh_state = RecoveryCenterRefreshState.ERROR
-        else:
-            self._refresh_state = RecoveryCenterRefreshState.ERROR
+        # A failed consumer is also an ERROR; callback acceptance cannot
+        # turn a failed diagnostics request into a successful refresh.
+        self._notify_result(error_result)
+        self._refresh_state = RecoveryCenterRefreshState.ERROR
 
     def _notify_result(self, result: RecoveryDiagnosticsResult) -> bool:
         """Contain consumer failures; never leak callback exception details."""
