@@ -2916,3 +2916,19 @@ Baca `AUDIT_UNKNOWN_REDAKSI_PAYLOAD_V9.md`.
 - CI final Run [48542546228](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48542546228) SUCCESS: Ubuntu 351 tests (350 passed, 1 skipped); Windows 351 tests passed; compileall sukses pada kedua OS. Dua CI awal gagal akibat urutan normalisasi/banner dan ekspektasi warning pada test; keduanya dikoreksi sebelum run final.
 - Commit implementasi final: `072c6818efa5390b16e28fead8a0c69f207cf864`; commit ordering fix sebelumnya: `c385c91bde91ed9c43d9f469996161a6eefd3910`.
 - Detail: `AUDIT_PROYEKSI_QUARANTINE_VIEW_V9.md`.
+
+
+## Checkpoint 65 — result queue dan presentation boundary
+
+- Freshness service/controller sudah memakai request ID dan generation; hasil out-of-order dari request lama diabaikan.
+- Ditemukan celah validasi di controller: status sukses hanya mensyaratkan `view is not None`, sehingga payload arbitrary berpotensi diteruskan sebagai view valid.
+- Controller kini memvalidasi tipe `RecoveryDiagnosticsResult`, ID terbaru, tipe `RecoveryCenterView`, kombinasi status/view/error code, dan allowlist error.
+- Payload malformed atau error code tak dikenal tidak diteruskan; diganti `DIAGNOSTICS_RESULT_INVALID`. Last-good view hanya dapat dipertahankan dengan status `stale`, tidak pernah disajikan sebagai hasil terbaru.
+- Regression tests: out-of-order result, payload sukses bukan RecoveryCenterView, dan error code yang berisi identifier/teks privat.
+- CI final Run [48543675991](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48543675991) SUCCESS: Ubuntu 354 tests (353 pass, 1 skip), Windows 354/354 pass; compileall sukses pada kedua OS.
+- CI antara pada commit implementasi awal gagal karena test lama menggunakan object() sebagai view. Test diperbarui sesuai kontrak; CI final pada commit lengkap lulus.
+- Commit controller: `1bb411d4e6128bbcca5dcc6937c468d12d2b4efe`; commit tests: `2c9c0e3b86927706fcd8359004734d3c4c2fefb3`; audit: `8df57446f5587ce1ed8fe7362de9602385f1c60e`.
+- Detail: `AUDIT_RESULT_QUEUE_PRESENTATION_V9.md`.
+
+### Tugas berikutnya — Checkpoint 66
+Audit kontrak state refresh di controller dan callback consumer: pastikan LOADING/LOADED/STALE/ERROR konsisten ketika refresh beruntun, callback UI gagal, view generation dibatalkan, dan hasil tidak tersedia. Pastikan kegagalan callback tidak merusak polling atau menelan status error, serta tidak ada data sensitif pada jalur error. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
