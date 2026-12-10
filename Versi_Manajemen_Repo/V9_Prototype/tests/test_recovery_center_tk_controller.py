@@ -46,6 +46,7 @@ class FakeDiagnostics:
         self.result = None
         self.calls = []
         self.thread_ids = []
+        self.poll_error = None
 
     def request_refresh(self):
         self.next_id += 1
@@ -54,6 +55,8 @@ class FakeDiagnostics:
 
     def poll_result(self):
         self.calls.append(("poll", threading.get_ident()))
+        if self.poll_error is not None:
+            raise self.poll_error
         result, self.result = self.result, None
         return result
 
@@ -233,6 +236,63 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         self.assertEqual(delivered.error_code, "DIAGNOSTICS_RESULT_INVALID")
         self.assertNotIn("private-repo", repr(delivered))
         self.assertNotIn("branch-secret", repr(delivered))
+
+    def test_callback_failure_sets_error_and_keeps_polling_without_leaking_exception(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        request_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(request_id, "ok", make_view(), "NONE")
+        controller._on_result = lambda result: (_ for _ in ()).throw(
+            RuntimeError("private-repo branch-secret 550e8400-e29b-41d4-a716-446655440000")
+        )
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+        self.assertIsNone(controller.last_good_result)
+        self.assertIsNotNone(controller.poll_after_id)
+        self.assertEqual(len(scheduler.callbacks), 1)
+
+    def test_callback_failure_on_error_path_does_not_stop_polling(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        request_id = controller.request_refresh()
+        diagnostics.result = RecoveryDiagnosticsResult(
+            request_id, "error", None, "DIAGNOSTICS_REFRESH_FAILED"
+        )
+        controller._on_result = lambda result: (_ for _ in ()).throw(
+            RuntimeError("private sql/path/credential")
+        )
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+        self.assertIsNotNone(controller.poll_after_id)
+        self.assertEqual(len(scheduler.callbacks), 1)
+
+    def test_invalidated_generation_does_not_consume_queued_result(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        request_id = controller.request_refresh()
+        expected = RecoveryDiagnosticsResult(request_id, "ok", make_view(), "NONE")
+        diagnostics.result = expected
+        controller.start_polling()
+        old_token = controller.poll_after_id
+        old_callback = scheduler.callbacks[old_token]
+        controller.invalidate_view()
+        old_callback()
+        self.assertIs(diagnostics.result, expected)
+        self.assertEqual(events, [])
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADING)
+        self.assertIsNotNone(controller.poll_after_id)
+        scheduler.fire_next()
+        self.assertEqual(events[0][1], expected)
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADED)
+
+    def test_poll_port_failure_is_contained_and_polling_continues(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        controller.request_refresh()
+        diagnostics.poll_error = RuntimeError("private-repo branch-secret")
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+        self.assertIsNotNone(controller.poll_after_id)
+        self.assertEqual(events, [])
 
     def test_shutdown_cancels_diagnostics_poll_and_destroys_only_after_success(self):
         gate = threading.Event()
