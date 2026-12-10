@@ -127,6 +127,10 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
             report = RecoveryDiagnostics(self.host).snapshot()
         self.assertTrue(report.journal_available)
         self.assertTrue(report.snapshot_at_utc.endswith("+00:00"))
+        from datetime import datetime
+        parsed = datetime.fromisoformat(report.snapshot_at_utc)
+        self.assertIsNotNone(parsed.tzinfo)
+        self.assertEqual(parsed.utcoffset().total_seconds(), 0)
         self.assertEqual(len(report.unresolved_operations), 1)
         self.assertEqual(report.unresolved_operations[0].resources[0].branch_name, "main")
 
@@ -158,19 +162,41 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertIsNotNone(valid)
         self.assertEqual(valid.branch_name, "feature/branch-name")
 
-        self.host.journal.list_unresolved_operations_snapshot = lambda: [{
-            "operation_id": "invalid\\nidentifier",
-            "state": "LEASED",
-            "last_stage": "lease",
-            "remote_outcome": "not_started",
-            "resources": [{
-                "repository_key": "github-repo-id:42",
-                "branch_name": "main",
-                "recovery_state": "locked",
-            }],
-        }]
+        malformed_records = [
+            [None],
+            [{"operation_id": "invalid\\nidentifier", "state": "LEASED",
+              "last_stage": "lease", "remote_outcome": "not_started",
+              "resources": [{"repository_key": "github-repo-id:42",
+                             "branch_name": "main", "recovery_state": "locked"}]}],
+            [{"operation_id": str(uuid4()), "state": "LEASED",
+              "last_stage": "lease", "remote_outcome": "not_started",
+              "resources": [{"repository_key": "github-repo-id:42",
+                             "branch_name": "main\\nspoof", "recovery_state": "locked"}]}],
+            [{"operation_id": str(uuid4()), "state": "LEASED",
+              "last_stage": "lease", "remote_outcome": "not_started",
+              "resources": []}],
+        ]
+        for records in malformed_records:
+            with self.subTest(records=records):
+                self.host.journal.list_unresolved_operations_snapshot = lambda records=records: records
+                report = RecoveryDiagnostics(self.host).snapshot()
+                self.assertFalse(report.journal_available)
+                self.assertEqual(report.journal_error_code, "JOURNAL_READ_OR_INTEGRITY_FAILURE")
+                self.assertEqual(report.unresolved_operations, ())
+                self.assertEqual(report.next_action, "KEEP_MUTATIONS_DISABLED_AND_REPAIR_JOURNAL")
+
+    def test_malformed_later_record_discards_earlier_valid_rows(self):
+        valid = {
+            "operation_id": str(uuid4()), "state": "LEASED",
+            "last_stage": "lease", "remote_outcome": "not_started",
+            "resources": [{"repository_key": "github-repo-id:42",
+                           "branch_name": "main", "recovery_state": "locked"}],
+        }
+        self.host.journal.list_unresolved_operations_snapshot = lambda: [valid, {"broken": True}]
         report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertFalse(report.journal_available)
         self.assertEqual(report.unresolved_operations, ())
+        self.assertEqual(report.journal_error_code, "JOURNAL_READ_OR_INTEGRITY_FAILURE")
 
     def test_corrupt_journal_is_reported_without_recreating_or_overwriting_it(self):
         self.host.shutdown()
