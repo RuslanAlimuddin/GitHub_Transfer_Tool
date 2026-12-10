@@ -56,4 +56,4 @@ Hardening dilakukan pada kontrak sebelum halaman Recovery Center dibuat. Tidak a
 
 ## CI
 
-CI untuk commit kode dan commit final harus diperiksa melalui log Ubuntu dan Windows; jumlah tes dan hasil compileall dicatat di status audit setelah kedua job selesai.
+CI kode final — Run [48475418465](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48475418465), commit `fd01d0e0d4bb84cb0df8550c7ee12d4ffd352a34`: Ubuntu SUCCESS, 299 tes (298 lulus, 1 skip), compileall sukses; Windows SUCCESS, 299 tes, compileall sukses. Kedua job SUCCESS. Dokumentasi Checkpoint 52 diperbarui setelah run; tidak ada perubahan kode sesudah commit yang diuji.
