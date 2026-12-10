@@ -197,9 +197,12 @@ class RecoveryCenterTkController:
                 and result.error_code == "DIAGNOSTICS_REFRESH_FAILED"
             )
             if valid_success:
-                self._refresh_state = RecoveryCenterRefreshState.LOADED
+                # Keep LOADING while the consumer is running. LOADED means the
+                # consumer has returned successfully, not merely that a result
+                # was dequeued and validated.
                 if self._notify_result(result):
                     self._last_good_result = result
+                    self._refresh_state = RecoveryCenterRefreshState.LOADED
                 else:
                     self._refresh_state = RecoveryCenterRefreshState.ERROR
             elif valid_error:
@@ -221,14 +224,21 @@ class RecoveryCenterTkController:
                 status="stale",
                 error_code=error_code,
             )
-            self._refresh_state = RecoveryCenterRefreshState.STALE
-            if not self._notify_result(stale):
+            # Do not publish STALE until the consumer has accepted it.
+            if self._notify_result(stale):
+                self._refresh_state = RecoveryCenterRefreshState.STALE
+            else:
                 self._refresh_state = RecoveryCenterRefreshState.ERROR
             return
-        self._refresh_state = RecoveryCenterRefreshState.ERROR
-        self._notify_result(RecoveryDiagnosticsResult(
+        error_result = RecoveryDiagnosticsResult(
             request_id, "error", None, error_code
-        ))
+        )
+        # ERROR is committed only after the consumer callback returns. During
+        # callback execution the request remains LOADING.
+        if self._notify_result(error_result):
+            self._refresh_state = RecoveryCenterRefreshState.ERROR
+        else:
+            self._refresh_state = RecoveryCenterRefreshState.ERROR
 
     def _notify_result(self, result: RecoveryDiagnosticsResult) -> bool:
         """Contain consumer failures; never leak callback exception details."""
