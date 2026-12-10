@@ -2913,5 +2913,6 @@ Baca `AUDIT_UNKNOWN_REDAKSI_PAYLOAD_V9.md`.
 - Duplicate quarantine identity (repository key + branch) diringkas menjadi satu baris. Jika duplicate identity membawa state berbeda, view fail-closed ke UNKNOWN dan menambahkan warning generik `COORDINATOR_RESOURCE_SNAPSHOT_INVALID`.
 - Owner conflict dan UNKNOWN tetap diteruskan ke view/banner; view tetap read-only dan tidak menawarkan aksi.
 - Regression tests mencakup duplicate rows, conflicting states, owner conflict preservation, serta filtering identifier dari warning.
-- CI dan commit final dicatat setelah workflow selesai.
+- CI final Run [48542546228](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48542546228) SUCCESS: Ubuntu 351 tests (350 passed, 1 skipped); Windows 351 tests passed; compileall sukses pada kedua OS. Dua CI awal gagal akibat urutan normalisasi/banner dan ekspektasi warning pada test; keduanya dikoreksi sebelum run final.
+- Commit implementasi final: `072c6818efa5390b16e28fead8a0c69f207cf864`; commit ordering fix sebelumnya: `c385c91bde91ed9c43d9f469996161a6eefd3910`.
 - Detail: `AUDIT_PROYEKSI_QUARANTINE_VIEW_V9.md`.
