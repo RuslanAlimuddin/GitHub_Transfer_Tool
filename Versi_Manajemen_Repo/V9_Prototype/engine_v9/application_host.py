@@ -150,6 +150,9 @@ class ApplicationHost:
             self.guard = self._guard_factory()
             self.guard.acquire()
             self._guard_owner_thread_id = get_ident()
+            registered_owner = getattr(self.guard, "owner_thread_id", None)
+            if registered_owner is not None and registered_owner != self._guard_owner_thread_id:
+                raise RuntimeError("Registrasi owner thread guard tidak cocok dengan thread acquire.")
             self._guard_acquired = True
 
             self.bootstrap = self._bootstrap_factory(self.database_path, self.coordinator)
@@ -269,12 +272,14 @@ class ApplicationHost:
                     # invoke guard.close() a second time.
                     callback_lock = Lock()
                     callback_state = {"state": "PENDING", "error": None}
+                    registered_owner = getattr(guard, "owner_thread_id", None)
+                    expected_owner = registered_owner if registered_owner is not None else owner_thread_id
 
                     def release_on_owner_thread():
                         with callback_lock:
                             if callback_state["state"] != "PENDING":
                                 raise RuntimeError("Callback guard sudah dibatalkan atau digunakan.")
-                            if get_ident() != owner_thread_id:
+                            if get_ident() != expected_owner:
                                 raise RuntimeError("Dispatcher mengirim callback ke thread yang salah.")
                             callback_state["state"] = "RUNNING"
                             try:
