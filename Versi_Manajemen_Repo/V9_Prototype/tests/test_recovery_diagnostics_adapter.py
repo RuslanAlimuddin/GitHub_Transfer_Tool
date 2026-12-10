@@ -123,7 +123,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         service = self.make_service()
         service.start()
         client = RecoveryDiagnosticsClient(service)
-        self.addCleanup(lambda: client.shutdown(ShutdownDeadline.after(2)))
+        self.addCleanup(lambda: service.shutdown(ShutdownDeadline.after(2)))
         gate.set()
         observed = 0
         for _ in range(10):
