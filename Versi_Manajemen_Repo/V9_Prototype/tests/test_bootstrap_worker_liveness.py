@@ -77,7 +77,7 @@ class BootstrapWorkerLivenessTests(unittest.TestCase):
         self.bootstrap._thread_factory = counting_factory
         self.bootstrap.start()
         self.root.fire_one()
-        self.assertTrue(entered.wait(1))
+        self.wait_until(entered.is_set)
 
         # Simulate a long event-loop stall: no Tk callback is pumped.
         time.sleep(0.03)
@@ -118,7 +118,13 @@ class BootstrapWorkerLivenessTests(unittest.TestCase):
         self.host._bootstrap_factory = blocked_bootstrap
         self.bootstrap.start()
         self.root.fire_one()
-        self.assertTrue(entered.wait(1))
+        # The poll timer could not be installed. Drain the owner queue directly
+        # to let the worker pass its main-thread guard-acquire handoff.
+        deadline = time.monotonic() + 1
+        while not entered.is_set() and time.monotonic() < deadline:
+            self.bootstrap._owner_dispatcher.drain(limit=16)
+            time.sleep(0.001)
+        self.assertTrue(entered.is_set())
         self.assertEqual(self.bootstrap.worker_liveness["last_error_code"], "POLL_AFTER_FAILED:RuntimeError")
         self.assertTrue(self.bootstrap.worker_liveness["alive"])
         self.assertEqual(self.bootstrap.worker_liveness["operation"], "startup")
