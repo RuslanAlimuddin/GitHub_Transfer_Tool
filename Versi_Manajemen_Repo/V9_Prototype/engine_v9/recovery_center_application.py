@@ -227,9 +227,14 @@ class RecoveryCenterApplication:
         self._root.destroy()
 
     def _controller_destroy(self) -> None:
-        # Publish CLOSED only after dispatcher disposal and root destruction.
-        self._destroy_root()
+        # The disposal guard requires CLOSED; roll back to blocked if the
+        # atomic dispatcher close detects a late pending callback.
         self._state = RecoveryCenterApplicationState.CLOSED
+        try:
+            self._destroy_root()
+        except BaseException:
+            self._state = RecoveryCenterApplicationState.CLOSE_BLOCKED
+            raise
 
     def _controller_shutdown_blocked(self, message: str) -> None:
         self._state = RecoveryCenterApplicationState.CLOSE_BLOCKED
