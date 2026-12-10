@@ -152,7 +152,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         service = self.make_service()
         service.start()
         client = RecoveryDiagnosticsClient(service)
-        self.addCleanup(lambda: client.shutdown(ShutdownDeadline.after(2)))
+        self.addCleanup(lambda: service.shutdown(ShutdownDeadline.after(2)))
         client.request_refresh()
         result = self.wait_result(client)
         self.assertEqual(result.status, "ok")
@@ -173,7 +173,7 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         service = RecoveryDiagnosticsService(BlockingProvider())
         service.start()
         client = RecoveryDiagnosticsClient(service)
-        orchestrator = RecoveryCenterShutdownOrchestrator(client, self.host)
+        orchestrator = RecoveryCenterShutdownOrchestrator(service, self.host)
         service.request_refresh()
         self.assertTrue(entered.wait(1))
         guard = self.host.guard
@@ -246,13 +246,13 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         self.assertEqual(self.host.state, HostState.STOPPED)
         self.assertFalse(guard.is_held)
 
-    def test_client_shutdown_is_idempotent_after_service_stopped(self):
+    def test_internal_service_shutdown_is_idempotent(self):
         service = self.make_service()
         service.start()
         client = RecoveryDiagnosticsClient(service)
         deadline = ShutdownDeadline.after(2)
-        client.shutdown(deadline)
-        client.shutdown(ShutdownDeadline.after(2))
+        service.shutdown(deadline)
+        service.shutdown(ShutdownDeadline.after(2))
 
 
 if __name__ == "__main__":
