@@ -220,12 +220,14 @@ class AsyncDesktopBootstrap:
         if self._state is DesktopBootstrapState.CLOSED:
             return
         self._poll_after_id = None
+        # Drain owner-thread requests even while the worker is alive: startup
+        # and shutdown workers may be waiting for one of these callbacks.
+        self._owner_dispatcher.drain(limit=16)
         worker = self._worker
         if worker is not None and worker.is_alive():
             self._schedule_result_poll()
             return
         try:
-            self._owner_dispatcher.drain(limit=16)
             result = self._worker_results.get_nowait()
         except Empty:
             if self._worker_operation is not None and worker is not None:
