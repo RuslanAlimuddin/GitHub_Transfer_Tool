@@ -1826,3 +1826,14 @@ Audit konsistensi proyeksi quarantine pada diagnostics dan view presentation: ti
 
 Kalimat pemanggil:
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 63. Audit konsistensi proyeksi quarantine pada diagnostics dan view presentation: tidak ada duplikasi akibat overlay, owner conflict tetap UNKNOWN, dan UNKNOWN/warning terjaga tanpa kebocoran identifier. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 64 — quarantine projection dan presentation boundary
+
+Audit diagnostics → view model untuk memastikan duplicate quarantine rows tidak muncul akibat overlay, conflicting projection tidak terlihat konsisten, owner conflict tetap UNKNOWN, dan warning tidak membawa identifier sensitif. Presentation layer melakukan defensive allowlist, deduplication, dan fail-closed normalization.
+
+### Tugas berikutnya — Checkpoint 65
+Audit batas data antara RecoveryDiagnosticsService result queue dan RecoveryCenterPresentation: pastikan request/result stale tidak menimpa status UNKNOWN yang lebih baru, payload invalid tidak diteruskan sebagai view valid, serta redaksi tetap konsisten pada error path. Tambahkan regression tests terarah tanpa menambah GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+Kalimat pemanggil:
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 64. Audit alur result queue RecoveryDiagnosticsService ke view presentation: stale result tidak boleh menimpa status terbaru, payload invalid tidak boleh diteruskan sebagai view valid, dan error path tidak membocorkan identifier. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**

@@ -243,5 +243,67 @@ class RecoveryCenterPresentationTests(unittest.TestCase):
         self.assertEqual(view.available_actions, ())
 
 
+    def test_quarantine_projection_collapses_duplicate_overlay_rows(self):
+        resource = DiagnosticResource("github-repo-id:overlay-view", "main", "quarantined")
+        view = build_recovery_center_view(make_report(
+            cross_source_status="CONSISTENT",
+            quarantined_resources=(resource, resource),
+        ))
+        self.assertEqual(len(view.quarantined_resources), 1)
+        self.assertEqual(view.cross_source_status, "CONSISTENT")
+        self.assertEqual(view.consistency_warnings, ())
+
+    def test_conflicting_quarantine_projection_states_fail_closed(self):
+        first = DiagnosticResource("github-repo-id:conflict-view", "main", "quarantined")
+        second = DiagnosticResource("github-repo-id:conflict-view", "main", "reconciled")
+        view = build_recovery_center_view(make_report(
+            cross_source_status="CONSISTENT",
+            quarantined_resources=(first, second),
+        ))
+        self.assertEqual(view.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_RESOURCE_SNAPSHOT_INVALID", view.consistency_warnings)
+        self.assertEqual(len(view.quarantined_resources), 1)
+        self.assertTrue(any(b.code == "CROSS_SOURCE_UNKNOWN" for b in view.banners))
+        self.assertEqual(view.available_actions, ())
+
+    def test_unknown_owner_conflict_and_warning_survive_view_projection(self):
+        resource = DiagnosticResource("github-repo-id:private-owner", "secret-branch", "quarantined")
+        view = build_recovery_center_view(make_report(
+            cross_source_status="UNKNOWN",
+            consistency_warnings=(
+                "COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT",
+                "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
+            ),
+            quarantined_resources=(resource,),
+        ))
+        self.assertEqual(view.cross_source_status, "UNKNOWN")
+        self.assertEqual(view.consistency_warnings, (
+            "COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT",
+            "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
+        ))
+        self.assertTrue(any(b.code == "CROSS_SOURCE_UNKNOWN" for b in view.banners))
+        self.assertEqual(view.available_actions, ())
+
+    def test_presentation_filters_untrusted_warning_identifiers_and_unknown_status(self):
+        secret = "github-repo-id:do-not-display"
+        view = build_recovery_center_view(make_report(
+            cross_source_status=secret,
+            consistency_warnings=(
+                "COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
+                f"INJECTED:{secret}:private-branch",
+                "INJECTED:550e8400-e29b-41d4-a716-446655440000",
+                "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
+            ),
+        ))
+        self.assertEqual(view.cross_source_status, "UNKNOWN")
+        self.assertEqual(view.consistency_warnings, (
+            "COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
+            "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
+        ))
+        self.assertNotIn(secret, repr(view.consistency_warnings))
+        self.assertNotIn("private-branch", repr(view.consistency_warnings))
+        self.assertTrue(any(b.code == "CROSS_SOURCE_UNKNOWN" for b in view.banners))
+
+
 if __name__ == "__main__":
     unittest.main()

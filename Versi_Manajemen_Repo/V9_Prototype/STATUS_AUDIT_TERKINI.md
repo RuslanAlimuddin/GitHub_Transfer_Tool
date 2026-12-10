@@ -2904,3 +2904,14 @@ Baca `AUDIT_UNKNOWN_REDAKSI_PAYLOAD_V9.md`.
 - Detail: `AUDIT_OVERLAY_UNKNOWN_V9.md`.
 - CI Run [48540797290](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48540797290) SUCCESS: Ubuntu 346 tests (345 passed, 1 skipped), Windows 346/346 passed; compileall sukses pada kedua OS.
 - Commit final Checkpoint 63: `0bdd64274ec7baa8e2d16cbb7b6ec95a9eaf980d`.
+
+
+## Checkpoint 64 — proyeksi quarantine dan view presentation
+
+- Audit menemukan view model sebelumnya meneruskan warning codes mentah dari report dan menyalin quarantine rows tanpa defensive deduplication.
+- Presentation kini memfilter warning dengan allowlist, menghapus duplikasi warning sambil mempertahankan urutan, dan menormalkan status lintas sumber tak dikenal menjadi UNKNOWN.
+- Duplicate quarantine identity (repository key + branch) diringkas menjadi satu baris. Jika duplicate identity membawa state berbeda, view fail-closed ke UNKNOWN dan menambahkan warning generik `COORDINATOR_RESOURCE_SNAPSHOT_INVALID`.
+- Owner conflict dan UNKNOWN tetap diteruskan ke view/banner; view tetap read-only dan tidak menawarkan aksi.
+- Regression tests mencakup duplicate rows, conflicting states, owner conflict preservation, serta filtering identifier dari warning.
+- CI dan commit final dicatat setelah workflow selesai.
+- Detail: `AUDIT_PROYEKSI_QUARANTINE_VIEW_V9.md`.
