@@ -2876,3 +2876,20 @@ Baca `AUDIT_CAKUPAN_TERMINAL_RETENSI_V9.md`.
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 61. Audit konsistensi klasifikasi UNKNOWN ketika coordinator mengandung pasangan operation/resource yang sebagian ID-nya missing, serta batas payload diagnostics setelah penambahan warning retention. Pastikan warning deterministik, tidak membocorkan identifier, dan tidak menurunkan UNKNOWN menjadi MISMATCH/CONSISTENT. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 62 — UNKNOWN, redaksi warning, dan payload diagnostics
+
+- Missing operation IDs pada gabungan coordinator active/quarantine dibandingkan dengan unresolved + terminal journal IDs.
+- Jika ada operation ID yang tidak ditemukan, status tetap UNKNOWN. Pair comparison dihentikan dan warning `CROSS_SOURCE_COMPARISON_UNAVAILABLE` dipakai; tidak ada mismatch parsial yang bisa memberi kesan bukti lengkap.
+- Warning tetap berupa kode allowlist deterministik dan tidak memuat operation UUID, repository key, branch, exception text, atau data pengguna. Jumlah warning dibatasi 13 kode.
+- Batas serialized diagnostics tetap 1.500.000 byte UTF-8 JSON; overflow ditolak tanpa truncation.
+- Regression tests: UNKNOWN precedence untuk missing IDs, redaksi identifier, warning dedup/order deterministik, dan payload budget.
+- CI pertama menemukan satu ekspektasi test yang salah (meminta mismatch parsial saat cross-source comparison sudah unavailable). Test diperbaiki agar sesuai fail-closed semantics.
+- CI final Run [48538776153](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48538776153) SUCCESS: Ubuntu 344 tests (343 pass, 1 skip), Windows 344/344 pass; compileall sukses pada keduanya.
+- Kode CP62: `9843f37859833cd92167ed0fb3dda84121c08afe`.
+
+Baca `AUDIT_UNKNOWN_REDAKSI_PAYLOAD_V9.md`.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 62. Audit konsistensi snapshot ketika coordinator memiliki pasangan active dan quarantine yang overlap secara sah, tetapi sebagian operation ID tidak ditemukan pada journal. Pastikan overlay lease tidak menggandakan resource, warning tetap deterministik, dan UNKNOWN tetap fail-closed untuk bukti yang tidak lengkap. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
