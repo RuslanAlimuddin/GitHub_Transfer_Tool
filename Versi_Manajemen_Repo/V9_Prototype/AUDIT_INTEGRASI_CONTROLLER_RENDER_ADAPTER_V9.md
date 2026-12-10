@@ -24,3 +24,10 @@ Lima integration tests deterministik mencakup:
 
 ### Batasan
 Belum ada widget Tkinter konkret. Jaminan tampilan aktual tetap bergantung pada implementasi render port yang memenuhi kontrak detached prepare, logical commit, dan rollback. Tidak ada GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+## Verifikasi CI
+- GitHub Actions Run [48573980177](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48573980177): SUCCESS.
+- Ubuntu: 375 tests, 374 passed, 1 skipped (tes mutex native Windows).
+- Windows: 375 tests passed.
+- `python -m compileall -q engine_v9 tests`: sukses pada kedua OS.
+- Implementasi: `7e8b4a41e67577544e93bd16ca0ee482b9fe5344`.
