@@ -2843,8 +2843,15 @@ Audit kontrak semantik unresolved journal vs coordinator terminal/lifecycle stat
 - Jika pasangan active/quarantine coordinator masih dimiliki operasi journal terminal, status lintas sumber menjadi UNKNOWN dengan warning `COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION`. Karena snapshot journal/coordinator bersifat BEST_EFFORT_NON_ATOMIC, kondisi ini tidak langsung dinyatakan MISMATCH.
 - Bentuk, UUID, state terminal, duplikasi, jumlah resource per operasi, dan total row terminal divalidasi. Pembacaan terminal gagal/malformed/oversized -> UNKNOWN dan warning `TERMINAL_OPERATION_SNAPSHOT_INVALID`; tidak mengasumsikan data terminal kosong.
 - Regression tests baru: unresolved + resource reconciled; journal terminal + coordinator masih active. Keduanya wajib UNKNOWN.
-- Kode tidak menyamakan resource reconciled dengan operation RECONCILED. Tidak ada perubahan coordinator/journal, pelepasan lease, rekonsiliasi, GUI page, atau transport GitHub nyata.
-- Commit kode: `cec2a6372964fe06c6c473eb3b9b0281ba981c48`. CI Run [48532128442](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48532128442) sedang berjalan saat catatan ini dibuat; hasil final akan dicatat setelah terverifikasi.
+- Kode tidak menyamakan resource reconciled dengan operation RECONCILED. Tidak ada perubahan coordinator/journal melalui diagnostics, pelepasan lease, rekonsiliasi, GUI page, atau transport GitHub nyata.
+
+
+### Verifikasi final Checkpoint 60
+- Pengujian awal menemukan dua celah yang diperbaiki sebelum penutupan checkpoint: test harus mengikuti transisi state journal yang sah (MUTATION_STARTED -> SUCCEEDED), dan keberadaan operasi terminal pada coordinator harus secara eksplisit memaksa UNKNOWN, bukan hanya menambahkan warning.
+- Kasus tambahan memastikan operasi terminal tetap terdeteksi walau record terminal tidak memiliki resource rows.
+- Commit kode final: `b1d6ef3fc54cb5ea2ac98c801a8392a17884bed6`.
+- CI Run [48532692215](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48532692215) SUCCESS: Ubuntu 337 tests (336 passed, 1 skipped), Windows 337/337 passed; compileall sukses pada keduanya.
+- Commit dokumentasi berikutnya hanya memperbarui checkpoint; kode yang diuji sama dengan commit final di atas.
 
 ### Tugas berikutnya — Checkpoint 61
 Audit cakupan pasangan terminal dan retensi journal: pastikan batas jumlah coordinator operation IDs, perilaku saat operasi terminal telah dihapus oleh retention, validasi terminal record tanpa resource, dan race antara pembacaan coordinator serta dua snapshot journal. Pertahankan UNKNOWN untuk kondisi yang tidak dapat dibuktikan, tambahkan regression tests terarah, dan jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.

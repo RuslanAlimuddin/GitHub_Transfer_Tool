@@ -26,3 +26,13 @@ Operasi journal dan resource coordinator/journal memiliki lifecycle berbeda. `re
 - Tidak ada GUI page atau GitHub transport nyata.
 - Snapshot lintas sumber tetap `BEST_EFFORT_NON_ATOMIC`; UNKNOWN adalah hasil konservatif, bukan klaim bahwa salah satu sumber benar.
 - CI untuk commit kode: Run [48532128442](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48532128442), masih berjalan saat dokumen dibuat.
+
+
+## Hasil CI final
+
+Pengujian awal menemukan test setup yang melanggar transisi journal dan kemudian omission pada status gate terminal. Keduanya diperbaiki; regression test tambahan juga memastikan terminal operation dengan resource rows kosong tetap menyebabkan UNKNOWN bila coordinator masih memiliki owner.
+
+- Final code commit: `b1d6ef3fc54cb5ea2ac98c801a8392a17884bed6`
+- CI Run [48532692215](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48532692215): SUCCESS.
+- Ubuntu: 337 tests, 336 passed, 1 skipped; compileall sukses.
+- Windows: 337 tests passed; compileall sukses.
