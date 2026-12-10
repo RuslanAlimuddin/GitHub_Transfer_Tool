@@ -132,9 +132,10 @@ Tes bersifat deterministic/table-driven dan unit-level. Belum ada adapter durabl
 
 ## 10. CI
 
-- Run [48657393135](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48657393135) menguji penambahan tes v5 pada commit `36393b6463c3b79532123073c3f62a157f4748ca`.
-- Run [48657385500](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48657385500) menguji file engine v5 awal pada commit `a0160399305b6266cceba5e9092ab18c66eb9de5`.
-- Status akhir job kedua run harus dicatat setelah seluruh job Ubuntu/Windows selesai. Jangan mewarisi hasil run awal sebagai bukti untuk commit terakhir setelah penamaan tes diperbaiki.
+- Run [48657385500](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48657385500) SUCCESS untuk engine v5 awal pada commit `a0160399305b6266cceba5e9092ab18c66eb9de5`.
+- Run [48657393135](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48657393135) SUCCESS untuk tes v5 pada commit `36393b6463c3b79532123073c3f62a157f4748ca`.
+- Run [48657523645](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48657523645) SUCCESS pada commit `6666c63a919f60869d07b0730c5704c0244dff6f`: Ubuntu 496 tests (494 passed, 2 skipped); Windows 496/496 passed. Tes v5 baru tampak lulus di kedua job.
+- Run [48657788493](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48657788493) SUCCESS pada commit `bf6f41ebebb8350d49b89fe6614fc084c78cb721` setelah pembetulan docstring: Ubuntu 496 tests (494 passed, 2 skipped); Windows 496/496 passed. Ini CI terbaru untuk source v5 saat laporan diperbarui.
 - Tes lokal/native desktop tidak dilakukan.
 
 ## 11. Integrasi dan risiko tersisa
