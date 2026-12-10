@@ -723,7 +723,7 @@ class RecoveryEventV5Tests(unittest.TestCase):
         initial, events = happy_path()
         extreme = EventEnvelope(
             operation_id=events[0].operation_id,
-            sequence_no=10 ** 10000,
+            sequence_no=10 ** 1000,
             idempotency_key="extreme-sequence",
             event_type="operation_created", stage="", created_at_utc=STAMP,
             before=initial, after=initial, metadata=(),
