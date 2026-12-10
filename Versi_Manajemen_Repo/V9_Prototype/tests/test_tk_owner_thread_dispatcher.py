@@ -85,5 +85,71 @@ class TkOwnerThreadDispatcherTests(unittest.TestCase):
             errors.append(exc)
 
 
+    def test_queue_saturation_fails_closed_without_growing_queue(self):
+        dispatcher = TkOwnerThreadDispatcher(owner_thread_id=self.owner, max_pending=1)
+        errors = []
+        worker = threading.Thread(target=lambda: self._dispatch_capture_with(dispatcher, errors))
+        worker.start()
+        deadline = time.monotonic() + 1
+        while dispatcher.pending_count == 0 and time.monotonic() < deadline:
+            time.sleep(0.001)
+        with self.assertRaises(RuntimeError):
+            dispatcher.dispatch(lambda: None, 1)
+        self.assertEqual(dispatcher.pending_count, 1)
+        dispatcher.close()
+        worker.join(1)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], TimeoutError)
+
+    def test_close_is_idempotent_and_rejects_dispatch_afterward(self):
+        self.dispatcher.close()
+        self.dispatcher.close()
+        self.assertTrue(self.dispatcher.is_closed)
+        with self.assertRaises(RuntimeError):
+            self.dispatcher.dispatch(lambda: self.fail("callback ran after close"), 1)
+        with self.assertRaises(RuntimeError):
+            self.dispatcher.drain()
+
+    def test_timeout_after_callback_started_waits_for_terminal_completion(self):
+        entered = threading.Event()
+        release = threading.Event()
+        returned = threading.Event()
+        errors = []
+        def callback():
+            entered.set()
+            release.wait(1)
+        def worker_call():
+            try:
+                self.dispatcher.dispatch(callback, 0.02)
+                returned.set()
+            except Exception as exc:
+                errors.append(exc)
+        worker = threading.Thread(target=worker_call)
+        worker.start()
+        deadline = time.monotonic() + 1
+        while self.dispatcher.pending_count == 0 and time.monotonic() < deadline:
+            time.sleep(0.001)
+        def release_after_timeout():
+            entered.wait(1)
+            time.sleep(0.05)
+            release.set()
+        releaser = threading.Thread(target=release_after_timeout)
+        releaser.start()
+        self.assertEqual(self.dispatcher.drain(), 1)
+        worker.join(1)
+        releaser.join(1)
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(returned.is_set())
+        self.assertEqual(errors, [])
+        self.assertEqual(self.dispatcher.running_count, 0)
+
+    def _dispatch_capture_with(self, dispatcher, errors):
+        try:
+            dispatcher.dispatch(lambda: None, 1)
+        except Exception as exc:
+            errors.append(exc)
+
+
 if __name__ == "__main__":
     unittest.main()
