@@ -9,6 +9,7 @@ import ctypes
 import getpass
 import hashlib
 import os
+import threading
 
 
 class InstanceAlreadyRunning(RuntimeError):
@@ -43,10 +44,17 @@ class _WindowsMutexBackend:
         if not handle:
             raise OSError(error, "CreateMutexW gagal.")
         if error == self.ERROR_ALREADY_EXISTS:
-            self._kernel32.CloseHandle(handle)
+            # This thread did not acquire ownership. Close only the extra
+            # process handle; do not call ReleaseMutex.
+            if not self._kernel32.CloseHandle(handle):
+                close_error = ctypes.get_last_error()
+                raise OSError(close_error, "CloseHandle pada mutex yang sudah ada gagal.")
             raise InstanceAlreadyRunning("Aplikasi V9 sudah berjalan untuk pengguna ini.")
         self._handle = handle
         self._mutex_released = False
+        # Windows mutex ownership belongs to the thread that creates it
+        # with bInitialOwner=True; ReleaseMutex must run on that same thread.
+        self._owner_thread_id = threading.get_ident()
 
     def close(self) -> None:
         """Release ownership and close the handle, preserving retry state.
@@ -58,6 +66,10 @@ class _WindowsMutexBackend:
         if not handle:
             return
         if not self._mutex_released:
+            if threading.get_ident() != self._owner_thread_id:
+                raise RuntimeError(
+                    "Windows mutex harus dilepas oleh thread yang melakukan acquire."
+                )
             if not self._kernel32.ReleaseMutex(handle):
                 error = ctypes.get_last_error()
                 raise OSError(error, "ReleaseMutex gagal.")
