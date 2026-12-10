@@ -1,4 +1,5 @@
 name: V9 Engine Safety Tests
+# Checkpoint 81: run lifecycle and dispatcher teardown regression coverage.
 
 on:
   push:
