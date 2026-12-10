@@ -214,7 +214,11 @@ class RecoveryCenterApplication:
         if self._state not in {RecoveryCenterApplicationState.NEW, RecoveryCenterApplicationState.CLOSED}:
             raise RuntimeError("Dispatcher tidak boleh ditutup sebelum cleanup terminal.")
         if self._owner_dispatcher is not None and not self._owner_dispatcher.is_closed:
-            self._owner_dispatcher.close()
+            close_after_drain = getattr(self._owner_dispatcher, "close_after_drain", None)
+            if callable(close_after_drain):
+                close_after_drain()
+            else:
+                self._owner_dispatcher.close()
 
     def _destroy_root(self) -> None:
         # The root is the event-loop owner. Dispose only after host shutdown
@@ -223,8 +227,9 @@ class RecoveryCenterApplication:
         self._root.destroy()
 
     def _controller_destroy(self) -> None:
-        self._state = RecoveryCenterApplicationState.CLOSED
+        # Publish CLOSED only after dispatcher disposal and root destruction.
         self._destroy_root()
+        self._state = RecoveryCenterApplicationState.CLOSED
 
     def _controller_shutdown_blocked(self, message: str) -> None:
         self._state = RecoveryCenterApplicationState.CLOSE_BLOCKED
@@ -240,6 +245,7 @@ class RecoveryCenterApplication:
             return
         controller_state = self._controller.state.value
         if controller_state == "closing":
+            self._controller.observe_shutdown()
             return
         if controller_state not in {"running", "close_blocked"}:
             return
