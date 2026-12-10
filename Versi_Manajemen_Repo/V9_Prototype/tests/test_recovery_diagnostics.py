@@ -603,6 +603,20 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertIn("COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION",
                       report.consistency_warnings)
 
+
+    def test_terminal_operation_without_resource_rows_still_flags_coordinator_owner(self):
+        operation_id = self._add_operation("MUTATION_STARTED", "github-repo-id:terminal-no-rows", "main")
+        self.coordinator.acquire(operation_id, [
+            BranchResource("github-repo-id:terminal-no-rows", "main")
+        ])
+        self.host.journal.list_terminal_operation_resource_snapshot = lambda ids: [{
+            "operation_id": str(operation_id), "state": "RECONCILED", "resources": []
+        }]
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION",
+                      report.consistency_warnings)
+
     def test_unknown_never_downgrades_to_consistent_when_partial_pairs_match(self):
         operation_id = self._add_operation("LEASED", "github-repo-id:partial-match", "main")
         self.coordinator.acquire(operation_id, [

@@ -354,6 +354,7 @@ class RecoveryDiagnostics:
 
         terminal_records_valid = True
         terminal_pairs: set[tuple[str, str, str]] = set()
+        terminal_operation_ids: set[str] = set()
         if journal_snapshot_valid and coordinator_pairs_valid and journal is not None:
             observed_ids = {row[0] for row in active_pairs | quarantine_pairs}
             try:
@@ -372,6 +373,7 @@ class RecoveryDiagnostics:
                     if record.get("state") not in {"SUCCEEDED", "FAILED", "CANCELLED", "RECONCILED"} or op_id in seen_terminal_ids:
                         raise ValueError("Invalid or duplicate terminal operation.")
                     seen_terminal_ids.add(op_id)
+                    terminal_operation_ids.add(op_id)
                     resources = record.get("resources")
                     if not isinstance(resources, (list, tuple)) or len(resources) > _MAX_RESOURCES_PER_OPERATION:
                         raise ValueError("Malformed terminal resources.")
@@ -387,7 +389,10 @@ class RecoveryDiagnostics:
                         terminal_pairs.add((op_id, safe.repository_key, safe.branch_name))
             except Exception:
                 terminal_records_valid = False
-        if (active_pairs | quarantine_pairs) & terminal_pairs:
+        if any(
+            operation_id in terminal_operation_ids
+            for operation_id, _, _ in (active_pairs | quarantine_pairs)
+        ):
             consistency_warnings.append("COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION")
         if not terminal_records_valid:
             consistency_warnings.append("TERMINAL_OPERATION_SNAPSHOT_INVALID")
