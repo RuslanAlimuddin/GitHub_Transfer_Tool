@@ -2013,3 +2013,12 @@ CI Run [48615118097](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/act
 
 ### Kalimat pemanggil berikutnya — Checkpoint 81
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 80. Audit dispatcher disposal dan event-loop teardown: callback pending saat close, queue saturation, timeout race, close request berulang, root.after cancellation, worker timeout, dan retry shutdown. Pastikan dispatcher tidak ditutup sebelum guard release terminal; event loop yang berhenti tidak menghasilkan klaim cleanup sukses. Tambahkan deterministic tests. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+## Checkpoint 81 — dispatcher disposal dan event-loop teardown
+
+Dispatcher disposal kini hanya boleh terjadi dari UI owner thread setelah aplikasi NEW (belum startup) atau CLOSED (cleanup terminal). Close idempotent; pending callback dibatalkan, callback RUNNING harus mencapai outcome terminal, dan dispatch setelah close ditolak. Queue bounded tetap fail-closed saat penuh. Bootstrap membatalkan timer dan menghancurkan root hanya setelah dispatcher dapat ditutup; timeout shutdown saat event loop tidak dipompa mempertahankan guard, root, dan dispatcher. Retry setelah event loop kembali aktif dapat menyelesaikan release.
+
+Regression tests meliputi saturation, timeout race, close berulang, dispatch pasca-close, event-loop stall, dan shutdown retry. Belum ada uji manual Tk nyata/Windows kernel mutex. Timeout tidak memaksa thread Python berhenti; worker yang sudah berjalan harus mencapai hasil terminal.
+
+### Kalimat pemanggil berikutnya — Checkpoint 82
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 81. Audit startup/shutdown worker liveness dan callback admission saat aplikasi mengalami event-loop stall berkepanjangan: pastikan tidak ada worker daemon yang tertinggal tanpa status terpantau, tidak ada timer baru setelah CLOSED, dan retry tidak membuat dua worker lifecycle aktif. Periksa kegagalan root.after/after_cancel, thread factory/start failure, serta shutdown saat startup belum menghasilkan worker result. Tambahkan deterministic tests; jangan force-kill thread, jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
