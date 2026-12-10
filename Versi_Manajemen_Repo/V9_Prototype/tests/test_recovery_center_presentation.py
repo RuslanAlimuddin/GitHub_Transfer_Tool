@@ -305,5 +305,17 @@ class RecoveryCenterPresentationTests(unittest.TestCase):
         self.assertTrue(any(b.code == "CROSS_SOURCE_UNKNOWN" for b in view.banners))
 
 
+    def test_malformed_status_warning_collection_and_quarantine_rows_fail_closed(self):
+        view = build_recovery_center_view(make_report(
+            cross_source_status=["CONSISTENT"],
+            consistency_warnings="INJECTED:private-identifier",
+            quarantined_resources=(object(),),
+        ))
+        self.assertEqual(view.cross_source_status, "UNKNOWN")
+        self.assertEqual(view.consistency_warnings, ("CROSS_SOURCE_COMPARISON_UNAVAILABLE",))
+        self.assertEqual(view.quarantined_resources, ())
+        self.assertTrue(any(b.code == "CROSS_SOURCE_UNKNOWN" for b in view.banners))
+
+
 if __name__ == "__main__":
     unittest.main()
