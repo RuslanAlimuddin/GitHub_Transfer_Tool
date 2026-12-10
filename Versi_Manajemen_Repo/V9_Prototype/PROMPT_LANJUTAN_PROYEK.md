@@ -1742,3 +1742,18 @@ Baca bagian Checkpoint 57 pada `STATUS_AUDIT_TERKINI.md` dan `AUDIT_HARDENING_KO
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 57. Audit apakah snapshot journal dan coordinator dapat menunjukkan status yang saling bertentangan (operasi unresolved tanpa resource aktif/karantina, atau quarantine coordinator tanpa pasangan journal). Tentukan klasifikasi mismatch/unknown/konsisten dan peringatan read-only tanpa menganggap salah satu sumber pasti benar. Tambahkan regression tests. Jangan membuat GUI page, aksi rekonsiliasi, atau GitHub transport nyata.”**
+
+
+## Checkpoint 58 — status terbaru
+- Cross-source comparison sekarang menggunakan triple (operation_id, repository_key, branch_name), bukan resource identity saja.
+- cross_source_status: CONSISTENT, MISMATCH, atau UNKNOWN; kode peringatan ada pada consistency_warnings.
+- Mismatch mencakup journal unresolved resource tanpa active/quarantine pair dan coordinator quarantine tanpa unresolved journal pair.
+- Unknown dipakai jika sumber gagal atau data pair invalid; tidak mengasumsikan salah satu sumber benar.
+- View presentation meneruskan status/warnings dan menampilkan banner read-only untuk MISMATCH/UNKNOWN. Tidak ada GUI page atau aksi.
+- CI Run 48528717309 SUCCESS: Ubuntu 324 (323 pass, 1 skip), Windows 324; compileall sukses.
+- Final code commit: 249e7c0fd76acca125a4edb164b7b2df368236a4.
+
+Baca bagian Checkpoint 58 pada STATUS_AUDIT_TERKINI.md dan AUDIT_KONSISTENSI_JOURNAL_COORDINATOR_V9.md.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 58. Audit fail-closed handling untuk snapshot pasangan operasi/resource lintas sumber: malformed/oversized entries, pasangan duplikat atau overlap active/quarantine, prioritas warning ketika lebih dari satu sumber bermasalah, dan perlindungan agar UNKNOWN tidak pernah turun menjadi CONSISTENT. Tambahkan regression tests terarah tanpa membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**

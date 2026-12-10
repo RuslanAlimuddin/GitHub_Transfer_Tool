@@ -2802,5 +2802,20 @@ Audit konsistensi antar snapshot journal dan coordinator yang diambil pada waktu
 
 CI Checkpoint 57 — Run [48527121095](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48527121095): Ubuntu SUCCESS, 316 tests (315 pass, 1 skip), Windows SUCCESS, 316/316; compileall sukses pada kedua OS. Kode diuji pada commit `ab61aca2b023572c641bae01bfacbfd71d0498d9`.
 
-### Tugas berikutnya — Checkpoint 58
-Audit apakah snapshot journal dan coordinator dapat menunjukkan status yang saling bertentangan (misalnya operasi unresolved di journal tetapi resource tidak lagi aktif/terkarantina di coordinator, atau quarantine coordinator tanpa pasangan journal). Tentukan aturan klasifikasi dan peringatan read-only tanpa menyimpulkan bahwa salah satu sumber pasti benar. Tambahkan regression tests yang membedakan mismatch, unknown, dan konsisten. Jangan menambah aksi rekonsiliasi, GUI page, atau GitHub transport nyata.
+## Checkpoint 58 — klasifikasi konsistensi Journal dan Coordinator
+
+- Audit membuktikan dua snapshot sumber dapat saling bertentangan karena masing-masing diambil pada waktu berbeda dan tidak memiliki transaksi/generation lintas sumber.
+- Coordinator diagnostics snapshot kini menyertakan resource aktif dan karantina yang dikorelasikan dengan operation_id; pasangan identitas yang dibandingkan adalah (operation_id, repository_key, branch_name). Kecocokan resource saja tidak cukup karena dapat menyamarkan operasi lain pada branch yang sama.
+- cross_source_status memiliki tiga nilai:
+  - CONSISTENT: seluruh resource operasi unresolved memiliki pasangan aktif/karantina pada coordinator, dan setiap quarantine coordinator memiliki pasangan operasi/resource unresolved pada journal.
+  - MISMATCH: ditemukan resource unresolved tanpa pasangan aktif/karantina, atau quarantine coordinator tanpa pasangan journal.
+  - UNKNOWN: salah satu sumber gagal/tidak valid atau data pasangan coordinator tidak dapat divalidasi. Tidak ada klaim konsisten.
+- consistency_warnings hanya berisi kode peringatan allowlisted; tidak memuat alasan internal, path lokal, bukti, token, atau payload sensitif.
+- Diagnostics dan view presentation tetap read-only. Presentation contract menampilkan banner warning untuk MISMATCH dan UNKNOWN serta menjelaskan bahwa kedua sumber tidak memiliki otoritas tunggal dan snapshot tidak atomik.
+- Regression tests mencakup mismatch journal-only, quarantine-only, resource sama tetapi operation_id berbeda, pasangan aktif/karantina yang cocok, source failure -> UNKNOWN, read-only invariance, dan pemetaan banner.
+- CI Run [48528717309](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48528717309): Ubuntu SUCCESS, 324 tests (323 pass, 1 skip), Windows SUCCESS, 324/324; compileall sukses pada keduanya.
+- Kode final: 249e7c0fd76acca125a4edb164b7b2df368236a4.
+- Batas: tidak ada GUI page, aksi rekonsiliasi/mutasi, GitHub transport nyata, credentials, remote side effects, perubahan V8, atau merge ke main.
+
+### Tugas berikutnya — Checkpoint 59
+Audit fail-closed handling untuk snapshot pasangan operasi/resource lintas sumber: malformed/oversized entries, pasangan duplikat atau overlap active/quarantine, prioritas warning ketika lebih dari satu sumber bermasalah, dan perlindungan agar UNKNOWN tidak pernah turun menjadi CONSISTENT. Tambahkan regression tests terarah tanpa membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
