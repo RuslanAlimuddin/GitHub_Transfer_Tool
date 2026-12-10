@@ -2087,3 +2087,15 @@ Lanjutkan dengan memeriksa CI untuk commit tes terbaru, lalu selesaikan keputusa
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 94. Mulai dengan memverifikasi CI commit `93dfd8a88c1f2807df814e6d8f9407d11027027c`. Berdasarkan temuan F-01 sampai F-07 pada `CHECKPOINT_94_TRANSITION_REACHABILITY_AUDIT.md`, tetapkan dan implementasikan lifecycle PARTIAL/UNCERTAIN, konsistensi transisi MUTATION_STARTED→RECONCILED dan LEASED→QUARANTINED, semantik remote_outcome pra-mutasi, serta definisi terminal states. Tambahkan tes regresi positif/negatif, perbarui semua matriks, dan verifikasi CI Ubuntu/Windows. Jangan integrasikan ke SQLite v3 atau workflow produksi. Jangan menyentuh main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
+
+## Checkpoint 95 — titik lanjut aktif
+
+Branch `v9-engine-foundation`. Laporan: `CHECKPOINT_95_EVENT_JOURNAL_V5.md`.
+
+Kandidat v5 dibuat terpisah di `engine_v9/recovery_event_v5.py` dengan tes `tests/test_recovery_event_v5.py`. Kontrak v4 tidak diubah. Lifecycle kandidat: PARTIAL terminal; UNCERTAIN dan QUARANTINED nonterminal yang hanya keluar ke RECONCILED; pra-mutasi outcome tetap not_started; LEASED→QUARANTINED dan direct MUTATION_STARTED→RECONCILED ditolak. Tes CI pada commit `6666c63a919f60869d07b0730c5704c0244dff6f` sukses: 496 tes Ubuntu (2 skipped) dan 496 tes Windows (0 skipped). Perubahan docstring v5 berikutnya ada di commit `bf6f41ebebb8350d49b89fe6614fc084c78cb721`, verifikasi CI run 48657788493 perlu dicek ulang sebelum klaim final.
+
+Titik lanjut: verifikasi CI commit docstring terbaru; audit konsistensi `terminal_result.metadata.status` terhadap `after.state`; tambahkan golden canonical fixtures dan uji kompatibilitas v4/v5 (v4 reader reject v5, v5 reader reject v4); lalu tinjau rancangan adapter durable hanya di atas kertas. Jangan implementasikan adapter atau migrator dulu. Jangan integrasikan ke SQLite v3/produksi; jangan sentuh main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 95 pada branch v9-engine-foundation. Verifikasi CI untuk commit terbaru, audit konsistensi metadata terminal_result.status dengan after.state, tambahkan golden canonical fixtures dan tes kompatibilitas envelope v4/v5 tanpa mengubah kontrak v4. Evaluasi rancangan adapter durable hanya sebagai desain; jangan implementasikan adapter/migrator atau integrasikan ke SQLite v3/produksi. Perbarui laporan dan checkpoint dengan bukti CI Ubuntu/Windows. Jangan menyentuh main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
