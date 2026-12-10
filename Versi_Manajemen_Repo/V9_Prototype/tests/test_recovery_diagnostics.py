@@ -617,6 +617,65 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertIn("COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION",
                       report.consistency_warnings)
 
+
+    def test_coordinator_operation_missing_after_terminal_retention_is_unknown(self):
+        operation_id = uuid4()
+        self.coordinator.acquire(operation_id, [
+            BranchResource("github-repo-id:retained-terminal", "main")
+        ])
+        # Simulate terminal history pruned before this non-atomic diagnostics read.
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
+                      report.consistency_warnings)
+        self.assertNotIn("COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
+                         report.consistency_warnings)
+
+    def test_coordinator_operation_missing_during_snapshot_race_is_unknown(self):
+        operation_id = uuid4()
+        self.coordinator.acquire(operation_id, [
+            BranchResource("github-repo-id:snapshot-race", "main")
+        ])
+        # The coordinator was read first; the journal read can observe a different
+        # lifecycle moment. Missing is deliberately UNKNOWN, not a mismatch.
+        self.host.journal.list_terminal_operation_resource_snapshot = lambda ids: []
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
+                      report.consistency_warnings)
+
+    def test_terminal_lookup_accepts_more_than_one_thousand_coordinator_ids(self):
+        from engine_v9.recovery_journal import MAX_DIAGNOSTIC_COORDINATOR_OPERATION_IDS
+        ids = [str(uuid4()) for _ in range(1100)]
+        result = self.host.journal.list_terminal_operation_resource_snapshot(ids)
+        self.assertEqual(result, [])
+        with self.assertRaises(Exception):
+            self.host.journal.list_terminal_operation_resource_snapshot(
+                ids + [str(uuid4())] * (MAX_DIAGNOSTIC_COORDINATOR_OPERATION_IDS - len(ids) + 1)
+            )
+
+    def test_diagnostics_handles_more_than_one_thousand_coordinator_operation_ids(self):
+        ids = [str(uuid4()) for _ in range(1001)]
+        resources = tuple(
+            BranchResource(f"github-repo-id:bounded-{i}", "main") for i in range(len(ids))
+        )
+        original = self.coordinator.snapshot_for_diagnostics
+        def expanded_snapshot():
+            snap = original()
+            snap["active_resources"] = resources
+            snap["active_operation_resources"] = tuple(
+                (operation_id, resource.repository_key, resource.branch_name)
+                for operation_id, resource in zip(ids, resources)
+            )
+            return snap
+        self.coordinator.snapshot_for_diagnostics = expanded_snapshot
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
+                      report.consistency_warnings)
+        self.assertNotIn("TERMINAL_OPERATION_SNAPSHOT_INVALID",
+                         report.consistency_warnings)
+
     def test_unknown_never_downgrades_to_consistent_when_partial_pairs_match(self):
         operation_id = self._add_operation("LEASED", "github-repo-id:partial-match", "main")
         self.coordinator.acquire(operation_id, [

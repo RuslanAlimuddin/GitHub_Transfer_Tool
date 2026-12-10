@@ -20,6 +20,9 @@ DEFAULT_BUSY_TIMEOUT_MS = 2500
 MAX_DIAGNOSTIC_OPERATIONS = 500
 MAX_DIAGNOSTIC_RESOURCE_ROWS = 2000
 MAX_DIAGNOSTIC_RESOURCES_PER_OPERATION = 50
+# Coordinator exposes at most 2,000 active + 2,000 quarantined pairs.
+MAX_DIAGNOSTIC_COORDINATOR_OPERATION_IDS = MAX_DIAGNOSTIC_OPERATIONS * 8
+_TERMINAL_LOOKUP_CHUNK_SIZE = 500
 _OPERATION_STATES = {
     "PENDING", "LEASED", "MUTATION_STARTED", "SUCCEEDED", "FAILED",
     "CANCELLED", "PARTIAL", "UNCERTAIN", "QUARANTINED", "RECONCILED",
@@ -574,48 +577,60 @@ class SQLiteRecoveryJournal:
             ) from exc
 
     def list_terminal_operation_resource_snapshot(self, operation_ids: Iterable[str]) -> list[dict]:
-        """Read terminal records for a bounded set of coordinator operation IDs.
+        """Read terminal records for bounded coordinator IDs in one SQLite snapshot.
 
-        This is a separate SQLite read snapshot; it does not make the cross-source
-        comparison atomic. Only IDs already observed in the bounded coordinator
-        snapshot are queried, avoiding a scan of historical terminal operations.
+        Coordinator can expose up to 2,000 active and 2,000 quarantined pairs.
+        IDs are queried in small chunks to stay below conservative SQLite bind
+        limits while the same read transaction preserves one journal snapshot.
+        Missing IDs are intentionally not interpreted here: retention may have
+        deleted terminal history, and cross-source timing is non-atomic.
         """
-        ids = tuple(dict.fromkeys(operation_ids))
-        if len(ids) > MAX_DIAGNOSTIC_OPERATIONS * 2:
+        if isinstance(operation_ids, (str, bytes)):
+            raise JournalIntegrityError("Coordinator operation ID collection is invalid.")
+        try:
+            ids = tuple(dict.fromkeys(str(UUID(value)) for value in operation_ids))
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise JournalIntegrityError("Coordinator operation ID collection is invalid.") from exc
+        if len(ids) > MAX_DIAGNOSTIC_COORDINATOR_OPERATION_IDS:
             raise JournalIntegrityError("Coordinator operation ID set exceeds diagnostics limit.")
         if not ids:
             return []
         try:
             with self._reader() as conn:
                 conn.execute("BEGIN")
-                marks = ",".join("?" for _ in ids)
-                rows = conn.execute(
-                    f"""SELECT o.operation_id, o.state, r.repository_key,
-                        r.branch_name, r.recovery_state
-                    FROM operations AS o
-                    LEFT JOIN operation_resources AS r ON r.operation_id=o.operation_id
-                    WHERE o.operation_id IN ({marks})
-                      AND o.state IN ('SUCCEEDED','FAILED','CANCELLED','RECONCILED')
-                    ORDER BY o.operation_id, r.repository_key, r.branch_name
-                    LIMIT ?""",
-                    (*ids, MAX_DIAGNOSTIC_RESOURCE_ROWS + 1),
-                ).fetchall()
-                if len(rows) > MAX_DIAGNOSTIC_RESOURCE_ROWS:
-                    raise JournalIntegrityError("Terminal diagnostics snapshot exceeds resource limit.")
                 result: list[dict] = []
                 by_id: dict[str, dict] = {}
-                for row in rows:
-                    op = by_id.get(row["operation_id"])
-                    if op is None:
-                        op = {"operation_id": row["operation_id"], "state": row["state"], "resources": []}
-                        by_id[row["operation_id"]] = op
-                        result.append(op)
-                    if row["repository_key"] is not None:
-                        op["resources"].append({
-                            "repository_key": row["repository_key"],
-                            "branch_name": row["branch_name"],
-                            "recovery_state": row["recovery_state"],
-                        })
+                total_rows = 0
+                for offset in range(0, len(ids), _TERMINAL_LOOKUP_CHUNK_SIZE):
+                    chunk = ids[offset:offset + _TERMINAL_LOOKUP_CHUNK_SIZE]
+                    marks = ",".join("?" for _ in chunk)
+                    remaining = MAX_DIAGNOSTIC_RESOURCE_ROWS - total_rows
+                    rows = conn.execute(
+                        f"""SELECT o.operation_id, o.state, r.repository_key,
+                            r.branch_name, r.recovery_state
+                        FROM operations AS o
+                        LEFT JOIN operation_resources AS r ON r.operation_id=o.operation_id
+                        WHERE o.operation_id IN ({marks})
+                          AND o.state IN ('SUCCEEDED','FAILED','CANCELLED','RECONCILED')
+                        ORDER BY o.operation_id, r.repository_key, r.branch_name
+                        LIMIT ?""",
+                        (*chunk, remaining + 1),
+                    ).fetchall()
+                    total_rows += len(rows)
+                    if total_rows > MAX_DIAGNOSTIC_RESOURCE_ROWS:
+                        raise JournalIntegrityError("Terminal diagnostics snapshot exceeds resource limit.")
+                    for row in rows:
+                        op = by_id.get(row["operation_id"])
+                        if op is None:
+                            op = {"operation_id": row["operation_id"], "state": row["state"], "resources": []}
+                            by_id[row["operation_id"]] = op
+                            result.append(op)
+                        if row["repository_key"] is not None:
+                            op["resources"].append({
+                                "repository_key": row["repository_key"],
+                                "branch_name": row["branch_name"],
+                                "recovery_state": row["recovery_state"],
+                            })
                 conn.commit()
                 return result
         except sqlite3.DatabaseError as exc:

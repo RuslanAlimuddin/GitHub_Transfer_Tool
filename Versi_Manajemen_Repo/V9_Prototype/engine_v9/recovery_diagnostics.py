@@ -355,6 +355,7 @@ class RecoveryDiagnostics:
         terminal_records_valid = True
         terminal_pairs: set[tuple[str, str, str]] = set()
         terminal_operation_ids: set[str] = set()
+        coordinator_missing_journal_operation = False
         if journal_snapshot_valid and coordinator_pairs_valid and journal is not None:
             observed_ids = {row[0] for row in active_pairs | quarantine_pairs}
             try:
@@ -393,8 +394,23 @@ class RecoveryDiagnostics:
             operation_id in terminal_operation_ids
             for operation_id, _, _ in (active_pairs | quarantine_pairs)
         )
+        unresolved_operation_ids = {operation.operation_id for operation in operations}
+        observed_coordinator_operation_ids = {
+            operation_id for operation_id, _, _ in (active_pairs | quarantine_pairs)
+        }
+        missing_journal_operation_ids = (
+            observed_coordinator_operation_ids
+            - unresolved_operation_ids
+            - terminal_operation_ids
+        )
+        coordinator_missing_journal_operation = bool(missing_journal_operation_ids)
         if coordinator_has_terminal_operation:
             consistency_warnings.append("COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION")
+        if coordinator_missing_journal_operation:
+            # Could be terminal history removed by retention, or a lifecycle
+            # transition between the separate coordinator and journal reads.
+            # Neither absence nor timing proves a safe cross-source state.
+            consistency_warnings.append("COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL")
         if not terminal_records_valid:
             consistency_warnings.append("TERMINAL_OPERATION_SNAPSHOT_INVALID")
 
@@ -419,7 +435,7 @@ class RecoveryDiagnostics:
 
         if (not journal_available or not coordinator_snapshot_valid or not coordinator_pairs_valid
                 or not terminal_records_valid or unresolved_reconciled_resource
-                or coordinator_has_terminal_operation):
+                or coordinator_has_terminal_operation or coordinator_missing_journal_operation):
             consistency_warnings.append("CROSS_SOURCE_COMPARISON_UNAVAILABLE")
             cross_source_status = "UNKNOWN"
         elif journal_snapshot_valid:
@@ -450,6 +466,7 @@ class RecoveryDiagnostics:
             "COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT",
             "UNRESOLVED_OPERATION_HAS_RECONCILED_RESOURCE",
             "COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION",
+            "COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
             "TERMINAL_OPERATION_SNAPSHOT_INVALID",
             "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
             "JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED",

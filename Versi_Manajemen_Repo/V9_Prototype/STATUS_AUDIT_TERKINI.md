@@ -2855,3 +2855,20 @@ Audit kontrak semantik unresolved journal vs coordinator terminal/lifecycle stat
 
 ### Tugas berikutnya — Checkpoint 61
 Audit cakupan pasangan terminal dan retensi journal: pastikan batas jumlah coordinator operation IDs, perilaku saat operasi terminal telah dihapus oleh retention, validasi terminal record tanpa resource, dan race antara pembacaan coordinator serta dua snapshot journal. Pertahankan UNKNOWN untuk kondisi yang tidak dapat dibuktikan, tambahkan regression tests terarah, dan jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+
+## Checkpoint 61 — cakupan terminal dan retensi journal
+
+- Coordinator dapat menampilkan hingga 2.000 active + 2.000 quarantined operation/resource pairs; terminal lookup kini menerima maksimal 4.000 operation IDs dan memecah query dalam chunk 500 ID pada satu SQLite read transaction.
+- Batas hasil terminal tetap 2.000 resource rows; overflow ditolak seluruhnya.
+- Audit membuktikan terminal retention menghapus operation, event, dan resource. Karena itu coordinator operation ID yang tidak ditemukan pada unresolved maupun terminal journal kini menghasilkan UNKNOWN dengan warning `COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL`.
+- Ketiadaan record sengaja tidak dibedakan sebagai retention vs snapshot race; dua sumber tetap BEST_EFFORT_NON_ATOMIC.
+- Terminal record tanpa resource tetap dideteksi lewat operation ID; kondisi tersebut tidak dianggap konsisten.
+- Regression tests ditambahkan untuk retention/missing ID, race, lebih dari 1.000 IDs, dan batas 4.000 IDs.
+- CI dan commit final Checkpoint 61: menunggu verifikasi.
+
+Baca `AUDIT_CAKUPAN_TERMINAL_RETENSI_V9.md`.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 61. Audit konsistensi klasifikasi UNKNOWN ketika coordinator mengandung pasangan operation/resource yang sebagian ID-nya missing, serta batas payload diagnostics setelah penambahan warning retention. Pastikan warning deterministik, tidak membocorkan identifier, dan tidak menurunkan UNKNOWN menjadi MISMATCH/CONSISTENT. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
