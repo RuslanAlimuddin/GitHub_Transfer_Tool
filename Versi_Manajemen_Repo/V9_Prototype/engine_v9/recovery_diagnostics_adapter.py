@@ -9,11 +9,17 @@ from .worker_executor import ShutdownDeadline
 
 
 @runtime_checkable
-class RecoveryDiagnosticsPort(Protocol):
-    """Only the three operations a UI adapter is permitted to use."""
+class RecoveryDiagnosticsReadPort(Protocol):
+    """Least-privilege interface exposed to a page/controller."""
 
     def request_refresh(self) -> int: ...
     def poll_result(self) -> RecoveryDiagnosticsResult | None: ...
+
+
+@runtime_checkable
+class RecoveryDiagnosticsLifecyclePort(Protocol):
+    """Internal composition-root capability; never injected into a page."""
+
     def shutdown(self, deadline: ShutdownDeadline) -> None: ...
 
 
@@ -31,8 +37,6 @@ class RecoveryDiagnosticsClient:
     def poll_result(self) -> RecoveryDiagnosticsResult | None:
         return self.__service.poll_result()
 
-    def shutdown(self, deadline: ShutdownDeadline) -> None:
-        self.__service.shutdown(deadline)
 
 
 class RecoveryCenterShutdownOrchestrator:
@@ -42,9 +46,9 @@ class RecoveryCenterShutdownOrchestrator:
     with both phases. A diagnostics timeout aborts before host shutdown begins.
     """
 
-    def __init__(self, diagnostics: RecoveryDiagnosticsPort, host: ApplicationHost):
-        if not isinstance(diagnostics, RecoveryDiagnosticsPort):
-            raise TypeError("diagnostics harus memenuhi RecoveryDiagnosticsPort.")
+    def __init__(self, diagnostics: RecoveryDiagnosticsLifecyclePort, host: ApplicationHost):
+        if not isinstance(diagnostics, RecoveryDiagnosticsLifecyclePort):
+            raise TypeError("diagnostics harus memenuhi RecoveryDiagnosticsLifecyclePort.")
         if not isinstance(host, ApplicationHost):
             raise TypeError("host harus ApplicationHost.")
         self._diagnostics = diagnostics
