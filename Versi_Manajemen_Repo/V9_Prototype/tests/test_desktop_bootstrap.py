@@ -122,10 +122,16 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
 
     def test_close_during_startup_is_deferred_until_core_ready_then_shutdown(self):
         gate = threading.Event()
-        self.guard.gate = gate
+        entered = threading.Event()
+        original_factory = self.host._bootstrap_factory
+        def blocking_factory(*args):
+            entered.set()
+            gate.wait(2)
+            return original_factory(*args)
+        self.host._bootstrap_factory = blocking_factory
         self.bootstrap.start()
         self.root.fire_one()  # root.after(0) launches startup worker
-        self.assertTrue(self.guard.entered.wait(1))
+        self.assertTrue(entered.wait(1))
         self.assertEqual(self.bootstrap.state, DesktopBootstrapState.STARTING)
         self.root.close()
         self.assertTrue(self.bootstrap.close_requested_during_startup)
@@ -139,10 +145,16 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
 
     def test_repeated_close_during_startup_is_coalesced_into_one_shutdown(self):
         gate = threading.Event()
-        self.guard.gate = gate
+        entered = threading.Event()
+        original_factory = self.host._bootstrap_factory
+        def blocking_factory(*args):
+            entered.set()
+            gate.wait(2)
+            return original_factory(*args)
+        self.host._bootstrap_factory = blocking_factory
         self.bootstrap.start()
         self.root.fire_one()
-        self.assertTrue(self.guard.entered.wait(1))
+        self.assertTrue(entered.wait(1))
         self.root.close()
         self.root.close()
         self.root.close()
