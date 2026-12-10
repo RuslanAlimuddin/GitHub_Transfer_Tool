@@ -236,6 +236,25 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report.quarantined_resources, ())
         self.assertEqual(report.next_action, "STOP_MUTATIONS_AND_INSPECT_RECOVERY")
 
+    def test_coordinator_snapshot_overflow_is_reported_as_safe_mode(self):
+        def fail_snapshot():
+            from engine_v9.concurrency import CoordinatorSnapshotLimitExceeded
+            raise CoordinatorSnapshotLimitExceeded("private internal detail")
+        self.coordinator.snapshot = fail_snapshot
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertTrue(report.safe_mode)
+        self.assertEqual(report.safe_reason_code, "DIAGNOSTICS_SOURCE_INVALID")
+        self.assertEqual(report.quarantined_resources, ())
+        self.assertEqual(report.next_action, "STOP_MUTATIONS_AND_INSPECT_RECOVERY")
+        self.assertNotIn("private internal detail", repr(report))
+
+    def test_diagnostics_serialized_payload_budget_is_enforced(self):
+        from engine_v9.recovery_diagnostics import _MAX_SERIALIZED_DIAGNOSTICS_BYTES
+        report = RecoveryDiagnostics(self.host).snapshot()
+        with patch("engine_v9.recovery_diagnostics._MAX_SERIALIZED_DIAGNOSTICS_BYTES", 1):
+            with self.assertRaises(ValueError):
+                report.to_dict()
+
     def test_corrupt_journal_is_reported_without_recreating_or_overwriting_it(self):
         self.host.shutdown()
         original = b"damaged sqlite database; PRIVATE_EXCEPTION_TEXT"
