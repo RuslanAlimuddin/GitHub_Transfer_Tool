@@ -151,6 +151,29 @@ class AsyncDesktopBootstrap:
         self._worker.start()
         self._schedule_result_poll()
 
+
+    def _destroy_after_terminal_cleanup(self) -> bool:
+        """Cancel Tk timers and dispose dispatcher only after safe terminal cleanup."""
+        self._assert_main_thread()
+        try:
+            self._application.dispose_owner_thread_dispatcher()
+        except BaseException:
+            self._state = DesktopBootstrapState.CLOSE_BLOCKED
+            self._on_blocked("Cleanup belum terkonfirmasi. Jendela dan resources tetap dipertahankan.")
+            return False
+        for attribute in ("_start_after_id", "_poll_after_id"):
+            token = getattr(self, attribute)
+            setattr(self, attribute, None)
+            if token is not None:
+                try:
+                    self._root.after_cancel(token)
+                except Exception:
+                    # A callback may already have been dequeued by Tk.
+                    pass
+        self._state = DesktopBootstrapState.CLOSED
+        self._root.destroy()
+        return True
+
     def _schedule_result_poll(self) -> None:
         if self._poll_after_id is None and self._state is not DesktopBootstrapState.CLOSED:
             self._poll_after_id = self._root.after(self._poll_interval_ms, self._poll_worker_result)
@@ -189,15 +212,13 @@ class AsyncDesktopBootstrap:
                 else:
                     self._on_ready()
             elif self._application.state is RecoveryCenterApplicationState.CLOSED:
-                self._state = DesktopBootstrapState.CLOSED
-                self._root.destroy()
+                self._destroy_after_terminal_cleanup()
             else:
                 self._state = DesktopBootstrapState.STARTUP_BLOCKED
                 self._on_blocked("Startup gagal dan cleanup belum aman. Jendela, journal, dan guard dipertahankan.")
         elif operation == "partial_cleanup":
             if self._application.state is RecoveryCenterApplicationState.CLOSED:
-                self._state = DesktopBootstrapState.CLOSED
-                self._root.destroy()
+                self._destroy_after_terminal_cleanup()
             else:
                 self._state = DesktopBootstrapState.STARTUP_BLOCKED
                 self._on_blocked("Cleanup startup belum aman. Jendela, journal, dan guard tetap dipertahankan.")
@@ -215,8 +236,7 @@ class AsyncDesktopBootstrap:
                     self._root.after_cancel(token)
                 except Exception:
                     pass
-            self._state = DesktopBootstrapState.CLOSED
-            self._root.destroy()
+            self._destroy_after_terminal_cleanup()
             return
         if state is DesktopBootstrapState.STARTING:
             # Do not interrupt host recovery. Defer close until startup reports.
