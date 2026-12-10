@@ -1727,3 +1727,18 @@ Baca bagian Checkpoint 56 pada audit dan status terkini.
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 56. Audit konsistensi antar snapshot journal dan coordinator yang diambil pada waktu berbeda. Jangan tampilkan dua sumber seolah-olah satu snapshot atomik. Tentukan semantik timestamp/generation minimal, serta strategi aman tanpa lock-order deadlock. Tambahkan regression tests. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 57 — status terbaru
+- Dua sumber snapshot tidak atomik satu sama lain; masing-masing hanya konsisten dalam batas internalnya.
+- Metadata eksplisit: `journal_snapshot_at_utc`, `coordinator_snapshot_at_utc`, `consistency_kind=BEST_EFFORT_NON_ATOMIC`, dan `snapshot_skew_ms`.
+- `snapshot_at_utc` berarti waktu report dibuat. Timestamp sumber adalah waktu pembacaan masing-masing selesai.
+- Pembacaan coordinator dilakukan lebih dahulu dan lock dilepas sebelum pembacaan SQLite dimulai. Tidak ada nested/shared lock atau generation counter yang tidak didukung.
+- Jika salah satu sumber gagal, timestamp sumber itu null dan skew tidak dihitung.
+- Regression tests memastikan urutan, timestamp, skew, dan partial source failure.
+- CI Checkpoint 57 masih harus diverifikasi sebelum status dinyatakan selesai.
+
+Baca bagian Checkpoint 57 pada `STATUS_AUDIT_TERKINI.md` dan `AUDIT_HARDENING_KONTRAK_RECOVERY_CENTER_V9.md`.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 57. Audit apakah snapshot journal dan coordinator dapat menunjukkan status yang saling bertentangan (operasi unresolved tanpa resource aktif/karantina, atau quarantine coordinator tanpa pasangan journal). Tentukan klasifikasi mismatch/unknown/konsisten dan peringatan read-only tanpa menganggap salah satu sumber pasti benar. Tambahkan regression tests. Jangan membuat GUI page, aksi rekonsiliasi, atau GitHub transport nyata.”**
