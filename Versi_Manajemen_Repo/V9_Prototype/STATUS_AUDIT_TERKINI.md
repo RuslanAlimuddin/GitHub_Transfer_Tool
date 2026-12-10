@@ -2737,3 +2737,22 @@ CI final Checkpoint 53 — Run [48475988834](https://github.com/RuslanAlimuddin/
 
 ### Tugas berikutnya — Checkpoint 54
 Audit redaksi dan batas ukuran data diagnostics pada input journal yang sangat besar atau berisi tipe tidak terduga. Pastikan hasil tetap bounded, tidak crash UI, tidak memotong identifier menjadi nilai ambigu, dan fail-closed bila batas keselamatan terlampaui. Fokus pada tests/perbaikan lokal; tanpa GUI page, mutasi recovery, atau GitHub transport nyata.
+
+
+## Checkpoint 54 — bounded diagnostics dan batas ukuran journal (10 Desember 2026)
+
+Audit: `AUDIT_HARDENING_KONTRAK_RECOVERY_CENTER_V9.md`, bagian Checkpoint 54.
+
+- Temuan: unresolved snapshot SQLite sebelumnya menjalankan joined `fetchall()` tanpa LIMIT sehingga seluruh row dapat dimaterialisasi.
+- Query kini membatasi joined rows ke 2.001 (batas 2.000 + sentinel). Overflow ditolak, tidak dipotong.
+- Batas: 500 operasi, 2.000 joined resource rows, maksimum 50 resource per operasi.
+- Diagnostics juga membatasi provider output: 500 operasi, 50 resource/operasi, 2.000 resource total; quarantine display maksimal 2.000.
+- Overflow/tipe collection salah membuat snapshot tidak tersedia atau SAFE_MODE diagnostics; tidak ada partial list.
+- Regression tests untuk SQL row overflow, operation overflow, per-operation resource overflow, provider oversized, dan quarantine overflow.
+- Batasan: coordinator masih mematerialisasi quarantine tuple sebelum diagnostics menerapkan limit; limit saat ini melindungi report/view UI, bukan alokasi internal coordinator. Tidak ada hard byte-budget global.
+- Tidak ada halaman GUI, aksi recovery mutatif, GitHub transport nyata, perubahan V8, atau merge main.
+
+CI Checkpoint 54: menunggu hasil final Ubuntu dan Windows untuk commit kode terbaru; hasil tes dicatat setelah log diverifikasi.
+
+### Tugas berikutnya — Checkpoint 55
+Audit bounded snapshot coordinator untuk quarantine dan active resources, serta ukuran total serialized diagnostics/view. Rancang API snapshot yang membatasi materialisasi sebelum membuat tuple besar; pastikan tidak ada partial result atau truncation. Tambahkan regression tests. Jangan membuat Recovery Center page, aksi recovery mutatif, atau GitHub transport nyata.
