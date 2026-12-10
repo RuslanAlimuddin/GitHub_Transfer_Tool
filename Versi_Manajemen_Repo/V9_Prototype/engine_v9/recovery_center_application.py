@@ -104,6 +104,7 @@ class RecoveryCenterApplication:
             raise TypeError("Dispatcher harus terikat pada thread UI saat ini.")
         self._host.guard_acquire_dispatcher = dispatch
         self._host.guard_release_dispatcher = dispatch
+        self._host.guard_owner_thread_id = self._ui_thread_id
 
     def set_lifecycle_status_callback(self, callback: Callable[[str], object]) -> None:
         """Connect generic lifecycle feedback before startup, on the UI thread."""
