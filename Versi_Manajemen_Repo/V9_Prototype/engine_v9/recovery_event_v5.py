@@ -1,4 +1,4 @@
-"""Kontrak event journal v4 yang immutable dan replay murni.
+"""Kandidat kontrak event journal v5 yang immutable dan replay murni.
 
 Modul ini sengaja terpisah dari SQLiteRecoveryJournal v3. Ia tidak membaca,
 menulis, memigrasikan, atau memperbaiki database maupun memanggil transport.
@@ -33,7 +33,7 @@ ALLOWED_TRANSITIONS = {
 
 
 class EventContractError(ValueError):
-    """Envelope or replay violates the v4 contract."""
+    """Envelope or replay violates the v5 contract."""
 
 
 def _canonical_timestamp(value: str) -> bool:
