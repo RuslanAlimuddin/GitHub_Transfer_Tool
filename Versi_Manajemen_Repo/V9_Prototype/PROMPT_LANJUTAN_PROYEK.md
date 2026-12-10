@@ -1886,3 +1886,19 @@ Baca `AUDIT_REFRESH_RETRY_LIFECYCLE_V9.md`.
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 67. Audit atomicity presentasi ketika callback consumer memperbarui beberapa widget/komponen dan salah satu pembaruan gagal. Pastikan UI tidak menyisakan tampilan campuran dua request, status tidak mengklaim current setelah render gagal, dan last-good snapshot dipertahankan secara read-only. Tambahkan test adapter deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 68 — atomicity presentasi read-only
+
+Ditambahkan transactional render adapter dengan prepare/commit/rollback. Commit sukses memperbarui current dan last-good view. Commit gagal lalu rollback sukses mengembalikan last-good. Rollback gagal menandai current view tidak diketahui dan mempertahankan last-good secara read-only. Payload invalid ditolak; exception detail tidak diteruskan.
+
+Tujuh regression tests mencakup jalur sukses, prepare/commit failure, rollback, recovery dari UNKNOWN, invalid payload, dan redaksi.
+
+Catatan: atomicity visual memerlukan render port yang menyiapkan view secara detached dan menerbitkan satu logical swap. Tidak ada klaim atomicity fisik multi-widget tanpa implementasi UI konkret.
+
+CI: menunggu verifikasi.
+
+Baca `AUDIT_ATOMICITY_PRESENTASI_RECOVERY_CENTER_V9.md`.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 68. Audit integrasi controller → render adapter: LOADED hanya setelah render adapter COMMITTED; STALE hanya setelah stale view berhasil di-commit; ERROR/UNKNOWN ketika commit/rollback gagal. Tambahkan integration tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**

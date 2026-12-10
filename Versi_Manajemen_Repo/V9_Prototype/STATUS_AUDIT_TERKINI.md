@@ -2963,3 +2963,18 @@ Audit lifecycle retry setelah state ERROR/STALE: pastikan refresh baru memulihka
 
 ### Tugas berikutnya — Checkpoint 68
 Audit atomicity presentasi ketika callback consumer memperbarui beberapa widget/komponen dan salah satu pembaruan gagal. Pastikan UI tidak menyisakan tampilan campuran dua request, status tidak mengklaim current setelah render gagal, dan last-good snapshot dipertahankan secara read-only. Tambahkan test adapter deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 68 — atomicity presentasi read-only
+
+- Audit menemukan callback UI multi-widget dapat gagal setelah sebagian perubahan terlihat; controller tidak dapat melakukan rollback terhadap callback bebas.
+- Ditambahkan `engine_v9/recovery_center_render_adapter.py`: prepare detached view, commit sebagai satu logical replacement, rollback jika commit gagal.
+- Commit gagal + rollback sukses -> `FAILED_ROLLED_BACK`; current view kembali ke last-good. Rollback gagal -> `STATE_UNKNOWN`, current view None, tetapi last-good snapshot dipertahankan read-only.
+- Payload invalid ditolak dan error code bersifat generik; exception detail tidak diteruskan.
+- Tujuh regression tests mencakup prepare/commit/rollback, state unknown, pemulihan full replacement, payload invalid, dan redaksi.
+- Catatan batas: belum ada widget Tk konkret. Atomicity visual bergantung pada implementasi render port yang melakukan staging detached dan satu logical swap; adapter tidak mengklaim dapat membuat rangkaian widget Tk menjadi atomik secara fisik.
+- CI untuk commit ini: menunggu verifikasi.
+- Detail: `AUDIT_ATOMICITY_PRESENTASI_RECOVERY_CENTER_V9.md`.
+
+### Tugas berikutnya — Checkpoint 69
+Audit integrasi controller → render adapter: LOADED hanya setelah render adapter COMMITTED; STALE hanya setelah stale view berhasil di-commit; ERROR/UNKNOWN ketika commit/rollback gagal. Tambahkan integration tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
