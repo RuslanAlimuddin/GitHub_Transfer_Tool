@@ -44,7 +44,6 @@ class RecoveryCenterOperation:
 @dataclass(frozen=True)
 class RecoveryCenterView:
     contract_version: int
-    snapshot_at_utc: str
     read_only: bool
     host_state_label: str
     banners: Tuple[RecoveryCenterBanner, ...]
@@ -55,6 +54,7 @@ class RecoveryCenterView:
     empty_state_message: str
     footer_guidance: str
     available_actions: Tuple[str, ...]
+    snapshot_at_utc: str = ""
 
 
 _HOST_LABELS = {
