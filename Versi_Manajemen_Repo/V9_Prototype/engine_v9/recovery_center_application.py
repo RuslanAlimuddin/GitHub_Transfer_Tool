@@ -14,7 +14,7 @@ from .recovery_diagnostics import RecoveryDiagnostics
 from .recovery_diagnostics_adapter import (
     RecoveryCenterShutdownOrchestrator,
     RecoveryDiagnosticsClient,
-    RecoveryDiagnosticsPort,
+    RecoveryDiagnosticsReadPort,
 )
 from .recovery_diagnostics_service import RecoveryDiagnosticsService, RecoveryDiagnosticsResult
 from .recovery_center_tk_controller import RecoveryCenterTkController, TkSchedulerPort
@@ -78,7 +78,7 @@ class RecoveryCenterApplication:
         return self._state
 
     @property
-    def diagnostics_port(self) -> RecoveryDiagnosticsPort:
+    def diagnostics_port(self) -> RecoveryDiagnosticsReadPort:
         if self._client is None:
             raise RuntimeError("Diagnostics UI port belum tersedia.")
         return self._client
