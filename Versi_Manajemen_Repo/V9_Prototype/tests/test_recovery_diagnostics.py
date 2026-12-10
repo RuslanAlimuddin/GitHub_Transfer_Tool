@@ -373,9 +373,6 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         lease = self.coordinator.acquire(operation_id, [resource])
         self.coordinator.quarantine(lease, "test quarantine", "copy")
         report = RecoveryDiagnostics(self.host).snapshot()
-        print("DEBUG_CROSS_SOURCE", report.journal_available, report.journal_error_code,
-              report.safe_mode, report.consistency_warnings,
-              self.coordinator.snapshot_for_diagnostics())
         self.assertEqual(report.cross_source_status, "MISMATCH", report.consistency_warnings)
         self.assertIn(
             "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
@@ -497,21 +494,32 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report.cross_source_status, "UNKNOWN")
         self.assertIn("COORDINATOR_PAIR_SNAPSHOT_INVALID", report.consistency_warnings)
 
-    def test_active_and_quarantine_overlap_is_unknown_even_if_journal_matches(self):
-        operation_id = self._add_operation("LEASED", "github-repo-id:overlap-pair", "main")
-        self.coordinator.acquire(operation_id, [
+    def test_same_operation_active_and_quarantine_overlap_is_consistent_overlay(self):
+        operation_id = self._add_operation("QUARANTINED", "github-repo-id:overlap-pair", "main")
+        lease = self.coordinator.acquire(operation_id, [
             BranchResource("github-repo-id:overlap-pair", "main")
         ])
+        self.coordinator.quarantine(lease, "test overlay", "copy")
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "CONSISTENT", report.consistency_warnings)
+        self.assertNotIn("COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT",
+                         report.consistency_warnings)
+
+    def test_active_and_quarantine_same_resource_with_different_owners_is_unknown(self):
+        self._add_operation("LEASED", "github-repo-id:owner-conflict", "main")
         original = self.coordinator.snapshot_for_diagnostics
-        def overlap():
+        def conflicting_owners():
             snap = original()
-            snap["quarantined_operation_resources"] = snap["active_operation_resources"]
+            snap["active_resources"] = (BranchResource("github-repo-id:owner-conflict", "main"),)
             snap["quarantined_resources"] = snap["active_resources"]
+            snap["active_operation_resources"] = ((str(uuid4()), "github-repo-id:owner-conflict", "main"),)
+            snap["quarantined_operation_resources"] = ((str(uuid4()), "github-repo-id:owner-conflict", "main"),)
             return snap
-        self.coordinator.snapshot_for_diagnostics = overlap
+        self.coordinator.snapshot_for_diagnostics = conflicting_owners
         report = RecoveryDiagnostics(self.host).snapshot()
         self.assertEqual(report.cross_source_status, "UNKNOWN")
-        self.assertIn("COORDINATOR_ACTIVE_QUARANTINE_OVERLAP", report.consistency_warnings)
+        self.assertIn("COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT",
+                      report.consistency_warnings)
 
     def test_malformed_coordinator_pair_is_unknown_not_empty_or_consistent(self):
         self._add_operation("LEASED", "github-repo-id:malformed-pair", "main")

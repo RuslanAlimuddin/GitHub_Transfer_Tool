@@ -324,7 +324,24 @@ class RecoveryDiagnostics:
             coordinator_pairs_valid = False
         if quarantine_pair_resources != quarantine_projection:
             coordinator_pairs_valid = False
-        if active_pairs & quarantine_pairs:
+        # Quarantine is an overlay on an existing lease in this coordinator:
+        # the same operation/resource triple may legitimately appear in both
+        # projections. The invalid case is a resource claimed by different
+        # operation IDs across active and quarantine state.
+        active_owner_by_resource = {
+            (repo, branch): operation_id
+            for operation_id, repo, branch in active_pairs
+        }
+        quarantine_owner_by_resource = {
+            (repo, branch): operation_id
+            for operation_id, repo, branch in quarantine_pairs
+        }
+        conflicting_owners = {
+            resource for resource in active_owner_by_resource.keys()
+            & quarantine_owner_by_resource.keys()
+            if active_owner_by_resource[resource] != quarantine_owner_by_resource[resource]
+        }
+        if conflicting_owners:
             coordinator_pairs_valid = False
 
         # Stable warning order is intentional: source availability/integrity
@@ -343,8 +360,8 @@ class RecoveryDiagnostics:
             consistency_warnings.append("COORDINATOR_PAIR_SNAPSHOT_INVALID")
         if not journal_snapshot_valid and journal is not None:
             consistency_warnings.append("JOURNAL_SNAPSHOT_INVALID")
-        if active_pairs & quarantine_pairs:
-            consistency_warnings.append("COORDINATOR_ACTIVE_QUARANTINE_OVERLAP")
+        if conflicting_owners:
+            consistency_warnings.append("COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT")
 
         if not journal_available or not coordinator_snapshot_valid or not coordinator_pairs_valid:
             consistency_warnings.append("CROSS_SOURCE_COMPARISON_UNAVAILABLE")
@@ -374,7 +391,7 @@ class RecoveryDiagnostics:
             "COORDINATOR_RESOURCE_SNAPSHOT_INVALID",
             "COORDINATOR_PAIR_SNAPSHOT_INVALID",
             "JOURNAL_SNAPSHOT_INVALID",
-            "COORDINATOR_ACTIVE_QUARANTINE_OVERLAP",
+            "COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT",
             "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
             "JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED",
             "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
