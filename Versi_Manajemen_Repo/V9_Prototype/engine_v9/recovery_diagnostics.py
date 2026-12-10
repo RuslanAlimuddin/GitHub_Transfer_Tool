@@ -81,6 +81,9 @@ class RecoveryDiagnosticReport:
     coordinator_snapshot_at_utc: str | None = None
     consistency_kind: str = "BEST_EFFORT_NON_ATOMIC"
     snapshot_skew_ms: float | None = None
+    # Cross-source comparison is advisory only; neither source is authoritative.
+    cross_source_status: str = "UNKNOWN"
+    consistency_warnings: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Return allowlisted fields only and enforce the serialized payload budget."""
@@ -141,6 +144,7 @@ class RecoveryDiagnostics:
             coordinator = {
                 "safe_mode": True,
                 "safe_mode_reason": None,
+                "active_resources": (),
                 "quarantined_resources": (),
             }
         raw_safe_mode = coordinator.get("safe_mode")
@@ -245,6 +249,55 @@ class RecoveryDiagnostics:
             else:
                 quarantined.append(item)
 
+        # Cross-source comparison is deliberately best-effort. Each source has
+        # already released its own lock/transaction; this is not an atomic view.
+        # Missing or malformed source data means UNKNOWN, never an inferred match.
+        consistency_warnings: list[str] = []
+        cross_source_status = "UNKNOWN"
+        coordinator_resources_valid = True
+        active_resources: set[tuple[str, str]] = set()
+        quarantined_resources: set[tuple[str, str]] = set()
+        raw_active = coordinator.get("active_resources", ())
+        if (not isinstance(raw_active, (list, tuple))
+                or len(raw_active) > _MAX_QUARANTINED_RESOURCES):
+            coordinator_resources_valid = False
+        else:
+            for resource in raw_active:
+                try:
+                    safe = self._safe_resource(
+                        resource.repository_key, resource.branch_name, "locked"
+                    )
+                except (AttributeError, TypeError):
+                    safe = None
+                if safe is None:
+                    coordinator_resources_valid = False
+                    break
+                active_resources.add((safe.repository_key, safe.branch_name))
+
+        if coordinator_resources_valid:
+            quarantined_resources = {
+                (item.repository_key, item.branch_name) for item in quarantined
+            }
+            if journal_available and coordinator_snapshot_valid:
+                journal_resources = {
+                    (resource.repository_key, resource.branch_name)
+                    for operation in operations
+                    for resource in operation.resources
+                }
+                missing_coordinator = journal_resources - active_resources - quarantined_resources
+                orphan_quarantine = quarantined_resources - journal_resources
+                if missing_coordinator:
+                    consistency_warnings.append("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED")
+                if orphan_quarantine:
+                    consistency_warnings.append("COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR")
+                cross_source_status = "MISMATCH" if consistency_warnings else "CONSISTENT"
+            else:
+                consistency_warnings.append("CROSS_SOURCE_COMPARISON_UNAVAILABLE")
+        else:
+            safe_mode = True
+            reason_code = "DIAGNOSTICS_SOURCE_INVALID"
+            consistency_warnings.append("COORDINATOR_RESOURCE_SNAPSHOT_INVALID")
+
         if safe_mode:
             next_action = "STOP_MUTATIONS_AND_INSPECT_RECOVERY"
         elif not journal_available:
@@ -267,6 +320,8 @@ class RecoveryDiagnostics:
             coordinator_snapshot_at_utc=coordinator_snapshot_at_utc,
             consistency_kind="BEST_EFFORT_NON_ATOMIC",
             snapshot_skew_ms=snapshot_skew_ms,
+            cross_source_status=cross_source_status,
+            consistency_warnings=tuple(consistency_warnings),
             host_state=host_state,
             safe_mode=safe_mode,
             safe_reason_code=reason_code,

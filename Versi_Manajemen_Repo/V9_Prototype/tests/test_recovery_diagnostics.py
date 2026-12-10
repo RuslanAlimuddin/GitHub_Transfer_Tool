@@ -150,7 +150,8 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
                 "journal_available", "journal_error_code", "unresolved_operations",
                 "quarantined_resources", "next_action", "snapshot_at_utc",
                 "journal_snapshot_at_utc", "coordinator_snapshot_at_utc",
-                "consistency_kind", "snapshot_skew_ms",
+                "consistency_kind", "snapshot_skew_ms", "cross_source_status",
+                "consistency_warnings",
             },
         )
         self.assertEqual(
@@ -358,6 +359,68 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertEqual(report.next_action, "KEEP_MUTATIONS_DISABLED_AND_REPAIR_JOURNAL")
         self.assertEqual(self.path.read_bytes(), original)
         self.assertNotIn("PRIVATE_EXCEPTION_TEXT", json.dumps(report.to_dict()))
+
+    def test_unresolved_journal_resource_without_active_or_quarantine_is_mismatch(self):
+        self._add_operation("LEASED", "github-repo-id:orphan-journal", "main")
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "MISMATCH")
+        self.assertIn("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED", report.consistency_warnings)
+        self.assertEqual(report.next_action, "MANUAL_RECONCILIATION_REQUIRED")
+
+    def test_coordinator_quarantine_without_unresolved_journal_pair_is_mismatch(self):
+        operation_id = uuid4()
+        resource = BranchResource("github-repo-id:orphan-coordinator", "release")
+        lease = self.coordinator.acquire(operation_id, [resource])
+        self.coordinator.quarantine(lease, "test quarantine", "copy")
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "MISMATCH")
+        self.assertIn(
+            "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
+            report.consistency_warnings,
+        )
+
+    def test_matching_active_and_quarantined_resources_are_consistent(self):
+        active_id = self._add_operation("LEASED", "github-repo-id:active-match", "main")
+        active_lease = self.coordinator.acquire(active_id, [
+            BranchResource("github-repo-id:active-match", "main")
+        ])
+        self.assertIsNotNone(active_lease)
+        active_report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(active_report.cross_source_status, "CONSISTENT")
+        self.assertEqual(active_report.consistency_warnings, ())
+
+        quarantine_id = self._add_operation(
+            "QUARANTINED", "github-repo-id:quarantine-match", "release"
+        )
+        quarantine_lease = self.coordinator.acquire(quarantine_id, [
+            BranchResource("github-repo-id:quarantine-match", "release")
+        ])
+        self.coordinator.quarantine(quarantine_lease, "test quarantine", "copy")
+        quarantine_report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(quarantine_report.cross_source_status, "CONSISTENT")
+        self.assertEqual(quarantine_report.consistency_warnings, ())
+
+    def test_failed_source_makes_cross_source_status_unknown_not_consistent(self):
+        self._add_operation("LEASED", "github-repo-id:unknown-source", "main")
+        self.host.journal.list_unresolved_operations_snapshot = lambda: (_ for _ in ()).throw(
+            RuntimeError("private journal failure")
+        )
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("CROSS_SOURCE_COMPARISON_UNAVAILABLE", report.consistency_warnings)
+
+    def test_active_resource_snapshot_is_immutable_and_read_only(self):
+        operation_id = self._add_operation("LEASED", "github-repo-id:active-readonly", "main")
+        lease = self.coordinator.acquire(operation_id, [
+            BranchResource("github-repo-id:active-readonly", "main")
+        ])
+        before = self.coordinator.snapshot()
+        report = RecoveryDiagnostics(self.host).snapshot()
+        after = self.coordinator.snapshot()
+        self.assertEqual(before, after)
+        self.assertEqual(report.cross_source_status, "CONSISTENT")
+        self.assertIn(("github-repo-id:active-readonly", "main"),
+                      {(x.repository_key, x.branch_name) for x in self.coordinator.snapshot_for_diagnostics()["active_resources"]})
 
 
 if __name__ == "__main__":

@@ -317,6 +317,9 @@ class ConcurrencyCoordinator:
                 "safe_mode": self._safe_mode_reason is not None,
                 "safe_mode_reason": self._safe_mode_reason,
                 "active_leases": len(self._leases),
+                # Resource-level evidence is required for cross-source diagnostics.
+                # Both collections are immutable and captured under this lock.
+                "active_resources": tuple(sorted(self._owners)),
                 "quarantined_resources": tuple(sorted(self._quarantine)),
             }
 
