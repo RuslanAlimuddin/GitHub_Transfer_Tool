@@ -32,7 +32,7 @@ Modul baru menyediakan:
 
 Fixture mencakup happy path, dataclass frozen, urutan resource, sequence gap, before mismatch, current-state mismatch, idempotency-key reuse, mutation quarantine, exception pre/post mutation, terminal reconciliation, event type/timestamp tidak sah, dan metadata non-JSON.
 
-**Status eksekusi:** tes belum dijalankan pada runner lokal maupun CI dalam checkpoint ini. File test telah ditambahkan, tetapi hasil lulus/gagal belum dapat diklaim. Perlu jalankan:
+**Status eksekusi:** GitHub Actions Run [48650994807](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48650994807) **SUCCESS** pada Ubuntu dan Windows. Kedua runner menyelesaikan langkah `Compile V9 engine and tests` serta `Run complete V9 test suite`. Tes lokal manual belum dijalankan. Hasil ini mencakup kode dan tes pada commit `168bcb5eba6b17d410c3f050dc148c53c4f06c5d`; commit setelahnya hanya memperbarui dokumentasi. Perintah lokal yang dapat digunakan bila pengguna ingin mengulang:
 ```bash
 python -m unittest tests.test_recovery_event_v4 -v
 python -m unittest discover -s tests -v
@@ -49,7 +49,7 @@ python -m compileall -q engine_v9 tests
 
 ## Keputusan
 
-Checkpoint 92 menyelesaikan implementasi awal kontrak immutable dan pure replay v4 secara terisolasi. Status kualitas masih **belum terverifikasi oleh eksekusi test**.
+Checkpoint 92 menyelesaikan implementasi awal kontrak immutable dan pure replay v4 secara terisolasi. Status kualitas: **CI Ubuntu + Windows lulus** untuk kode/tes pada commit tersebut. Belum ada uji manual lokal.
 
 ## Langkah berikutnya — Checkpoint 93
 
