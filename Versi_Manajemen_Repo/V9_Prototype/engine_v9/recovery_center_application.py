@@ -115,7 +115,7 @@ class RecoveryCenterApplication:
             self._service = self._service_factory(self._diagnostics)
             self._service.start()
             self._client = RecoveryDiagnosticsClient(self._service)
-            self._orchestrator = RecoveryCenterShutdownOrchestrator(self._client, self._host)
+            self._orchestrator = RecoveryCenterShutdownOrchestrator(self._service, self._host)
             if not defer_ui:
                 self.attach_ui_controller()
             return self
