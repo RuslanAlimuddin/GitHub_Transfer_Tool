@@ -1910,3 +1910,11 @@ Controller kini memakai `RecoveryCenterRenderConsumer`; LOADED/STALE hanya terca
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 69. Audit recovery dari render state UNKNOWN dan lifecycle retry: pastikan refresh baru hanya menghapus UNKNOWN setelah full replacement berhasil COMMITTED; prepare/commit gagal tidak boleh menghapus UNKNOWN atau mengganti last-good; cek juga stale rendering setelah rollback failure. Tambahkan regression tests deterministik tanpa GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 70 — pemulihan render state UNKNOWN
+
+UNKNOWN hanya dapat dipulihkan oleh full replacement yang berhasil COMMITTED. Commit failure + rollback success ketika state sebelumnya UNKNOWN tetap menghasilkan UNKNOWN; current view tetap None dan last-good tidak berubah. Stale snapshot setelah rollback failure dapat memulihkan tampilan hanya jika stale full replacement berhasil di-commit; jika gagal, controller ERROR dan adapter UNKNOWN. CI Run [48574453478](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48574453478) SUCCESS: Ubuntu 379 tests (378 pass, 1 skip), Windows 379 pass; compileall kedua OS.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 70. Audit konsistensi hasil render adapter dan state controller pada retry beruntun: pastikan last-good result controller hanya berubah setelah render COMMITTED, stale view tidak mengganti last-good data, dan error/payload invalid tidak membuat kedua lapisan berbeda pendapat. Tambahkan integration tests deterministik untuk urutan sukses → UNKNOWN → retry sukses/gagal → stale. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**

@@ -2994,3 +2994,18 @@ Audit integrasi controller → render adapter: LOADED hanya setelah render adapt
 
 ### Tugas berikutnya — Checkpoint 70
 Audit recovery dari render state UNKNOWN dan lifecycle retry: pastikan refresh baru hanya menghapus UNKNOWN setelah full replacement berhasil COMMITTED; prepare/commit gagal tidak boleh menghapus UNKNOWN atau mengganti last-good; cek juga stale rendering setelah rollback failure. Tambahkan regression tests deterministik tanpa GUI page atau aksi mutatif.
+
+
+## Checkpoint 70 — pemulihan render state UNKNOWN
+
+- Audit menemukan klaim keliru: commit gagal + rollback sukses ketika state sebelumnya sudah UNKNOWN tidak membuktikan last-good view kembali terlihat. Rollback hanya memulihkan state sebelumnya yang juga tidak diketahui.
+- Adapter kini mempertahankan `state_unknown=True` dan `current_view=None` pada kondisi tersebut; `last_good_view` tetap dipertahankan tanpa dipromosikan menjadi current.
+- Prepare failure tidak mengubah UNKNOWN/last-good. Hanya full replacement yang berhasil COMMITTED yang menghapus UNKNOWN.
+- Stale snapshot setelah rollback failure boleh memulihkan adapter hanya bila full replacement stale berhasil di-commit; banner stale tetap terlihat. Jika commit gagal, controller ERROR dan adapter UNKNOWN.
+- Empat regression tests baru menutup pemulihan adapter dan jalur stale retry controller.
+- CI Run [48574453478](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48574453478) SUCCESS: Ubuntu 379 tests (378 passed, 1 skipped), Windows 379/379 passed; compileall sukses pada kedua OS.
+- Implementasi: `61b7886bfe0389cc75ecc4d5ae2cd1f3de7a25da`.
+- Detail: `AUDIT_PEMULIHAN_RENDER_UNKNOWN_V9.md`.
+
+### Tugas berikutnya — Checkpoint 71
+Audit konsistensi hasil render adapter dan state controller pada retry beruntun: pastikan last-good result controller hanya berubah setelah render COMMITTED, stale view tidak mengganti last-good data, dan error/payload invalid tidak membuat kedua lapisan berbeda pendapat. Tambahkan integration tests deterministik untuk urutan sukses → UNKNOWN → retry sukses/gagal → stale. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
