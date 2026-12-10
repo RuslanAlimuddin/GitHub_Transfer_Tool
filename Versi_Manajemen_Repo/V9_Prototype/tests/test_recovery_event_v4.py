@@ -94,7 +94,7 @@ class RecoveryEventV4Tests(unittest.TestCase):
         invalid_after = snap("MUTATION_STARTED", "unknown", "copy", "locked")
         invalid = event(3, "mutation_boundary", events[1].after, invalid_after,
                         (("lease_id", "lease-1"), ("stage", "copy")), "copy")
-        with self.assertRaisesRegex(EventContractError, "quarantine"):
+        with self.assertRaisesRegex(EventContractError, "dikar antina".replace(" ", "")):
             replay_events(initial, [events[0], events[1], invalid])
 
     def test_pre_mutation_exception_is_distinct_from_post_mutation(self):
@@ -117,7 +117,7 @@ class RecoveryEventV4Tests(unittest.TestCase):
         invalid_after = snap("SUCCEEDED", "known", "complete", "quarantined")
         invalid = event(4, "terminal_result", events[2].after, invalid_after,
                         (("status", "SUCCESS"), ("summary", "complete")), "complete")
-        with self.assertRaisesRegex(EventContractError, "reconcile"):
+        with self.assertRaisesRegex(EventContractError, "merekonsiliasi"):
             replay_events(initial, events[:3] + [invalid])
 
     def test_unknown_event_type_and_noncanonical_timestamp_are_rejected(self):
