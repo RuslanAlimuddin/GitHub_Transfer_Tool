@@ -17,6 +17,9 @@ from uuid import UUID
 
 SCHEMA_VERSION = 3
 DEFAULT_BUSY_TIMEOUT_MS = 2500
+MAX_DIAGNOSTIC_OPERATIONS = 500
+MAX_DIAGNOSTIC_RESOURCE_ROWS = 2000
+MAX_DIAGNOSTIC_RESOURCES_PER_OPERATION = 50
 _OPERATION_STATES = {
     "PENDING", "LEASED", "MUTATION_STARTED", "SUCCEEDED", "FAILED",
     "CANCELLED", "PARTIAL", "UNCERTAIN", "QUARANTINED", "RECONCILED",
@@ -520,14 +523,25 @@ class SQLiteRecoveryJournal:
                         ON r.operation_id = o.operation_id
                     WHERE o.state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED', 'RECONCILED')
                     ORDER BY o.created_at_utc, o.operation_id,
-                        r.repository_key, r.branch_name"""
+                        r.repository_key, r.branch_name
+                    LIMIT ?""",
+                    (MAX_DIAGNOSTIC_RESOURCE_ROWS + 1,),
                 ).fetchall()
+                if len(rows) > MAX_DIAGNOSTIC_RESOURCE_ROWS:
+                    raise JournalIntegrityError(
+                        "Recovery diagnostics snapshot exceeds its safe resource-row limit."
+                    )
                 result: list[dict] = []
                 by_id: dict[str, dict] = {}
+                resource_counts: dict[str, int] = {}
                 for row in rows:
                     operation_id = row["operation_id"]
                     operation = by_id.get(operation_id)
                     if operation is None:
+                        if len(result) >= MAX_DIAGNOSTIC_OPERATIONS:
+                            raise JournalIntegrityError(
+                                "Recovery diagnostics snapshot exceeds its safe operation limit."
+                            )
                         operation = {
                             "operation_id": operation_id,
                             "state": row["state"],
@@ -541,6 +555,11 @@ class SQLiteRecoveryJournal:
                         by_id[operation_id] = operation
                         result.append(operation)
                     if row["repository_key"] is not None:
+                        resource_counts[operation_id] = resource_counts.get(operation_id, 0) + 1
+                        if resource_counts[operation_id] > MAX_DIAGNOSTIC_RESOURCES_PER_OPERATION:
+                            raise JournalIntegrityError(
+                                "Recovery operation exceeds its safe resource limit."
+                            )
                         operation["resources"].append({
                             "repository_key": row["repository_key"],
                             "branch_name": row["branch_name"],
