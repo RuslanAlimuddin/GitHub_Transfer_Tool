@@ -1979,3 +1979,7 @@ Audit shutdown ketika guard backend close() gagal atau melempar setelah sebagian
 
 ### Tugas berikutnya — Checkpoint 77
 Audit thread-affinity dan lifecycle native Windows mutex: apakah acquire dan release selalu terjadi pada thread yang sama, bagaimana shutdown lintas-thread ditangani, serta bagaimana kegagalan native ReleaseMutex/CloseHandle dan kondisi abandoned mutex harus diklasifikasikan. Tambahkan tes deterministik berbasis mock tanpa memerlukan Windows nyata. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+### Kalimat pemanggil berikutnya — Checkpoint 78
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 77. Rancang dan audit dispatcher lifecycle agar native Windows mutex selalu dilepas pada owner thread meskipun shutdown dimulai dari background thread. Tangani timeout, owner thread tidak responsif, callback gagal, retry idempotent, serta retensi guard/journal sampai release terkonfirmasi. Tambahkan tests deterministik tanpa GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
