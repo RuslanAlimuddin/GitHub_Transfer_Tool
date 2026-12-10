@@ -40,6 +40,18 @@ class ConcurrencyCoordinatorTests(unittest.TestCase):
             with self.assertRaises(CoordinatorSnapshotLimitExceeded):
                 self.coordinator.snapshot()
 
+    def test_diagnostics_snapshot_bounds_active_and_quarantine_before_copy(self):
+        lease = self.coordinator.acquire(uuid4(), [self.a, self.b])
+        with patch("engine_v9.concurrency.MAX_SNAPSHOT_LOCKED_RESOURCES", 1):
+            with self.assertRaises(CoordinatorSnapshotLimitExceeded):
+                self.coordinator.snapshot_for_diagnostics()
+        self.coordinator.release(lease, OperationStatus.SUCCESS)
+
+        self.coordinator.restore_quarantine(uuid4(), [self.a, self.b], "test recovery")
+        with patch("engine_v9.concurrency.MAX_SNAPSHOT_QUARANTINED_RESOURCES", 1):
+            with self.assertRaises(CoordinatorSnapshotLimitExceeded):
+                self.coordinator.snapshot_for_diagnostics()
+
     def test_same_resource_is_exclusive(self):
         lease = self.coordinator.acquire(uuid4(), [self.a])
         with self.assertRaises(CoordinatorBusy):
