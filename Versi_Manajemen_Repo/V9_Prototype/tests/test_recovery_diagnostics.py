@@ -677,6 +677,62 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("TERMINAL_OPERATION_SNAPSHOT_INVALID",
                          report.consistency_warnings)
 
+
+    def test_missing_coordinator_operation_id_keeps_unknown_over_other_mismatch(self):
+        journal_id = self._add_operation(
+            "LEASED", "github-repo-id:journal-only-private", "branch-private"
+        )
+        missing_id = uuid4()
+        self.coordinator.acquire(missing_id, [
+            BranchResource("github-repo-id:coordinator-only-private", "branch-secret")
+        ])
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
+                      report.consistency_warnings)
+        # A separately provable mismatch may be reported, but it cannot
+        # downgrade UNKNOWN to MISMATCH or CONSISTENT.
+        self.assertIn("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED",
+                      report.consistency_warnings)
+        warning_text = json.dumps(report.consistency_warnings)
+        for secret in (str(missing_id), str(journal_id),
+                       "github-repo-id:journal-only-private",
+                       "github-repo-id:coordinator-only-private",
+                       "branch-secret", "branch-private"):
+            self.assertNotIn(secret, warning_text)
+
+    def test_missing_operation_warning_is_deduplicated_and_deterministic(self):
+        private_ids = [uuid4(), uuid4()]
+        for index, operation_id in enumerate(private_ids):
+            self.coordinator.acquire(operation_id, [
+                BranchResource(f"github-repo-id:private-{index}", "main")
+            ])
+        first = RecoveryDiagnostics(self.host).snapshot()
+        second = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(first.cross_source_status, "UNKNOWN")
+        self.assertEqual(first.consistency_warnings, second.consistency_warnings)
+        self.assertEqual(
+            first.consistency_warnings.count("COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL"),
+            1,
+        )
+        for operation_id in private_ids:
+            self.assertNotIn(str(operation_id), json.dumps(first.consistency_warnings))
+        self.assertLessEqual(len(first.consistency_warnings), 13)
+
+    def test_retention_warning_payload_remains_within_serialized_budget(self):
+        from engine_v9.recovery_diagnostics import _MAX_SERIALIZED_DIAGNOSTICS_BYTES
+        operation_id = uuid4()
+        self.coordinator.acquire(operation_id, [
+            BranchResource("github-repo-id:payload-private", "main")
+        ])
+        report = RecoveryDiagnostics(self.host).snapshot()
+        payload = report.to_dict()
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.assertLessEqual(len(encoded), _MAX_SERIALIZED_DIAGNOSTICS_BYTES)
+        self.assertIn("COORDINATOR_OPERATION_NOT_FOUND_IN_JOURNAL",
+                      payload["consistency_warnings"])
+        self.assertLess(len(json.dumps(payload["consistency_warnings"])), 1024)
+
     def test_unknown_never_downgrades_to_consistent_when_partial_pairs_match(self):
         operation_id = self._add_operation("LEASED", "github-repo-id:partial-match", "main")
         self.coordinator.acquire(operation_id, [
