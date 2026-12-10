@@ -3037,3 +3037,17 @@ Audit kontrak refresh saat request beruntun/coalescing: pastikan hasil request l
 
 ### Tugas berikutnya — Checkpoint 73
 Audit integrasi end-to-end antara RecoveryDiagnosticsService, shutdown orchestrator, dan controller: pastikan stop admission, pending request discard, active snapshot completion, queue cleanup, dan deadline shutdown tidak dapat mempublikasikan atau merender hasil setelah close dimulai. Tambahkan deterministic tests untuk race refresh-vs-close dan timeout/retry shutdown. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 73 — refresh-vs-close dan shutdown diagnostics
+
+- Ditemukan celah: orchestrator awalnya hanya menutup admission ApplicationHost; service diagnostics masih bisa menerima refresh sampai shutdown worker menjalankan stop.
+- Ditambahkan `RecoveryDiagnosticsService.begin_shutdown()` non-blocking: menolak refresh baru, membuang pending request dan queued result, memberi sinyal worker; active snapshot completion tidak dipublikasikan setelah flag stopping.
+- `stop(deadline)` kini menutup admission dahulu lalu join dengan sisa deadline. Orchestrator menutup admission host dan service secara sinkron sebelum memulai join worker.
+- Timeout tetap fail-closed: host shutdown/journal/guard tidak disentuh sebelum diagnostics worker berhenti. Retry memakai deadline baru; stop idempotent.
+- Tes baru menguji active snapshot + pending request saat close, suppression hasil setelah close, dan admission service yang ditutup sinkron oleh orchestrator. Tes timeout/retry/controller shutdown yang sudah ada tetap lulus.
+- CI Run [48576999771](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48576999771) SUCCESS: Ubuntu 390 tests (389 pass, 1 skip), Windows 390/390 pass; compileall sukses pada kedua OS.
+- Implementation commit: `caa4a5ec8986ca2e8d5acc8ae393bf1281db978f`. Detail: `AUDIT_SHUTDOWN_REFRESH_RACE_V9.md`.
+
+### Tugas berikutnya — Checkpoint 74
+Audit lifecycle idempotency dan partial-failure pada shutdown orchestrator: kegagalan sinkron saat menutup admission host/service, worker join sukses tetapi host shutdown gagal, serta retry berturut-turut. Pastikan service tidak kembali menerima refresh, hasil tetap dibuang, deadline tidak digunakan ulang secara keliru, dan guard/journal hanya dilepas setelah seluruh fase berhasil. Tambahkan fault-injection tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.

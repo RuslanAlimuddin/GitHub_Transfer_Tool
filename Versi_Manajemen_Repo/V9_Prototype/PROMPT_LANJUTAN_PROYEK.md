@@ -1934,3 +1934,11 @@ Service memproses hanya request terbaru, membuang queued result saat refresh bar
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 72. Audit integrasi end-to-end antara RecoveryDiagnosticsService, shutdown orchestrator, dan controller: pastikan stop admission, pending request discard, active snapshot completion, queue cleanup, dan deadline shutdown tidak dapat mempublikasikan atau merender hasil setelah close dimulai. Tambahkan deterministic tests untuk race refresh-vs-close dan timeout/retry shutdown. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 73 — refresh-vs-close dan shutdown diagnostics
+
+Service kini menyediakan `begin_shutdown()` non-blocking untuk menutup admission, membuang pending/queued results, dan mencegah active snapshot dipublikasikan setelah close dimulai. Orchestrator memanggilnya sinkron bersama penutupan admission host; `stop(deadline)` kemudian hanya join. Timeout menahan host journal/guard dan retry dengan deadline baru tetap aman. CI Run [48576999771](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48576999771) SUCCESS: Ubuntu 390 tests (389 pass, 1 skip), Windows 390 pass; compileall kedua OS.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 73. Audit lifecycle idempotency dan partial-failure pada shutdown orchestrator: kegagalan sinkron saat menutup admission host/service, worker join sukses tetapi host shutdown gagal, serta retry berturut-turut. Pastikan service tidak kembali menerima refresh, hasil tetap dibuang, deadline tidak digunakan ulang secara keliru, dan guard/journal hanya dilepas setelah seluruh fase berhasil. Tambahkan fault-injection tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
