@@ -52,7 +52,7 @@ class TkOwnerThreadDispatcher:
                 inline = True
             else:
                 inline = False
-                if self.pending_count >= self._max_pending:
+                if sum(item["state"] == "PENDING" for item in self._pending) >= self._max_pending:
                     raise RuntimeError("Antrean owner-thread dispatcher penuh.")
                 task = {"callback": callback, "state": "PENDING", "error": None, "done": Event()}
                 self._pending.append(task)
