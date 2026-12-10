@@ -3156,3 +3156,18 @@ Audit implementasi native backend terhadap lifetime proses dan owner-thread disp
 
 ### Tugas berikutnya — Checkpoint 80
 Implementasikan owner-thread dispatcher konkret untuk bootstrap desktop. Pastikan native guard acquire dan release berjalan pada thread yang sama; marshal melalui event loop yang hidup sampai callback terminal; batalkan callback pending saat timeout; tolak callback terlambat/ganda; jangan destroy root sebelum guard release terkonfirmasi. Tambahkan tests deterministic untuk startup, startup failure, shutdown normal, close berulang, timeout, dan event loop berhenti. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 80 — Tk owner-thread dispatcher untuk guard acquire/release
+
+- Ditambahkan `TkOwnerThreadDispatcher` dengan antrean bounded 16, owner thread eksplisit, callback synchronous, timeout/cancel untuk callback pending, serta penolakan drain/close dari thread lain.
+- ApplicationHost sekarang mendukung `guard_acquire_dispatcher` dan `guard_release_dispatcher`. Acquire dan release native guard diarahkan ke thread UI yang sama; owner ID didaftarkan eksplisit.
+- RecoveryCenterApplication mengikat dispatcher sebelum startup. AsyncDesktopBootstrap memompa antrean selama startup dan partial cleanup. RecoveryCenterTkController ikut memompa antrean pada refresh poll dan shutdown poll, sehingga worker shutdown tidak macet menunggu callback yang tidak pernah diproses.
+- Root destruction tetap mengikuti jalur sukses cleanup/shutdown. Event loop yang berhenti sebelum callback berjalan menyebabkan timeout/cancel, bukan pelepasan palsu atau destroy.
+- Tes integrasi memastikan guard acquire dan release menggunakan thread ID UI yang sama. Tes dispatcher mencakup owner-only drain, inline dispatch, pending timeout cancellation, wrong-thread drain/close, dan close dengan pending request.
+- CI Run [48615118097](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48615118097) SUCCESS: Ubuntu 414 tests (413 pass + 1 skip), Windows 414 pass; compileall sukses kedua OS.
+- Batas: validasi headless FakeRoot; belum ada manual test aplikasi nyata Tk/Windows atau bukti native kernel mutex pada runner Windows. Native backend affinity checks tetap aktif.
+- Detail: `AUDIT_TK_OWNER_THREAD_DISPATCHER_V9.md`.
+
+### Tugas berikutnya — Checkpoint 81
+Audit dispatcher disposal dan event-loop teardown: callback pending saat close, queue saturation, timeout race, close request berulang, root.after cancellation, worker timeout, dan retry shutdown. Pastikan dispatcher tidak ditutup sebelum guard release terminal; event loop yang berhenti tidak menghasilkan klaim cleanup sukses. Tambahkan deterministic tests. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.

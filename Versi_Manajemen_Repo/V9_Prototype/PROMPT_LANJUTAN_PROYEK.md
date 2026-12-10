@@ -2003,3 +2003,13 @@ Startup failure dan context-manager cleanup diuji pada owner thread. CI Run [486
 
 ### Kalimat pemanggil berikutnya — Checkpoint 80
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 79. Implementasikan owner-thread dispatcher konkret untuk bootstrap desktop. Pastikan native guard acquire dan release berjalan pada thread yang sama; marshal melalui event loop yang tetap hidup sampai callback terminal; batalkan callback pending saat timeout; tolak callback terlambat/ganda; dan jangan destroy root sebelum guard release terkonfirmasi. Tambahkan tests deterministic untuk startup, startup failure, shutdown normal, close berulang, timeout, dan event loop berhenti. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 80 — Tk owner-thread dispatcher
+
+Desktop bootstrap kini mengikat native guard acquire dan release ke Tk owner thread melalui `TkOwnerThreadDispatcher`. Worker mengirim callback melalui antrean bounded; bootstrap dan controller memompa antrean pada event-loop poll. Callback pending dibatalkan saat timeout; callback yang sudah berjalan harus selesai terminal. Host tidak mengklaim shutdown sukses jika event loop tidak melayani dispatcher. Tes integrasi memverifikasi thread acquire dan release sama.
+
+CI Run [48615118097](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48615118097) SUCCESS: Ubuntu 414 tests (413 pass + 1 skip), Windows 414 pass; compileall kedua OS. Belum ada uji manual Tk/Windows atau native kernel mutex.
+
+### Kalimat pemanggil berikutnya — Checkpoint 81
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 80. Audit dispatcher disposal dan event-loop teardown: callback pending saat close, queue saturation, timeout race, close request berulang, root.after cancellation, worker timeout, dan retry shutdown. Pastikan dispatcher tidak ditutup sebelum guard release terminal; event loop yang berhenti tidak menghasilkan klaim cleanup sukses. Tambahkan deterministic tests. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
