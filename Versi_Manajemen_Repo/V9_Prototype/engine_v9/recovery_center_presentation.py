@@ -55,7 +55,12 @@ class RecoveryCenterView:
     empty_state_message: str
     footer_guidance: str
     available_actions: Tuple[str, ...]
+    # Report creation time; source reads are not a cross-source atomic snapshot.
     snapshot_at_utc: str = ""
+    journal_snapshot_at_utc: str | None = None
+    coordinator_snapshot_at_utc: str | None = None
+    consistency_kind: str = "BEST_EFFORT_NON_ATOMIC"
+    snapshot_skew_ms: float | None = None
 
 
 _HOST_LABELS = {
@@ -217,6 +222,10 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
     view = RecoveryCenterView(
         contract_version=1,
         snapshot_at_utc=report.snapshot_at_utc,
+        journal_snapshot_at_utc=report.journal_snapshot_at_utc,
+        coordinator_snapshot_at_utc=report.coordinator_snapshot_at_utc,
+        consistency_kind=report.consistency_kind,
+        snapshot_skew_ms=report.snapshot_skew_ms,
         read_only=True,
         host_state_label=_HOST_LABELS.get(report.host_state, "Status aplikasi tidak dikenali"),
         banners=tuple(banners),
