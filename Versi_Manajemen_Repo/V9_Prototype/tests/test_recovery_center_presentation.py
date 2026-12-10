@@ -27,6 +27,10 @@ def make_report(**changes):
         "quarantined_resources": (),
         "next_action": "NO_RECOVERY_ACTION_REQUIRED",
         "snapshot_at_utc": "2026-12-01T00:00:00+00:00",
+        "journal_snapshot_at_utc": "2026-12-01T00:00:00+00:00",
+        "coordinator_snapshot_at_utc": "2026-12-01T00:00:00+00:00",
+        "consistency_kind": "BEST_EFFORT_NON_ATOMIC",
+        "snapshot_skew_ms": 0.5,
     }
     values.update(changes)
     return RecoveryDiagnosticReport(**values)
@@ -123,6 +127,10 @@ class RecoveryCenterPresentationTests(unittest.TestCase):
     def test_snapshot_timestamp_is_preserved_in_view(self):
         view = build_recovery_center_view(make_report())
         self.assertEqual(view.snapshot_at_utc, "2026-12-01T00:00:00+00:00")
+        self.assertEqual(view.journal_snapshot_at_utc, "2026-12-01T00:00:00+00:00")
+        self.assertEqual(view.coordinator_snapshot_at_utc, "2026-12-01T00:00:00+00:00")
+        self.assertEqual(view.consistency_kind, "BEST_EFFORT_NON_ATOMIC")
+        self.assertEqual(view.snapshot_skew_ms, 0.5)
 
     def test_empty_recovery_state_and_non_ready_host_are_explained(self):
         view = build_recovery_center_view(make_report(
