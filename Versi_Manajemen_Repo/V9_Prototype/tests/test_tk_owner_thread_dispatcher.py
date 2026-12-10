@@ -93,8 +93,13 @@ class TkOwnerThreadDispatcherTests(unittest.TestCase):
         deadline = time.monotonic() + 1
         while dispatcher.pending_count == 0 and time.monotonic() < deadline:
             time.sleep(0.001)
-        with self.assertRaises(RuntimeError):
-            dispatcher.dispatch(lambda: None, 1)
+        overflow_errors = []
+        overflow = threading.Thread(target=lambda: self._dispatch_capture_with(dispatcher, overflow_errors))
+        overflow.start()
+        overflow.join(1)
+        self.assertFalse(overflow.is_alive())
+        self.assertEqual(len(overflow_errors), 1)
+        self.assertIsInstance(overflow_errors[0], RuntimeError)
         self.assertEqual(dispatcher.pending_count, 1)
         dispatcher.close()
         worker.join(1)
@@ -108,8 +113,7 @@ class TkOwnerThreadDispatcherTests(unittest.TestCase):
         self.assertTrue(self.dispatcher.is_closed)
         with self.assertRaises(RuntimeError):
             self.dispatcher.dispatch(lambda: self.fail("callback ran after close"), 1)
-        with self.assertRaises(RuntimeError):
-            self.dispatcher.drain()
+        self.assertEqual(self.dispatcher.drain(), 0)
 
     def test_timeout_after_callback_started_waits_for_terminal_completion(self):
         entered = threading.Event()
