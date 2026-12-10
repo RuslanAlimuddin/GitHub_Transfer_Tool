@@ -99,16 +99,18 @@ class RecoveryEventV4Tests(unittest.TestCase):
 
     def test_pre_mutation_exception_is_distinct_from_post_mutation(self):
         initial = snap()
+        created = event(1, "operation_created", initial, initial)
         failed = snap("FAILED", "not_started", "preflight", "reconciled")
-        exc = event(1, "workflow_exception", initial, failed,
+        exc = event(2, "workflow_exception", initial, failed,
                     (("exception_type", "OSError"), ("phase", "pre_mutation")), "preflight")
-        self.assertEqual(replay_events(initial, [exc]).snapshot, failed)
+        self.assertEqual(replay_events(initial, [created, exc]).snapshot, failed)
 
-        started = snap("MUTATION_STARTED", "unknown", "copy", "quarantined")
+        initial, path = happy_path()
+        started = path[2].after
         quarantined = snap("QUARANTINED", "unknown", "copy", "quarantined")
-        post = event(1, "workflow_exception", started, quarantined,
+        post = event(4, "workflow_exception", started, quarantined,
                      (("exception_type", "OSError"), ("phase", "post_mutation")), "copy")
-        self.assertEqual(replay_events(started, [post]).snapshot, quarantined)
+        self.assertEqual(replay_events(initial, path[:3] + [post]).snapshot, quarantined)
 
     def test_terminal_event_after_mutation_cannot_claim_known_without_reconciliation(self):
         initial, events = happy_path()
