@@ -278,5 +278,55 @@ class RecoveryEventV4Tests(unittest.TestCase):
 
 
 
+
+    def test_resource_lifecycle_matrix_is_deterministic(self):
+        allowed = (
+            ("locked", "locked"), ("locked", "quarantined"),
+            ("locked", "reconciled"), ("quarantined", "quarantined"),
+            ("quarantined", "reconciled"), ("reconciled", "reconciled"),
+        )
+        rejected = (
+            ("quarantined", "locked"), ("reconciled", "locked"),
+            ("reconciled", "quarantined"),
+        )
+        for before_state, after_state in allowed:
+            with self.subTest(before=before_state, after=after_state):
+                _validate_resource_transition(
+                    snap("MUTATION_STARTED", "unknown", "stage", before_state),
+                    snap("MUTATION_STARTED", "unknown", "stage", after_state),
+                )
+        for before_state, after_state in rejected:
+            with self.subTest(before=before_state, after=after_state):
+                with self.assertRaises(EventContractError):
+                    _validate_resource_transition(
+                        snap("MUTATION_STARTED", "unknown", "stage", before_state),
+                        snap("MUTATION_STARTED", "unknown", "stage", after_state),
+                    )
+
+    def test_duplicate_event_and_sequence_collision_are_rejected(self):
+        initial, events = happy_path()
+        with self.assertRaisesRegex(EventContractError, "Sequence"):
+            replay_events(initial, events + [events[-1]])
+        collision = EventEnvelope(
+            operation_id=events[1].operation_id, sequence_no=2,
+            idempotency_key="different-key", event_type="lease_acquired",
+            stage="lease", created_at_utc=STAMP, before=events[1].before,
+            after=events[1].after, metadata=events[1].metadata,
+        )
+        with self.assertRaisesRegex(EventContractError, "Sequence"):
+            replay_events(initial, [events[0], events[1], collision])
+
+    def test_idempotency_key_uniqueness_is_stream_local_only(self):
+        initial, events = happy_path()
+        replay_events(initial, events)
+        second_initial = snap()
+        second_created = EventEnvelope(
+            operation_id="another-operation", sequence_no=1,
+            idempotency_key=events[0].idempotency_key,
+            event_type="operation_created", stage="", created_at_utc=STAMP,
+            before=second_initial, after=second_initial,
+        )
+        replay_events(second_initial, [second_created])
+
 if __name__ == "__main__":
     unittest.main()
