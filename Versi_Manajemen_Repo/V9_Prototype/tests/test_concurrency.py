@@ -6,7 +6,7 @@ from uuid import uuid4
 from engine_v9.contracts import OperationStatus, RepositoryIdentity
 from engine_v9.concurrency import (
     BranchResource, ConcurrencyCoordinator, CoordinatorBusy, CoordinatorClosing,
-    CoordinatorTimeout, LeaseOwnershipError, ReconciliationError,
+    CoordinatorTimeout, CoordinatorSnapshotLimitExceeded, LeaseOwnershipError, ReconciliationError,
 )
 from engine_v9.jobs import JobLifecycle, JobState
 from engine_v9.identity import CanonicalRepositoryIdentityResolver
@@ -19,6 +19,26 @@ class ConcurrencyCoordinatorTests(unittest.TestCase):
         self.a = BranchResource.from_identity(RepositoryIdentity("Alice", "RepoA", 101), "main", self.resolver)
         self.b = BranchResource.from_identity(RepositoryIdentity("Bob", "RepoB", 202), "main", self.resolver)
         self.other = BranchResource.from_identity(RepositoryIdentity("Alice", "RepoA", 101), "dev", self.resolver)
+
+    def test_snapshot_rejects_oversized_active_resource_set_before_copy(self):
+        lease = self.coordinator.acquire(uuid4(), [self.a, self.b])
+        with patch("engine_v9.concurrency.MAX_SNAPSHOT_LOCKED_RESOURCES", 1):
+            with self.assertRaises(CoordinatorSnapshotLimitExceeded):
+                self.coordinator.snapshot()
+        self.coordinator.release(lease, OperationStatus.SUCCESS)
+
+    def test_snapshot_rejects_oversized_quarantine_before_copy(self):
+        self.coordinator.restore_quarantine(uuid4(), [self.a, self.b], "test recovery")
+        with patch("engine_v9.concurrency.MAX_SNAPSHOT_QUARANTINED_RESOURCES", 1):
+            with self.assertRaises(CoordinatorSnapshotLimitExceeded):
+                self.coordinator.snapshot()
+
+    def test_snapshot_rejects_oversized_diagnostic_history(self):
+        with self.coordinator._cv:
+            self.coordinator._diagnostics.extend(["diagnostic"] * 2)
+        with patch("engine_v9.concurrency.MAX_SNAPSHOT_DIAGNOSTIC_MESSAGES", 1):
+            with self.assertRaises(CoordinatorSnapshotLimitExceeded):
+                self.coordinator.snapshot()
 
     def test_same_resource_is_exclusive(self):
         lease = self.coordinator.acquire(uuid4(), [self.a])
