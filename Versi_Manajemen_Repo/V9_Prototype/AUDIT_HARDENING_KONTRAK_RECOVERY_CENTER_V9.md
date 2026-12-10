@@ -57,3 +57,37 @@ Hardening dilakukan pada kontrak sebelum halaman Recovery Center dibuat. Tidak a
 ## CI
 
 CI kode final — Run [48475418465](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48475418465), commit `fd01d0e0d4bb84cb0df8550c7ee12d4ffd352a34`: Ubuntu SUCCESS, 299 tes (298 lulus, 1 skip), compileall sukses; Windows SUCCESS, 299 tes, compileall sukses. Kedua job SUCCESS. Dokumentasi Checkpoint 52 diperbarui setelah run; tidak ada perubahan kode sesudah commit yang diuji.
+
+
+# CHECKPOINT 53 — HARDENING MALFORMED JOURNAL DIAGNOSTICS
+
+Tanggal: 10 Desember 2026  
+Branch: `v9-engine-foundation`
+
+## Temuan audit
+
+Sebelumnya, diagnostics mengabaikan operation ID yang invalid dan mengabaikan resource yang tidak lolos validasi. Jika baris valid mendahului baris malformed, sebagian operasi masih bisa tampil seolah snapshot lengkap. Ini berbahaya karena daftar yang tidak lengkap dapat disalahartikan sebagai keadaan aman atau kosong.
+
+## Perbaikan
+
+- Hasil `list_unresolved_operations_snapshot()` wajib berupa list/tuple.
+- Setiap operation wajib berupa mapping, memiliki UUID valid, dan daftar resource non-kosong.
+- Setiap resource wajib berupa mapping dan repository key/branch harus lolos validasi. Tidak ada lagi penghilangan diam-diam atas operation/resource malformed.
+- Jika satu record malformed atau pembacaan gagal, seluruh daftar unresolved dibuang; `journal_available=False`, kode error generik `JOURNAL_READ_OR_INTEGRITY_FAILURE`, dan arahan `KEEP_MUTATIONS_DISABLED_AND_REPAIR_JOURNAL`. Tidak ada partial snapshot yang disajikan.
+- State operation yang tidak dikenal atau remote outcome `unknown` diarahkan ke manual reconciliation, bukan dianggap aman untuk dilanjutkan.
+- Coordinator safe-mode flag yang malformed diperlakukan fail-closed; resource quarantine malformed juga menyalakan status diagnostics source invalid.
+- Timestamp snapshot real berasal dari `datetime.now(timezone.utc)`; test memastikan ISO timestamp memiliki offset UTC nol. Timestamp dipertahankan pada view hasil refresh; tampilan STALE mempertahankan timestamp snapshot valid terakhir, bukan mengarang waktu pembaruan.
+
+## Regression tests
+
+- Koleksi malformed, record non-mapping, UUID malformed, resource kosong, dan branch mengandung newline.
+- Valid row diikuti malformed row: seluruh daftar dibuang, tidak ada partial display.
+- Timestamp snapshot timezone-aware dan UTC.
+- Test lama untuk corrupt journal, redaksi, READY + SAFE_MODE, last-good STALE, coalescing, dan bounded result queue tetap dijalankan.
+
+## Batas
+
+- Tidak menjalankan full SQLite integrity check pada setiap refresh; pemeriksaan penuh tetap tugas startup/bootstrap agar refresh tidak mahal. Kegagalan pembacaan snapshot ditangani fail-closed.
+- Belum ada GUI display test atau halaman Recovery Center.
+- Tidak ada aksi recovery mutatif, GitHub transport nyata, credentials, remote side effects, perubahan V8, atau merge ke main.
+- CI Checkpoint 53 harus dicatat setelah log Ubuntu dan Windows untuk commit kode terbaru selesai diverifikasi.
