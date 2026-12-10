@@ -5,7 +5,13 @@ from dataclasses import FrozenInstanceError
 from engine_v9.recovery_event_v5 import (
     EventContractError, EventEnvelope, OperationSnapshot, ResourceSnapshot,
     canonical_envelope, envelope_from_dict, envelope_to_dict,
-    parse_canonical_envelope, replay_events, _validate_resource_transition, ENVELOPE_VERSION, ALLOWED_TRANSITIONS, TERMINAL_STATES,
+    parse_canonical_envelope, replay_events, _validate_resource_transition,
+    ENVELOPE_VERSION, ALLOWED_TRANSITIONS, TERMINAL_STATES,
+)
+from engine_v9.recovery_event_v4 import (
+    EventContractError as EventContractErrorV4,
+    envelope_from_dict as envelope_from_dict_v4,
+    parse_canonical_envelope as parse_canonical_envelope_v4,
 )
 
 STAMP = "2026-12-11T00:00:00.000000Z"
@@ -397,6 +403,52 @@ class RecoveryEventV5Tests(unittest.TestCase):
                        (("status", "UNCERTAIN"), ("summary", "bad")), "bad")
         with self.assertRaises(EventContractError):
             replay_events(initial, [created, acquired, result])
+
+    def test_terminal_result_status_must_match_after_state(self):
+        initial, events = happy_path()
+        mismatches = (
+            ("FAILED", "SUCCEEDED"),
+            ("SUCCESS", "PARTIAL"),
+            ("UNCERTAIN", "QUARANTINED"),
+            ("UNKNOWN_STATUS", "SUCCEEDED"),
+        )
+        for status, after_state in mismatches:
+            with self.subTest(status=status, after_state=after_state):
+                after = snap(after_state, "known" if after_state in {"SUCCEEDED", "PARTIAL", "FAILED"} else "unknown",
+                             "complete", "reconciled" if after_state in {"SUCCEEDED", "PARTIAL", "FAILED"} else "quarantined")
+                invalid = event(4, "terminal_result", events[2].after, after,
+                                (("status", status), ("summary", "mismatch")), "complete")
+                with self.assertRaisesRegex(EventContractError, "metadata.status"):
+                    replay_events(initial, events[:3] + [invalid])
+
+    def test_terminal_result_status_alias_and_exact_state_are_accepted(self):
+        initial, events = happy_path()
+        self.assertEqual(replay_events(initial, events).snapshot.state, "SUCCEEDED")
+        partial = snap("PARTIAL", "known", "partial", "reconciled")
+        result = event(4, "terminal_result", events[2].after, partial,
+                       (("status", "PARTIAL"), ("summary", "partial")), "partial")
+        self.assertEqual(replay_events(initial, events[:3] + [result]).snapshot.state, "PARTIAL")
+
+    def test_v5_golden_canonical_operation_created_fixture(self):
+        initial = snap()
+        created = event(1, "operation_created", initial, initial)
+        expected = '{"after":{"last_stage":"","remote_outcome":"not_started","resources":[{"branch_name":"main","recovery_state":"locked","repository_key":"repo:1","resource_role":"source"},{"branch_name":"main","recovery_state":"locked","repository_key":"repo:2","resource_role":"destination"}],"state":"PENDING"},"before":{"last_stage":"","remote_outcome":"not_started","resources":[{"branch_name":"main","recovery_state":"locked","repository_key":"repo:1","resource_role":"source"},{"branch_name":"main","recovery_state":"locked","repository_key":"repo:2","resource_role":"destination"}],"state":"PENDING"},"created_at_utc":"2026-12-11T00:00:00.000000Z","envelope_version":5,"event_type":"operation_created","idempotency_key":"key-1","metadata":{},"operation_id":"00000000-0000-0000-0000-000000000001","sequence_no":1,"stage":""}'
+        self.assertEqual(canonical_envelope(created), expected)
+        self.assertEqual(parse_canonical_envelope(expected), created)
+
+    def test_v4_and_v5_readers_reject_other_envelope_version(self):
+        initial, events = happy_path()
+        v5_raw = envelope_to_dict(events[0])
+        v4_raw = dict(v5_raw, envelope_version=4)
+        with self.assertRaises(EventContractErrorV4):
+            envelope_from_dict_v4(v5_raw)
+        with self.assertRaises(EventContractError):
+            envelope_from_dict(v4_raw)
+        v4_text = canonical_envelope(events[0]).replace('"envelope_version":5', '"envelope_version":4')
+        with self.assertRaises(EventContractErrorV4):
+            parse_canonical_envelope_v4(canonical_envelope(events[0]))
+        with self.assertRaises(EventContractError):
+            parse_canonical_envelope(v4_text)
 
 if __name__ == "__main__":
     unittest.main()
