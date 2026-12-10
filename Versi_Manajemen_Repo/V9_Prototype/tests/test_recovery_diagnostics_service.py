@@ -105,6 +105,33 @@ class RecoveryDiagnosticsServiceTests(unittest.TestCase):
         self.assertEqual(result.request_id, ids[-1])
         self.assertIsNone(service.poll_result())
 
+
+    def test_new_request_discards_already_published_older_result(self):
+        diagnostics = ImmediateDiagnostics()
+        service = RecoveryDiagnosticsService(diagnostics)
+        service.start()
+        self.addCleanup(lambda: service.stop(ShutdownDeadline.after(2)))
+        first = service.request_refresh()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if service._results.qsize():
+                break
+            time.sleep(0.005)
+        self.assertEqual(service._results.qsize(), 1)
+        second = service.request_refresh()
+        self.assertGreater(second, first)
+        self.assertIsNone(service.poll_result())
+        deadline = time.monotonic() + 2
+        result = None
+        while time.monotonic() < deadline:
+            result = service.poll_result()
+            if result is not None:
+                break
+            time.sleep(0.005)
+        self.assertIsNotNone(result)
+        self.assertEqual(result.request_id, second)
+        self.assertEqual(diagnostics.calls, 2)
+
     def test_error_is_sanitized_and_does_not_kill_worker(self):
         class Broken:
             def __init__(self):

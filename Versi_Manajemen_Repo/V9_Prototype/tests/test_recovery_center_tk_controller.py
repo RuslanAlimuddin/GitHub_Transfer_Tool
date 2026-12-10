@@ -449,6 +449,49 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         self.assertIsNotNone(controller.poll_after_id)
         self.assertEqual(len(scheduler.callbacks), 1)
 
+
+    def test_duplicate_latest_result_is_consumed_only_once(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        request_id = controller.request_refresh()
+        first_view = make_view()
+        first = RecoveryDiagnosticsResult(request_id, "ok", first_view, "NONE")
+        diagnostics.result = first
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADED)
+        self.assertIs(controller.last_good_result, first)
+        duplicate_view = make_view()
+        diagnostics.result = RecoveryDiagnosticsResult(request_id, "ok", duplicate_view, "NONE")
+        scheduler.fire_next()
+        self.assertEqual(len(events), 1)
+        self.assertIs(controller.last_good_result, first)
+        self.assertIsNot(controller.last_good_result.view, duplicate_view)
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADED)
+
+    def test_duplicate_latest_error_cannot_replace_loaded_state_or_render_stale(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        request_id = controller.request_refresh()
+        good = RecoveryDiagnosticsResult(request_id, "ok", make_view(), "NONE")
+        diagnostics.result = good
+        controller.start_polling()
+        scheduler.fire_next()
+        diagnostics.result = RecoveryDiagnosticsResult(
+            request_id, "error", None, "DIAGNOSTICS_REFRESH_FAILED"
+        )
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADED)
+        self.assertEqual(len(events), 1)
+        self.assertIs(controller.last_good_result, good)
+
+    def test_diagnostics_request_ids_must_be_strictly_monotonic(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        first = controller.request_refresh()
+        diagnostics.next_id = first - 1
+        with self.assertRaises(RuntimeError):
+            controller.request_refresh()
+        self.assertEqual(controller._latest_request_id, first)
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADING)
+
     @staticmethod
     def _capture(errors, callback):
         try:

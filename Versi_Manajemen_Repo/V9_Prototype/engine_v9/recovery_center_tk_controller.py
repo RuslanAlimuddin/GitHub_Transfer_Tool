@@ -89,6 +89,7 @@ class RecoveryCenterTkController:
         self._latest_request_id = None
         self._refresh_state = RecoveryCenterRefreshState.IDLE
         self._last_good_result = None
+        self._last_consumed_request_id = 0
         self._state = RecoveryCenterControllerState.RUNNING
         self._shutdown_results = Queue(maxsize=1)
         self._shutdown_thread = None
@@ -122,6 +123,10 @@ class RecoveryCenterTkController:
         if self._state is not RecoveryCenterControllerState.RUNNING:
             raise RuntimeError("Refresh ditolak karena aplikasi sedang ditutup.")
         request_id = self._diagnostics.request_refresh()
+        if type(request_id) is not int or request_id <= 0 or (
+            self._latest_request_id is not None and request_id <= self._latest_request_id
+        ):
+            raise RuntimeError("Diagnostics menghasilkan request_id yang tidak monoton.")
         self._latest_request_id = request_id
         self._refresh_state = RecoveryCenterRefreshState.LOADING
         return request_id
@@ -184,8 +189,12 @@ class RecoveryCenterTkController:
             and isinstance(result, RecoveryDiagnosticsResult)
             and type(result.request_id) is int
             and result.request_id == self._latest_request_id
+            and result.request_id > self._last_consumed_request_id
             and scheduled_generation == self._generation
         ):
+            # A request result is single-use. Replayed/duplicate queue entries
+            # must never render twice or replace the last-good snapshot.
+            self._last_consumed_request_id = result.request_id
             valid_success = (
                 result.status == "ok"
                 and isinstance(result.view, RecoveryCenterView)
