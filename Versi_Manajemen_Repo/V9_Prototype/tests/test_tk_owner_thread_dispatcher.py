@@ -107,6 +107,24 @@ class TkOwnerThreadDispatcherTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIsInstance(errors[0], TimeoutError)
 
+    def test_close_after_drain_refuses_pending_then_atomically_closes_admission(self):
+        errors = []
+        worker = threading.Thread(target=lambda: self._dispatch_capture(lambda: None, errors))
+        worker.start()
+        deadline = time.monotonic() + 1
+        while self.dispatcher.pending_count == 0 and time.monotonic() < deadline:
+            time.sleep(0.001)
+        with self.assertRaises(RuntimeError):
+            self.dispatcher.close_after_drain()
+        self.assertFalse(self.dispatcher.is_closed)
+        self.assertEqual(self.dispatcher.drain(), 1)
+        worker.join(1)
+        self.assertFalse(worker.is_alive())
+        self.dispatcher.close_after_drain()
+        self.assertTrue(self.dispatcher.is_closed)
+        with self.assertRaises(RuntimeError):
+            self.dispatcher.dispatch(lambda: None, 1)
+
     def test_close_is_idempotent_and_rejects_dispatch_afterward(self):
         self.dispatcher.close()
         self.dispatcher.close()
