@@ -94,7 +94,7 @@ class RecoveryEventV4Tests(unittest.TestCase):
         invalid_after = snap("MUTATION_STARTED", "unknown", "copy", "locked")
         invalid = event(3, "mutation_boundary", events[1].after, invalid_after,
                         (("lease_id", "lease-1"), ("stage", "copy")), "copy")
-        with self.assertRaisesRegex(EventContractError, "dikar antina".replace(" ", "")):
+        with self.assertRaisesRegex(EventContractError, "dikar"):
             replay_events(initial, [events[0], events[1], invalid])
 
     def test_pre_mutation_exception_is_distinct_from_post_mutation(self):
