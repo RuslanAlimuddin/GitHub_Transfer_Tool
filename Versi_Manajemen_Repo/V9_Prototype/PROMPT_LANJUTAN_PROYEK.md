@@ -1942,3 +1942,11 @@ Service kini menyediakan `begin_shutdown()` non-blocking untuk menutup admission
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 73. Audit lifecycle idempotency dan partial-failure pada shutdown orchestrator: kegagalan sinkron saat menutup admission host/service, worker join sukses tetapi host shutdown gagal, serta retry berturut-turut. Pastikan service tidak kembali menerima refresh, hasil tetap dibuang, deadline tidak digunakan ulang secara keliru, dan guard/journal hanya dilepas setelah seluruh fase berhasil. Tambahkan fault-injection tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 74 — shutdown idempotency dan partial failure
+
+Orchestrator mencoba menutup admission host dan diagnostics secara independen. Host menutup gate lokal submit_job sebelum coordinator, sehingga coordinator failure tidak membuka penerimaan pekerjaan. Diagnostics service tetap stopping; retry dengan deadline baru dapat menyelesaikan host shutdown setelah checkpoint failure. Guard/journal dipertahankan hingga semua fase sukses. CI Run [48578360311](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48578360311) SUCCESS: Ubuntu 393 tests (392 pass, 1 skip), Windows 393 pass; compileall kedua OS.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 74. Audit urutan shutdown ApplicationHost ketika beberapa fase gagal sekaligus: job queue close, worker executor stop/timeout, UI/worker component stop, journal checkpoint, dan guard release. Pastikan error pertama tidak menyebabkan cleanup fase aman lainnya terlewat, tidak ada guard release saat worker masih hidup, dan retry tidak mengulangi efek samping yang tidak idempotent. Tambahkan fault-injection tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**

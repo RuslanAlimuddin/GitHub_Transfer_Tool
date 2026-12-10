@@ -3051,3 +3051,17 @@ Audit integrasi end-to-end antara RecoveryDiagnosticsService, shutdown orchestra
 
 ### Tugas berikutnya — Checkpoint 74
 Audit lifecycle idempotency dan partial-failure pada shutdown orchestrator: kegagalan sinkron saat menutup admission host/service, worker join sukses tetapi host shutdown gagal, serta retry berturut-turut. Pastikan service tidak kembali menerima refresh, hasil tetap dibuang, deadline tidak digunakan ulang secara keliru, dan guard/journal hanya dilepas setelah seluruh fase berhasil. Tambahkan fault-injection tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 74 — shutdown idempotency dan partial failure
+
+- Orchestrator kini mencoba menutup admission host dan diagnostics secara independen; kegagalan satu sisi tidak mencegah upaya sisi lainnya. Jika ada kegagalan, error generik tetap diteruskan agar close tidak dianggap sukses.
+- Ditambahkan `ApplicationHost.begin_shutdown()`: gate lokal submit_job ditutup di bawah lifecycle lock sebelum coordinator. Jika coordinator admission closure gagal, submit_job tetap menolak pekerjaan baru.
+- Fault injection mencakup host admission failure, diagnostics admission failure, dan host journal checkpoint failure setelah service worker berhenti. Retry dengan deadline baru menyelesaikan cleanup; service tidak kembali menerima refresh.
+- Guard dan journal tetap dipertahankan pada partial failure; guard dilepas hanya setelah seluruh fase host sukses.
+- Koreksi CI awal: assertion test diperbaiki karena `host.guard` memang menjadi `None` setelah sukses release; handle guard kini disimpan sebelum retry untuk memeriksa bahwa handle lama sudah dilepas.
+- CI Run [48578360311](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48578360311) SUCCESS: Ubuntu 393 tests (392 pass, 1 skip), Windows 393/393 pass; compileall sukses pada kedua OS.
+- Implementation commits: `518093e`, `166beec`, `a80c3df`. Detail: `AUDIT_SHUTDOWN_IDEMPOTENCY_PARTIAL_FAILURE_V9.md`.
+
+### Tugas berikutnya — Checkpoint 75
+Audit urutan shutdown ApplicationHost ketika beberapa fase gagal sekaligus: job queue close, worker executor stop/timeout, UI/worker component stop, journal checkpoint, dan guard release. Pastikan error pertama tidak menyebabkan cleanup fase aman lainnya terlewat, tidak ada guard release saat worker masih hidup, dan retry tidak mengulangi efek samping yang tidak idempotent. Tambahkan fault-injection tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
