@@ -2099,3 +2099,16 @@ Titik lanjut: verifikasi CI commit docstring terbaru; audit konsistensi `termina
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 95 pada branch v9-engine-foundation. Verifikasi CI untuk commit terbaru, audit konsistensi metadata terminal_result.status dengan after.state, tambahkan golden canonical fixtures dan tes kompatibilitas envelope v4/v5 tanpa mengubah kontrak v4. Evaluasi rancangan adapter durable hanya sebagai desain; jangan implementasikan adapter/migrator atau integrasikan ke SQLite v3/produksi. Perbarui laporan dan checkpoint dengan bukti CI Ubuntu/Windows. Jangan menyentuh main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
+
+## Checkpoint 96 — titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_96_V5_STATUS_GOLDEN_COMPATIBILITY.md`.
+
+Perubahan: v5 memvalidasi kesesuaian `terminal_result.metadata.status` dengan `after.state`; alias `SUCCESS` dipetakan secara eksplisit ke `SUCCEEDED`. Golden canonical serialization v4 dan v5 ditambahkan, serta reader/parser silang wajib menolak versi envelope yang bukan versinya. Source v4 tidak diubah.
+
+Commit source+tes awal: `7f0b266bd9db7773be1c5865a8f66a08a5e5b6f0` (Run 48658861709). Golden v4 tambahan ada pada commit `693d6a2f8380ba1ad6f31d6a7ff4f06f98ecf71b`; CI untuk commit terbaru wajib diverifikasi sebelum status hijau dinyatakan. Rancangan adapter durable dibatasi pada desain; belum ada implementasi.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 96 pada branch v9-engine-foundation. Verifikasi CI Ubuntu/Windows untuk commit `693d6a2f8380ba1ad6f31d6a7ff4f06f98ecf71b`, periksa test count dan compileall, lalu audit apakah seluruh metadata event v5 memiliki schema dan batas ukuran yang jelas tanpa merusak canonical compatibility. Tambahkan tes deterministik untuk metadata nesting, tipe, ukuran, serta key yang tidak diizinkan. Jangan ubah kontrak v4, jangan implementasikan adapter/migrator atau integrasikan ke SQLite v3/produksi. Jangan menyentuh main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
