@@ -389,10 +389,11 @@ class RecoveryDiagnostics:
                         terminal_pairs.add((op_id, safe.repository_key, safe.branch_name))
             except Exception:
                 terminal_records_valid = False
-        if any(
+        coordinator_has_terminal_operation = any(
             operation_id in terminal_operation_ids
             for operation_id, _, _ in (active_pairs | quarantine_pairs)
-        ):
+        )
+        if coordinator_has_terminal_operation:
             consistency_warnings.append("COORDINATOR_RESOURCE_RETAINED_FOR_TERMINAL_OPERATION")
         if not terminal_records_valid:
             consistency_warnings.append("TERMINAL_OPERATION_SNAPSHOT_INVALID")
@@ -417,7 +418,8 @@ class RecoveryDiagnostics:
             consistency_warnings.append("COORDINATOR_ACTIVE_QUARANTINE_OWNER_CONFLICT")
 
         if (not journal_available or not coordinator_snapshot_valid or not coordinator_pairs_valid
-                or not terminal_records_valid or unresolved_reconciled_resource):
+                or not terminal_records_valid or unresolved_reconciled_resource
+                or coordinator_has_terminal_operation):
             consistency_warnings.append("CROSS_SOURCE_COMPARISON_UNAVAILABLE")
             cross_source_status = "UNKNOWN"
         elif journal_snapshot_valid:
