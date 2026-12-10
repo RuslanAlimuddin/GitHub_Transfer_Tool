@@ -3,8 +3,10 @@ import threading
 import time
 import unittest
 
+from engine_v9.recovery_diagnostics_service import RecoveryDiagnosticsResult
 from engine_v9.recovery_center_tk_controller import (
     RecoveryCenterControllerState,
+    RecoveryCenterRefreshState,
     RecoveryCenterTkController,
 )
 
@@ -117,6 +119,25 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
         self.assertEqual(events[0][2], main_id)
         self.assertTrue(all(thread_id == main_id for _, thread_id in diagnostics.calls))
         self.assertIsNotNone(controller.poll_after_id)
+
+    def test_refresh_failure_keeps_last_good_snapshot_and_marks_stale(self):
+        controller, scheduler, diagnostics, events, _ = self.make_controller()
+        first_id = controller.request_refresh()
+        good_view = object()
+        diagnostics.result = RecoveryDiagnosticsResult(first_id, "ok", good_view, "NONE")
+        controller.start_polling()
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADED)
+        second_id = controller.request_refresh()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.LOADING)
+        diagnostics.result = RecoveryDiagnosticsResult(
+            second_id, "error", None, "DIAGNOSTICS_REFRESH_FAILED"
+        )
+        scheduler.fire_next()
+        self.assertEqual(controller.refresh_state, RecoveryCenterRefreshState.STALE)
+        self.assertEqual(events[-1][1].status, "stale")
+        self.assertIs(events[-1][1].view, good_view)
+        self.assertEqual(events[-1][1].error_code, "DIAGNOSTICS_REFRESH_FAILED")
 
     def test_skin_or_page_generation_invalidates_stale_callback_result(self):
         controller, scheduler, diagnostics, events, _ = self.make_controller()
