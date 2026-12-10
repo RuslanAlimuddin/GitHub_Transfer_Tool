@@ -2978,3 +2978,17 @@ Audit atomicity presentasi ketika callback consumer memperbarui beberapa widget/
 
 ### Tugas berikutnya — Checkpoint 69
 Audit integrasi controller → render adapter: LOADED hanya setelah render adapter COMMITTED; STALE hanya setelah stale view berhasil di-commit; ERROR/UNKNOWN ketika commit/rollback gagal. Tambahkan integration tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 69 — integrasi controller dan transactional render
+
+- Celah integrasi ditemukan: controller menganggap callback sukses jika tidak melempar exception, sedangkan render adapter mengembalikan result object juga untuk kegagalan commit/rollback. Wiring langsung dapat salah mengklaim LOADED/STALE.
+- Ditambahkan `RecoveryCenterRenderConsumer`: hasil sukses/stale hanya diterima bila adapter berstatus `COMMITTED`; kegagalan presentasi menghasilkan callback failure generik sehingga controller menjadi ERROR.
+- Stale snapshot diberi banner read-only `RECOVERY_CENTER_SNAPSHOT_STALE` sebelum commit. Data lama tidak dipresentasikan sebagai data terkini.
+- Commit failure + rollback sukses mempertahankan current/last-good dan controller ERROR. Rollback failure membuat adapter `state_unknown=True`, current view None, last-good dipertahankan; controller ERROR.
+- Lima integration tests deterministik meliputi sukses, stale, commit/rollback failure, serta stale commit failure.
+- Tidak ada GUI page, aksi recovery mutatif, GitHub transport nyata, perubahan V8, atau merge ke main.
+- Detail: `AUDIT_INTEGRASI_CONTROLLER_RENDER_ADAPTER_V9.md`.
+
+### Tugas berikutnya — Checkpoint 70
+Audit recovery dari render state UNKNOWN dan lifecycle retry: pastikan refresh baru hanya menghapus UNKNOWN setelah full replacement berhasil COMMITTED; prepare/commit gagal tidak boleh menghapus UNKNOWN atau mengganti last-good; cek juga stale rendering setelah rollback failure. Tambahkan regression tests deterministik tanpa GUI page atau aksi mutatif.

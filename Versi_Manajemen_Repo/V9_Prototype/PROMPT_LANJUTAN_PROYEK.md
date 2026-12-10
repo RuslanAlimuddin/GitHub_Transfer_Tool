@@ -1902,3 +1902,11 @@ Baca `AUDIT_ATOMICITY_PRESENTASI_RECOVERY_CENTER_V9.md`.
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 68. Audit integrasi controller → render adapter: LOADED hanya setelah render adapter COMMITTED; STALE hanya setelah stale view berhasil di-commit; ERROR/UNKNOWN ketika commit/rollback gagal. Tambahkan integration tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 69 — integrasi controller → render adapter
+
+Controller kini memakai `RecoveryCenterRenderConsumer`; LOADED/STALE hanya tercapai bila adapter benar-benar COMMITTED. Stale view diberi banner eksplisit. Commit failure menghasilkan ERROR; rollback failure menghasilkan ERROR pada controller dan UNKNOWN pada render adapter, sementara last-good tetap read-only. Lima integration tests ditambahkan.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 69. Audit recovery dari render state UNKNOWN dan lifecycle retry: pastikan refresh baru hanya menghapus UNKNOWN setelah full replacement berhasil COMMITTED; prepare/commit gagal tidak boleh menghapus UNKNOWN atau mengganti last-good; cek juga stale rendering setelah rollback failure. Tambahkan regression tests deterministik tanpa GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
