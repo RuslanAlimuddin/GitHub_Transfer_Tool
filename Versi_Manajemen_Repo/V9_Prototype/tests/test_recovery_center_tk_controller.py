@@ -142,7 +142,7 @@ class RecoveryCenterTkControllerTests(unittest.TestCase):
     def test_skin_or_page_generation_invalidates_stale_callback_result(self):
         controller, scheduler, diagnostics, events, _ = self.make_controller()
         request_id = controller.request_refresh()
-        diagnostics.result = type("Result", (), {"request_id": request_id})()
+        diagnostics.result = RecoveryDiagnosticsResult(request_id, "ok", object(), "NONE")
         controller.start_polling()
         old_token = controller.poll_after_id
         controller.invalidate_view()
