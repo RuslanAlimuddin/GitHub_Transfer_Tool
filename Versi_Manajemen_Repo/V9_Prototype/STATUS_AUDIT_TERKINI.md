@@ -3141,3 +3141,18 @@ Audit implementasi native backend terhadap lifetime proses dan owner-thread disp
 
 ### Tugas berikutnya — Checkpoint 79
 Audit implementasi native backend terhadap lifetime proses dan owner-thread dispatcher registration. Rancang kontrak registrasi owner thread sejak acquire, pastikan dispatcher tidak bisa salah mengirim callback ke thread lain, dan tinjau startup failure/context-manager cleanup yang berjalan pada thread pemilik. Tambahkan tests deterministik untuk dispatcher identity mismatch, duplicate/late callback, serta callback completion/timeout race. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+
+## Checkpoint 79 — registrasi owner thread dan callback race
+
+- `SingleInstanceGuard.owner_thread_id` dicatat setelah acquire berhasil dan dipertahankan selama close belum sukses.
+- `ApplicationHost` memeriksa registrasi owner guard saat startup; kegagalan validasi tetap menandai guard acquired agar cleanup tidak melewatkan handle.
+- Dispatcher callback kini one-shot, memeriksa thread ID aktual sebelum close, menolak duplicate/late callback, membatalkan callback pending setelah timeout, dan menganggap callback yang sudah COMPLETED sebagai bukti final meski dispatcher melaporkan timeout setelahnya.
+- Direct close tanpa dispatcher menyerahkan pemeriksaan affinity ke backend. Ini mempertahankan dukungan injected guard yang portable/thread-safe; native Windows backend tetap menolak ReleaseMutex dari thread salah.
+- Regression tests mencakup dispatcher identity mismatch, callback late/duplicate, completion-vs-timeout, owner registration success/failure, startup failure cleanup, dan context-manager cleanup pada owner thread.
+- CI Run [48608632256](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48608632256) SUCCESS: Ubuntu 409 tests (408 pass + 1 skip), Windows 409 pass; compileall sukses pada kedua OS.
+- **Batas penting:** AsyncDesktopBootstrap saat ini memulai host pada worker thread dan belum mendaftarkan dispatcher Tk konkret. Native guard akan menolak close dari thread berbeda dan mempertahankan resources; jadi integrasi produksi Windows belum selesai. Checkpoint 80 harus menyatukan acquire/release pada owner thread UI atau dedicated owner thread yang hidup sampai cleanup terminal.
+- Detail: `AUDIT_OWNER_THREAD_REGISTRATION_RACE_V9.md`.
+
+### Tugas berikutnya — Checkpoint 80
+Implementasikan owner-thread dispatcher konkret untuk bootstrap desktop. Pastikan native guard acquire dan release berjalan pada thread yang sama; marshal melalui event loop yang hidup sampai callback terminal; batalkan callback pending saat timeout; tolak callback terlambat/ganda; jangan destroy root sebelum guard release terkonfirmasi. Tambahkan tests deterministic untuk startup, startup failure, shutdown normal, close berulang, timeout, dan event loop berhenti. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.

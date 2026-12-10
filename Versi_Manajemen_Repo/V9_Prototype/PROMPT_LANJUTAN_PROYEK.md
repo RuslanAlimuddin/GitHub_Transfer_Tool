@@ -1991,3 +1991,15 @@ Audit thread-affinity dan lifecycle native Windows mutex: apakah acquire dan rel
 
 ### Kalimat pemanggil berikutnya — Checkpoint 79
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 78. Audit implementasi native backend terhadap lifetime proses dan owner-thread dispatcher registration. Rancang kontrak registrasi owner thread sejak acquire, pastikan dispatcher tidak bisa salah mengirim callback ke thread lain, dan tinjau startup failure/context-manager cleanup yang berjalan pada thread pemilik. Tambahkan tests deterministik untuk dispatcher identity mismatch, duplicate/late callback, serta callback completion/timeout race. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 79 — registrasi owner thread dan callback race
+
+Audit dan implementasi mencatat owner thread pada guard setelah acquire sukses. ApplicationHost memvalidasi identitas callback dispatcher saat delivery, menggunakan state callback one-shot, membatalkan callback pending saat timeout, menolak duplicate/late delivery, dan tidak menganggap dispatcher return kosong sebagai release. Jika callback sudah COMPLETED sebelum dispatcher melaporkan timeout, hasil close yang sudah terjadi dipertahankan sebagai terminal; tidak ada close kedua.
+
+Startup failure dan context-manager cleanup diuji pada owner thread. CI Run [48608632256](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48608632256) SUCCESS: Ubuntu 409 tests (408 pass + 1 skip), Windows 409 pass; compileall kedua OS.
+
+**Batas kritis:** AsyncDesktopBootstrap masih menjalankan startup host pada worker thread dan belum memasang dispatcher Tk konkret. Native Windows mutex akan menolak ReleaseMutex dari thread lain secara fail-closed; guard/journal tertahan, tetapi graceful close desktop belum terjamin. Lihat `AUDIT_OWNER_THREAD_REGISTRATION_RACE_V9.md`.
+
+### Kalimat pemanggil berikutnya — Checkpoint 80
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 79. Implementasikan owner-thread dispatcher konkret untuk bootstrap desktop. Pastikan native guard acquire dan release berjalan pada thread yang sama; marshal melalui event loop yang tetap hidup sampai callback terminal; batalkan callback pending saat timeout; tolak callback terlambat/ganda; dan jangan destroy root sebelum guard release terkonfirmasi. Tambahkan tests deterministic untuk startup, startup failure, shutdown normal, close berulang, timeout, dan event loop berhenti. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
