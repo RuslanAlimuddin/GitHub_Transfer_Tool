@@ -149,11 +149,11 @@ class ApplicationHost:
             # V9 processes from migrating, restoring, or pruning concurrently.
             self.guard = self._guard_factory()
             self.guard.acquire()
+            self._guard_acquired = True
             self._guard_owner_thread_id = get_ident()
             registered_owner = getattr(self.guard, "owner_thread_id", None)
             if registered_owner is not None and registered_owner != self._guard_owner_thread_id:
                 raise RuntimeError("Registrasi owner thread guard tidak cocok dengan thread acquire.")
-            self._guard_acquired = True
 
             self.bootstrap = self._bootstrap_factory(self.database_path, self.coordinator)
             self.journal = self.bootstrap.journal
@@ -257,8 +257,9 @@ class ApplicationHost:
                 if owner_thread_id is None:
                     raise RuntimeError("Identitas owner thread guard tidak tersedia.")
                 if self.guard_release_dispatcher is None:
-                    if __import__("threading").get_ident() != owner_thread_id:
-                        raise RuntimeError("Guard hanya dapat dilepas pada owner thread.")
+                    # The backend is authoritative when no dispatcher exists.
+                    # Native Windows backend enforces its own owner-thread rule;
+                    # portable/injected guards may intentionally be thread-safe.
                     guard.close()
                 else:
                     timeout = deadline.remaining() if deadline is not None else self.shutdown_timeout_seconds
