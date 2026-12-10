@@ -4,7 +4,8 @@ Pure view-model construction only: no Tkinter, callbacks, buttons, or engine act
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+import json
 from typing import Tuple
 
 from .recovery_diagnostics import (
@@ -158,6 +159,9 @@ def _operation_view(operation: DiagnosticOperation) -> RecoveryCenterOperation:
     )
 
 
+MAX_SERIALIZED_RECOVERY_VIEW_BYTES = 1_500_000
+
+
 def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCenterView:
     """Map a diagnostics report into safe, Indonesian, display-ready text."""
     if not isinstance(report, RecoveryDiagnosticReport):
@@ -210,7 +214,7 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
         empty = "Tidak ada operasi recovery yang belum selesai dalam journal yang terbaca."
         summary = "Tidak ada operasi recovery yang tercatat belum selesai."
 
-    return RecoveryCenterView(
+    view = RecoveryCenterView(
         contract_version=1,
         snapshot_at_utc=report.snapshot_at_utc,
         read_only=True,
@@ -224,3 +228,7 @@ def build_recovery_center_view(report: RecoveryDiagnosticReport) -> RecoveryCent
         footer_guidance=footer,
         available_actions=(),
     )
+    encoded = json.dumps(asdict(view), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(encoded) > MAX_SERIALIZED_RECOVERY_VIEW_BYTES:
+        raise ValueError("Recovery Center view exceeds its serialized safety budget.")
+    return view
