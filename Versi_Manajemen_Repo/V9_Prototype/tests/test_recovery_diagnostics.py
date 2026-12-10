@@ -440,6 +440,138 @@ class RecoveryDiagnosticsTests(unittest.TestCase):
             report.consistency_warnings,
         )
 
+    def _journal_rows(self, state="LEASED", repository="github-repo-id:pair-test", branch="main"):
+        operation_id = self._add_operation(state, repository, branch)
+        rows = self.host.journal.list_unresolved_operations_snapshot()
+        return operation_id, rows
+
+    def test_duplicate_journal_operation_resource_pair_is_unknown(self):
+        _, rows = self._journal_rows()
+        duplicate = dict(rows[0])
+        duplicate["resources"] = list(rows[0]["resources"]) + [dict(rows[0]["resources"][0])]
+        self.host.journal.list_unresolved_operations_snapshot = lambda: [duplicate]
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("JOURNAL_SNAPSHOT_INVALID", report.consistency_warnings)
+        self.assertIn("CROSS_SOURCE_COMPARISON_UNAVAILABLE", report.consistency_warnings)
+        self.assertEqual(report.unresolved_operations, ())
+
+    def test_duplicate_journal_operation_record_is_unknown(self):
+        _, rows = self._journal_rows()
+        self.host.journal.list_unresolved_operations_snapshot = lambda: [rows[0], rows[0]]
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("JOURNAL_SNAPSHOT_INVALID", report.consistency_warnings)
+        self.assertFalse(report.journal_available)
+
+    def test_duplicate_coordinator_active_pair_is_unknown(self):
+        operation_id = self._add_operation("LEASED", "github-repo-id:duplicate-active", "main")
+        self.coordinator.acquire(operation_id, [
+            BranchResource("github-repo-id:duplicate-active", "main")
+        ])
+        original = self.coordinator.snapshot_for_diagnostics
+        def duplicate():
+            snap = original()
+            snap["active_operation_resources"] += snap["active_operation_resources"]
+            return snap
+        self.coordinator.snapshot_for_diagnostics = duplicate
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_PAIR_SNAPSHOT_INVALID", report.consistency_warnings)
+
+    def test_duplicate_coordinator_quarantine_pair_is_unknown(self):
+        operation_id = uuid4()
+        resource = BranchResource("github-repo-id:duplicate-quarantine", "main")
+        lease = self.coordinator.acquire(operation_id, [resource])
+        self.coordinator.quarantine(lease, "test", "copy")
+        original = self.coordinator.snapshot_for_diagnostics
+        def duplicate():
+            snap = original()
+            snap["quarantined_operation_resources"] += snap["quarantined_operation_resources"]
+            return snap
+        self.coordinator.snapshot_for_diagnostics = duplicate
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_PAIR_SNAPSHOT_INVALID", report.consistency_warnings)
+
+    def test_active_and_quarantine_overlap_is_unknown_even_if_journal_matches(self):
+        operation_id = self._add_operation("LEASED", "github-repo-id:overlap-pair", "main")
+        self.coordinator.acquire(operation_id, [
+            BranchResource("github-repo-id:overlap-pair", "main")
+        ])
+        original = self.coordinator.snapshot_for_diagnostics
+        def overlap():
+            snap = original()
+            snap["quarantined_operation_resources"] = snap["active_operation_resources"]
+            snap["quarantined_resources"] = snap["active_resources"]
+            return snap
+        self.coordinator.snapshot_for_diagnostics = overlap
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_ACTIVE_QUARANTINE_OVERLAP", report.consistency_warnings)
+
+    def test_malformed_coordinator_pair_is_unknown_not_empty_or_consistent(self):
+        self._add_operation("LEASED", "github-repo-id:malformed-pair", "main")
+        original = self.coordinator.snapshot_for_diagnostics
+        def malformed():
+            snap = original()
+            snap["active_operation_resources"] = (("not-a-uuid", "repo:1", "main"),)
+            return snap
+        self.coordinator.snapshot_for_diagnostics = malformed
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_PAIR_SNAPSHOT_INVALID", report.consistency_warnings)
+
+    def test_oversized_coordinator_pair_collection_is_unknown(self):
+        from engine_v9.recovery_diagnostics import _MAX_QUARANTINED_RESOURCES
+        original = self.coordinator.snapshot_for_diagnostics
+        def oversized():
+            snap = original()
+            snap["active_operation_resources"] = tuple(
+                (str(uuid4()), f"repo:{i}", "main")
+                for i in range(_MAX_QUARANTINED_RESOURCES + 1)
+            )
+            snap["active_resources"] = tuple(
+                BranchResource(f"repo:{i}", "main")
+                for i in range(_MAX_QUARANTINED_RESOURCES + 1)
+            )
+            return snap
+        self.coordinator.snapshot_for_diagnostics = oversized
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertIn("COORDINATOR_PAIR_SNAPSHOT_INVALID", report.consistency_warnings)
+
+    def test_journal_invalid_and_coordinator_invalid_warning_order_is_stable(self):
+        self.host.journal.list_unresolved_operations_snapshot = lambda: [{"broken": True}]
+        original = self.coordinator.snapshot_for_diagnostics
+        def malformed():
+            snap = original()
+            snap["active_operation_resources"] = (("bad-id", "repo:1", "main"),)
+            return snap
+        self.coordinator.snapshot_for_diagnostics = malformed
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertEqual(report.consistency_warnings, (
+            "COORDINATOR_PAIR_SNAPSHOT_INVALID",
+            "JOURNAL_SNAPSHOT_INVALID",
+            "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
+        ))
+
+    def test_unknown_never_downgrades_to_consistent_when_partial_pairs_match(self):
+        operation_id = self._add_operation("LEASED", "github-repo-id:partial-match", "main")
+        self.coordinator.acquire(operation_id, [
+            BranchResource("github-repo-id:partial-match", "main")
+        ])
+        original = self.coordinator.snapshot_for_diagnostics
+        def malformed_extra():
+            snap = original()
+            snap["active_operation_resources"] += (("bad-id", "repo:2", "main"),)
+            return snap
+        self.coordinator.snapshot_for_diagnostics = malformed_extra
+        report = RecoveryDiagnostics(self.host).snapshot()
+        self.assertEqual(report.cross_source_status, "UNKNOWN")
+        self.assertNotEqual(report.cross_source_status, "CONSISTENT")
+
 
 if __name__ == "__main__":
     unittest.main()

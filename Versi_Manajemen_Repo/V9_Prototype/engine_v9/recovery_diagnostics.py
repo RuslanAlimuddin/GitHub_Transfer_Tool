@@ -157,6 +157,7 @@ class RecoveryDiagnostics:
             else ("SAFE_MODE_ACTIVE" if safe_mode else "NONE"))
         )
         journal_available = False
+        journal_snapshot_valid = False
         journal_error_code = (
             "COORDINATOR_SNAPSHOT_LIMIT_EXCEEDED"
             if not coordinator_snapshot_valid else "JOURNAL_NOT_ATTACHED"
@@ -177,6 +178,8 @@ class RecoveryDiagnostics:
                 if len(snapshots) > _MAX_UNRESOLVED_OPERATIONS:
                     raise ValueError("Unresolved-operation limit exceeded.")
                 total_resources = 0
+                seen_operation_ids: set[str] = set()
+                seen_journal_pairs: set[tuple[str, str, str]] = set()
                 for operation in snapshots:
                     if not isinstance(operation, dict):
                         raise ValueError("Malformed operation record.")
@@ -187,6 +190,9 @@ class RecoveryDiagnostics:
                         operation_id = str(UUID(operation_id))
                     except (ValueError, TypeError, AttributeError) as exc:
                         raise ValueError("Malformed operation identifier.") from exc
+                    if operation_id in seen_operation_ids:
+                        raise ValueError("Duplicate unresolved operation identifier.")
+                    seen_operation_ids.add(operation_id)
                     raw_resources = operation.get("resources")
                     if not isinstance(raw_resources, (list, tuple)) or not raw_resources:
                         raise ValueError("Missing or malformed operation resources.")
@@ -205,6 +211,10 @@ class RecoveryDiagnostics:
                         )
                         if resource is None:
                             raise ValueError("Invalid operation resource identifier.")
+                        pair = (operation_id, resource.repository_key, resource.branch_name)
+                        if pair in seen_journal_pairs:
+                            raise ValueError("Duplicate unresolved operation/resource pair.")
+                        seen_journal_pairs.add(pair)
                         resources.append(resource)
                     state = self._safe_state(operation.get("state"))
                     stage = self._safe_stage(operation.get("last_stage"))
@@ -221,88 +231,157 @@ class RecoveryDiagnostics:
                 journal_snapshot_at_utc = datetime.now(timezone.utc).isoformat()
                 journal_completed = monotonic()
                 journal_available = True
+                journal_snapshot_valid = True
                 journal_error_code = "NONE"
             except Exception:
                 # Do not surface exception text/type: it may contain local paths,
                 # SQL details, user data, or other sensitive implementation data.
                 journal_error_code = "JOURNAL_READ_OR_INTEGRITY_FAILURE"
+                journal_snapshot_valid = False
                 # A partial list can falsely imply that omitted operations do
                 # not exist. Discard the entire read and fail closed.
                 operations.clear()
 
-        quarantined = []
-        raw_quarantined = coordinator.get("quarantined_resources", ())
-        if not isinstance(raw_quarantined, (list, tuple)) or len(raw_quarantined) > _MAX_QUARANTINED_RESOURCES:
-            safe_mode = True
-            reason_code = "DIAGNOSTICS_SOURCE_INVALID"
-            raw_quarantined = ()
-        for resource in raw_quarantined:
-            try:
-                item = self._safe_resource(
-                    resource.repository_key, resource.branch_name, "quarantined"
-                )
-            except (AttributeError, TypeError):
-                item = None
-            if item is None:
-                safe_mode = True
-                reason_code = "DIAGNOSTICS_SOURCE_INVALID"
-            else:
-                quarantined.append(item)
+        # Validate all coordinator projections and operation/resource pairs
+        # before comparing. Never let set() silently erase duplicate evidence.
+        quarantined: list[DiagnosticResource] = []
+        coordinator_data_valid = coordinator_snapshot_valid
+        raw_active_resources = coordinator.get("active_resources")
+        raw_quarantined = coordinator.get("quarantined_resources")
+        active_projection: set[tuple[str, str]] = set()
+        quarantine_projection: set[tuple[str, str]] = set()
 
-        # Cross-source comparison is deliberately best-effort. Each source has
-        # already released its own lock/transaction; this is not an atomic view.
-        # Match operation_id + repository + branch, not resource alone: another
-        # operation touching the same branch must not mask a missing journal pair.
+        def validate_resource_projection(raw: object, *, quarantine: bool) -> set[tuple[str, str]]:
+            nonlocal coordinator_data_valid, safe_mode, reason_code
+            if (not isinstance(raw, (list, tuple))
+                    or len(raw) > _MAX_QUARANTINED_RESOURCES):
+                coordinator_data_valid = False
+                return set()
+            found: set[tuple[str, str]] = set()
+            for resource in raw:
+                try:
+                    item = self._safe_resource(
+                        resource.repository_key, resource.branch_name,
+                        "quarantined" if quarantine else "locked",
+                    )
+                except (AttributeError, TypeError):
+                    item = None
+                if item is None:
+                    coordinator_data_valid = False
+                    continue
+                key = (item.repository_key, item.branch_name)
+                if key in found:
+                    coordinator_data_valid = False
+                found.add(key)
+                if quarantine:
+                    quarantined.append(item)
+            return found
+
+        active_projection = validate_resource_projection(
+            raw_active_resources, quarantine=False
+        )
+        quarantine_projection = validate_resource_projection(
+            raw_quarantined, quarantine=True
+        )
+
         consistency_warnings: list[str] = []
         cross_source_status = "UNKNOWN"
-        coordinator_pairs_valid = True
+        coordinator_pairs_valid = coordinator_data_valid
 
         def coordinator_pairs(field: str) -> set[tuple[str, str, str]]:
             nonlocal coordinator_pairs_valid
             raw = coordinator.get(field)
-            if not isinstance(raw, (list, tuple)) or len(raw) > _MAX_QUARANTINED_RESOURCES:
+            if (not isinstance(raw, (list, tuple))
+                    or len(raw) > _MAX_QUARANTINED_RESOURCES):
                 coordinator_pairs_valid = False
                 return set()
             pairs: set[tuple[str, str, str]] = set()
             for row in raw:
                 if not isinstance(row, (list, tuple)) or len(row) != 3:
                     coordinator_pairs_valid = False
-                    break
+                    continue
                 operation_id, repository_key, branch_name = row
                 try:
                     operation_id = str(UUID(operation_id))
                 except (ValueError, TypeError, AttributeError):
                     coordinator_pairs_valid = False
-                    break
+                    continue
                 safe = self._safe_resource(repository_key, branch_name, "locked")
                 if safe is None:
                     coordinator_pairs_valid = False
-                    break
-                pairs.add((operation_id, safe.repository_key, safe.branch_name))
+                    continue
+                pair = (operation_id, safe.repository_key, safe.branch_name)
+                if pair in pairs:
+                    coordinator_pairs_valid = False
+                pairs.add(pair)
             return pairs
 
         active_pairs = coordinator_pairs("active_operation_resources")
         quarantine_pairs = coordinator_pairs("quarantined_operation_resources")
-        if coordinator_pairs_valid:
-            if journal_available and coordinator_snapshot_valid:
-                journal_pairs = {
-                    (operation.operation_id, resource.repository_key, resource.branch_name)
-                    for operation in operations
-                    for resource in operation.resources
-                }
-                missing_coordinator = journal_pairs - active_pairs - quarantine_pairs
-                orphan_quarantine = quarantine_pairs - journal_pairs
-                if missing_coordinator:
-                    consistency_warnings.append("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED")
-                if orphan_quarantine:
-                    consistency_warnings.append("COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR")
-                cross_source_status = "MISMATCH" if consistency_warnings else "CONSISTENT"
-            else:
-                consistency_warnings.append("CROSS_SOURCE_COMPARISON_UNAVAILABLE")
-        else:
+        active_pair_resources = {(repo, branch) for _, repo, branch in active_pairs}
+        quarantine_pair_resources = {(repo, branch) for _, repo, branch in quarantine_pairs}
+        if active_pair_resources != active_projection:
+            coordinator_pairs_valid = False
+        if quarantine_pair_resources != quarantine_projection:
+            coordinator_pairs_valid = False
+        if active_pairs & quarantine_pairs:
+            coordinator_pairs_valid = False
+
+        # Stable warning order is intentional: source availability/integrity
+        # first, then coordinator structure, then cross-source differences.
+        if not coordinator_snapshot_valid:
+            consistency_warnings.append("COORDINATOR_SNAPSHOT_UNAVAILABLE")
+        if not journal_available:
+            consistency_warnings.append("JOURNAL_SNAPSHOT_UNAVAILABLE")
+        if not coordinator_data_valid:
             safe_mode = True
             reason_code = "DIAGNOSTICS_SOURCE_INVALID"
             consistency_warnings.append("COORDINATOR_RESOURCE_SNAPSHOT_INVALID")
+        elif not coordinator_pairs_valid:
+            safe_mode = True
+            reason_code = "DIAGNOSTICS_SOURCE_INVALID"
+            consistency_warnings.append("COORDINATOR_PAIR_SNAPSHOT_INVALID")
+        if not journal_snapshot_valid and journal is not None:
+            consistency_warnings.append("JOURNAL_SNAPSHOT_INVALID")
+        if active_pairs & quarantine_pairs:
+            consistency_warnings.append("COORDINATOR_ACTIVE_QUARANTINE_OVERLAP")
+
+        if not journal_available or not coordinator_snapshot_valid or not coordinator_pairs_valid:
+            consistency_warnings.append("CROSS_SOURCE_COMPARISON_UNAVAILABLE")
+            cross_source_status = "UNKNOWN"
+        elif journal_snapshot_valid:
+            journal_pairs = {
+                (operation.operation_id, resource.repository_key, resource.branch_name)
+                for operation in operations
+                for resource in operation.resources
+            }
+            missing_coordinator = journal_pairs - active_pairs - quarantine_pairs
+            orphan_quarantine = quarantine_pairs - journal_pairs
+            if missing_coordinator:
+                consistency_warnings.append("JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED")
+            if orphan_quarantine:
+                consistency_warnings.append("COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR")
+            cross_source_status = "MISMATCH" if (
+                "JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED" in consistency_warnings
+                or "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR" in consistency_warnings
+            ) else "CONSISTENT"
+
+        # Canonicalize warning order and remove accidental repeats without
+        # allowing deduplication of the underlying evidence above.
+        _WARNING_ORDER = (
+            "COORDINATOR_SNAPSHOT_UNAVAILABLE",
+            "JOURNAL_SNAPSHOT_UNAVAILABLE",
+            "COORDINATOR_RESOURCE_SNAPSHOT_INVALID",
+            "COORDINATOR_PAIR_SNAPSHOT_INVALID",
+            "JOURNAL_SNAPSHOT_INVALID",
+            "COORDINATOR_ACTIVE_QUARANTINE_OVERLAP",
+            "CROSS_SOURCE_COMPARISON_UNAVAILABLE",
+            "JOURNAL_RESOURCE_NOT_ACTIVE_OR_QUARANTINED",
+            "COORDINATOR_QUARANTINE_WITHOUT_UNRESOLVED_JOURNAL_PAIR",
+        )
+        consistency_warnings = [
+            code for code in _WARNING_ORDER if code in consistency_warnings
+        ]
 
         if safe_mode:
             next_action = "STOP_MUTATIONS_AND_INSPECT_RECOVERY"
