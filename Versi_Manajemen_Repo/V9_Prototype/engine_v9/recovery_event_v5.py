@@ -40,6 +40,16 @@ TERMINAL_STATUS_TO_STATE = {
 # Metadata v5 bersifat flat dan event-specific. Batas dihitung atas UTF-8
 # canonical JSON bytes, bukan jumlah karakter Python.
 MAX_METADATA_CANONICAL_BYTES = 4096
+# Batas envelope v5 untuk mencegah payload tak terbatas sebelum replay.
+MAX_ENVELOPE_CANONICAL_BYTES = 65536
+MAX_JSON_NESTING_DEPTH = 16
+MAX_RESOURCES_PER_OPERATION = 32
+MAX_OPERATION_ID_CHARS = 256
+MAX_IDEMPOTENCY_KEY_CHARS = 256
+MAX_STAGE_CHARS = 128
+MAX_REPOSITORY_KEY_CHARS = 256
+MAX_BRANCH_NAME_CHARS = 256
+MAX_LAST_STAGE_CHARS = 128
 EVENT_METADATA_SCHEMA = MappingProxyType({
     "operation_created": MappingProxyType({}),
     "lease_acquired": MappingProxyType({"lease_id": 256}),
@@ -59,6 +69,17 @@ ALLOWED_TRANSITIONS = {
 
 class EventContractError(ValueError):
     """Envelope or replay violates the v5 contract."""
+
+
+def _validate_text(value: Any, field: str, limit: int, *, allow_empty: bool = False) -> None:
+    if not isinstance(value, str) or (not allow_empty and not value.strip()):
+        raise EventContractError(f"{field} harus berupa teks {'(boleh kosong)' if allow_empty else 'nonkosong'}.")
+    if len(value) > limit:
+        raise EventContractError(f"{field} melampaui batas {limit} karakter.")
+    try:
+        value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError as exc:
+        raise EventContractError(f"{field} bukan teks UTF-8 valid.") from exc
 
 
 def _canonical_timestamp(value: str) -> bool:
@@ -125,9 +146,9 @@ class ResourceSnapshot:
     recovery_state: str
 
     def __post_init__(self) -> None:
-        if not all(isinstance(v, str) and v.strip() for v in
-                   (self.repository_key, self.branch_name, self.resource_role)):
-            raise EventContractError("Identitas resource wajib berupa teks nonkosong.")
+        _validate_text(self.repository_key, "repository_key", MAX_REPOSITORY_KEY_CHARS)
+        _validate_text(self.branch_name, "branch_name", MAX_BRANCH_NAME_CHARS)
+        _validate_text(self.resource_role, "resource_role", 16)
         if self.resource_role not in {"source", "destination", "other"}:
             raise EventContractError("resource_role tidak dikenal.")
         if self.recovery_state not in RESOURCE_STATES:
@@ -146,10 +167,11 @@ class OperationSnapshot:
             raise EventContractError("State operasi tidak dikenal.")
         if self.remote_outcome not in REMOTE_OUTCOMES:
             raise EventContractError("remote_outcome tidak dikenal.")
-        if not isinstance(self.last_stage, str):
-            raise EventContractError("last_stage harus berupa string.")
+        _validate_text(self.last_stage, "last_stage", MAX_LAST_STAGE_CHARS, allow_empty=True)
         if not isinstance(self.resources, tuple) or not self.resources:
             raise EventContractError("Snapshot harus memiliki tuple resource nonkosong.")
+        if len(self.resources) > MAX_RESOURCES_PER_OPERATION:
+            raise EventContractError("Jumlah resource melampaui batas v5.")
         if any(not isinstance(r, ResourceSnapshot) for r in self.resources):
             raise EventContractError("Setiap resource harus berupa ResourceSnapshot.")
         identities = [(r.repository_key, r.branch_name) for r in self.resources]
@@ -175,16 +197,14 @@ class EventEnvelope:
     def __post_init__(self) -> None:
         if self.envelope_version != ENVELOPE_VERSION:
             raise EventContractError("Versi envelope bukan v5.")
-        if not isinstance(self.operation_id, str) or not self.operation_id.strip():
-            raise EventContractError("operation_id wajib diisi.")
+        _validate_text(self.operation_id, "operation_id", MAX_OPERATION_ID_CHARS)
         if isinstance(self.sequence_no, bool) or not isinstance(self.sequence_no, int) or self.sequence_no < 1:
             raise EventContractError("sequence_no harus integer positif.")
-        if not isinstance(self.idempotency_key, str) or not self.idempotency_key.strip():
-            raise EventContractError("idempotency_key wajib diisi.")
+        _validate_text(self.idempotency_key, "idempotency_key", MAX_IDEMPOTENCY_KEY_CHARS)
         if self.event_type not in EVENT_TYPES:
             raise EventContractError("event_type tidak termasuk katalog v4.")
-        if not isinstance(self.stage, str):
-            raise EventContractError("stage harus berupa string.")
+        _validate_text(self.stage, "stage", MAX_STAGE_CHARS,
+                       allow_empty=self.event_type == "operation_created")
         if self.event_type != "operation_created" and not self.stage.strip():
             raise EventContractError("stage wajib nonkosong setelah operation_created.")
         if not isinstance(self.before, OperationSnapshot) or not isinstance(self.after, OperationSnapshot):
@@ -199,6 +219,8 @@ class EventEnvelope:
         if tuple(sorted(self.metadata, key=lambda pair: pair[0])) != self.metadata:
             raise EventContractError("Key metadata harus terurut.")
         _validate_metadata(self.event_type, self.metadata)
+        if len(canonical_envelope(self).encode("utf-8", errors="strict")) > MAX_ENVELOPE_CANONICAL_BYTES:
+            raise EventContractError("Envelope melampaui batas canonical UTF-8 bytes.")
 
 
 @dataclass(frozen=True)
@@ -245,6 +267,8 @@ def snapshot_from_dict(value: Any) -> OperationSnapshot:
         raise EventContractError("Bentuk snapshot tidak valid.")
     if not isinstance(value["resources"], list):
         raise EventContractError("resources harus berupa list.")
+    if not value["resources"] or len(value["resources"]) > MAX_RESOURCES_PER_OPERATION:
+        raise EventContractError("Jumlah resource snapshot di luar batas v5.")
     resources = []
     for raw in value["resources"]:
         if not isinstance(raw, dict) or set(raw) != {"repository_key", "branch_name", "resource_role", "recovery_state"}:
@@ -269,13 +293,44 @@ def envelope_from_dict(value: Any) -> EventEnvelope:
     )
 
 
+def _validate_json_nesting(serialized: str) -> None:
+    """Batasi kedalaman struktur sebelum json.loads melakukan rekursi."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in serialized:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > MAX_JSON_NESTING_DEPTH:
+                raise EventContractError("JSON envelope melampaui batas nesting.")
+        elif char in "]}":
+            depth -= 1
+
+
 def parse_canonical_envelope(serialized: str) -> EventEnvelope:
-    """Parse JSON dan wajibkan representasi kanonis."""
+    """Parse JSON kanonis setelah batas byte dan nesting diperiksa."""
     if not isinstance(serialized, str):
         raise EventContractError("Serialized envelope harus berupa string.")
     try:
+        payload_size = len(serialized.encode("utf-8", errors="strict"))
+    except UnicodeEncodeError as exc:
+        raise EventContractError("JSON envelope bukan UTF-8 valid.") from exc
+    if payload_size > MAX_ENVELOPE_CANONICAL_BYTES:
+        raise EventContractError("JSON envelope melampaui batas ukuran.")
+    _validate_json_nesting(serialized)
+    try:
         raw = json.loads(serialized)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise EventContractError("JSON envelope tidak valid.") from exc
     event = envelope_from_dict(raw)
     if canonical_envelope(event) != serialized:
