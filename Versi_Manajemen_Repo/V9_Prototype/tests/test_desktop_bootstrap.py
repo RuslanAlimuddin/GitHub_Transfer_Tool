@@ -131,7 +131,7 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
         self.host._bootstrap_factory = blocking_factory
         self.bootstrap.start()
         self.root.fire_one()  # root.after(0) launches startup worker
-        self.assertTrue(entered.wait(1))
+        self.pump_until(entered.is_set)
         self.assertEqual(self.bootstrap.state, DesktopBootstrapState.STARTING)
         self.root.close()
         self.assertTrue(self.bootstrap.close_requested_during_startup)
@@ -154,7 +154,7 @@ class AsyncDesktopBootstrapTests(unittest.TestCase):
         self.host._bootstrap_factory = blocking_factory
         self.bootstrap.start()
         self.root.fire_one()
-        self.assertTrue(entered.wait(1))
+        self.pump_until(entered.is_set)
         self.root.close()
         self.root.close()
         self.root.close()
