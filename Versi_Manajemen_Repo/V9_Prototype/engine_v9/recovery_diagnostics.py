@@ -26,6 +26,10 @@ _ALLOWED_STAGES = {
 _ALLOWED_RESOURCE_STATES = {"locked", "quarantined", "reconciled"}
 _MAX_REPOSITORY_KEY = 200
 _MAX_BRANCH_NAME = 200
+_MAX_UNRESOLVED_OPERATIONS = 500
+_MAX_RESOURCES_PER_OPERATION = 50
+_MAX_TOTAL_RESOURCES = 2000
+_MAX_QUARANTINED_RESOURCES = 2000
 
 
 def _safe_resource_identifier(value: object, *, maximum: int) -> str | None:
@@ -131,6 +135,9 @@ class RecoveryDiagnostics:
                 snapshots = journal.list_unresolved_operations_snapshot()
                 if not isinstance(snapshots, (list, tuple)):
                     raise ValueError("Malformed unresolved-operation collection.")
+                if len(snapshots) > _MAX_UNRESOLVED_OPERATIONS:
+                    raise ValueError("Unresolved-operation limit exceeded.")
+                total_resources = 0
                 for operation in snapshots:
                     if not isinstance(operation, dict):
                         raise ValueError("Malformed operation record.")
@@ -144,6 +151,11 @@ class RecoveryDiagnostics:
                     raw_resources = operation.get("resources")
                     if not isinstance(raw_resources, (list, tuple)) or not raw_resources:
                         raise ValueError("Missing or malformed operation resources.")
+                    if len(raw_resources) > _MAX_RESOURCES_PER_OPERATION:
+                        raise ValueError("Per-operation resource limit exceeded.")
+                    total_resources += len(raw_resources)
+                    if total_resources > _MAX_TOTAL_RESOURCES:
+                        raise ValueError("Total resource limit exceeded.")
                     resources = []
                     for item in raw_resources:
                         if not isinstance(item, dict):
@@ -178,7 +190,12 @@ class RecoveryDiagnostics:
                 operations.clear()
 
         quarantined = []
-        for resource in coordinator.get("quarantined_resources", ()):
+        raw_quarantined = coordinator.get("quarantined_resources", ())
+        if not isinstance(raw_quarantined, (list, tuple)) or len(raw_quarantined) > _MAX_QUARANTINED_RESOURCES:
+            safe_mode = True
+            reason_code = "DIAGNOSTICS_SOURCE_INVALID"
+            raw_quarantined = ()
+        for resource in raw_quarantined:
             try:
                 item = self._safe_resource(
                     resource.repository_key, resource.branch_name, "quarantined"
