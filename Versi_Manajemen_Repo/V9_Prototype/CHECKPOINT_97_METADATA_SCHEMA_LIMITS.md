@@ -57,7 +57,12 @@ Source/schema commit: `5eb986e72a5968c36e533be79706775f1f3a46e2`.
 Test commit: `68ff16b1e42502b49856c84f817e6587f955af23`.
 Immutable schema-registry follow-up: `5922af809f926683df97c0f73f7dd5cc631067d1`.
 
-A query for push-triggered workflow runs on the latest commit returned no workflow run. Therefore **Checkpoint 97 is not CI-verified**. No claim is made that tests or compileall pass. Before accepting this checkpoint, run the repository's V9 CI on the latest commit and inspect Ubuntu and Windows logs, including exact test counts, skipped counts, and compileall results.
+Run [48659895315](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48659895315) completed successfully on both platforms for code/test commit `5922af809f926683df97c0f73f7dd5cc631067d1`.
+- Ubuntu: `Ran 506 tests`, `OK (skipped=2)`; compileall step succeeded.
+- Windows: `Ran 506 tests`, `OK` (0 skipped); compileall step succeeded.
+- This CI run includes the schema-registry immutability follow-up. Documentation-only commits were added afterward; latest branch HEAD is `b4f82bb5ed9033d329211f5f6702c87c987636b6`.
+
+CI verification is complete for the latest code/test commit. No claim is made that documentation commits themselves were re-run, because they do not change source or tests.
 
 ## 6. Remaining limitations
 
@@ -69,6 +74,6 @@ A query for push-triggered workflow runs on the latest commit returned no workfl
 
 ## 7. Checkpoint decision
 
-Status: **schema and limits implemented; CI pending/unverified**.
+Status: **schema and limits implemented; CI SUCCESS on Ubuntu and Windows**.
 
 Keep v5 isolated. Do not integrate it into SQLite v3 or production workflow. Next: run CI for latest HEAD, fix any test/compile failures, then audit size limits for non-metadata envelope fields and JSON parser resource consumption. Keep v4 unchanged.
