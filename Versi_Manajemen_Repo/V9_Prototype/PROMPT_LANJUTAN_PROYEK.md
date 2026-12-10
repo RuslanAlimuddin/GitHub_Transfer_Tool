@@ -1950,3 +1950,18 @@ Orchestrator mencoba menutup admission host dan diagnostics secara independen. H
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 74. Audit urutan shutdown ApplicationHost ketika beberapa fase gagal sekaligus: job queue close, worker executor stop/timeout, UI/worker component stop, journal checkpoint, dan guard release. Pastikan error pertama tidak menyebabkan cleanup fase aman lainnya terlewat, tidak ada guard release saat worker masih hidup, dan retry tidak mengulangi efek samping yang tidak idempotent. Tambahkan fault-injection tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 75 — urutan shutdown ApplicationHost dan retry phase
+
+- Shutdown kini mencoba menutup admission coordinator walaupun job queue close gagal; worker executor juga tetap diminta berhenti. Kegagalan satu fase dicatat dan tidak otomatis melewatkan fase independen yang masih aman.
+- Worker timeout tetap mempertahankan guard dan journal. Setelah deadline habis, host tidak memulai callback komponen yang berpotensi blocking, tidak menjalankan quarantine/checkpoint, dan tidak melepas guard. Callback worker ditunda sampai executor benar-benar tidak memiliki worker hidup.
+- UI/worker component stop dipisahkan menurut keselamatan: UI dapat dihentikan saat worker sudah berhenti; worker component stop hanya setelah executor berhenti. Komponen yang sukses dihentikan tidak dipanggil ulang pada retry.
+- Queue close dan journal checkpoint kini menyimpan status sukses. Retry hanya mengulang fase yang gagal; checkpoint tidak diulang jika sudah berhasil. Quarantine juga memiliki penanda penyelesaian.
+- Fault injection mencakup queue close + worker component failure sekaligus, serta worker timeout dengan guard tetap held, callback worker/checkpoint tertunda, dan retry menyelesaikan fase yang tertunda. Deadline exception contract dipertahankan (ShutdownDeadlineExceeded / TimeoutError).
+- Catatan batas: callback eksternal yang melempar exception setelah melakukan efek samping tidak dapat diketahui apakah efeknya sudah terjadi; callback tersebut tetap retryable dan implementasinya wajib idempotent. Tidak ada klaim exactly-once untuk efek samping eksternal yang tidak transaksional.
+- CI final: menunggu verifikasi commit terakhir Checkpoint 75.
+- Detail: AUDIT_APPLICATION_HOST_SHUTDOWN_ORDER_V9.md.
+
+### Tugas berikutnya — Checkpoint 76
+Audit shutdown ketika guard backend close() gagal atau melempar setelah sebagian efek terjadi. Pastikan host tidak salah mengklaim STOPPED, status kepemilikan guard tetap konservatif, retry tidak melepaskan guard milik proses lain, dan journal handle tetap terjaga sampai kepemilikan guard benar-benar diketahui. Tambahkan fault-injection tests deterministik. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
