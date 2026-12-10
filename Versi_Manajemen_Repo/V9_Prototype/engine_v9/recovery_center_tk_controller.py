@@ -62,6 +62,7 @@ class RecoveryCenterTkController:
         on_result: Callable[[RecoveryDiagnosticsResult], object],
         on_shutdown_blocked: Callable[[str], object],
         on_destroy: Callable[[], object],
+        on_owner_dispatch: Callable[[], object] | None = None,
         poll_interval_ms: int = 150,
         shutdown_poll_interval_ms: int = 50,
         thread_factory=Thread,
@@ -79,6 +80,9 @@ class RecoveryCenterTkController:
         self._on_result = on_result
         self._on_shutdown_blocked = on_shutdown_blocked
         self._on_destroy = on_destroy
+        if on_owner_dispatch is not None and not callable(on_owner_dispatch):
+            raise TypeError("on_owner_dispatch harus callable.")
+        self._on_owner_dispatch = on_owner_dispatch or (lambda: None)
         self._poll_interval_ms = poll_interval_ms
         self._shutdown_poll_interval_ms = shutdown_poll_interval_ms
         self._thread_factory = thread_factory
@@ -166,6 +170,7 @@ class RecoveryCenterTkController:
 
     def _poll(self, scheduled_generation: int, scheduled_token) -> None:
         self._assert_main_thread()
+        self._on_owner_dispatch()
         # A cancelled callback may still be dispatched by an event loop. It
         # must not clear or replace a newer timer's token.
         if self._poll_after_id != scheduled_token:
@@ -314,6 +319,7 @@ class RecoveryCenterTkController:
 
     def _poll_shutdown(self, scheduled_token) -> None:
         self._assert_main_thread()
+        self._on_owner_dispatch()
         if self._shutdown_after_id != scheduled_token:
             return
         self._shutdown_after_id = None
