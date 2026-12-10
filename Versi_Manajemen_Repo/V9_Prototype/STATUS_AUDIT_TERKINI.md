@@ -3309,3 +3309,5 @@ Laporan: `CHECKPOINT_100_ADVERSARIAL_REPLAY.md`. Source/test commits: source `7e
 
 ### Tugas berikutnya — Checkpoint 101
 Setelah CI Checkpoint 100 hijau, audit parser canonical v5 untuk duplicate JSON keys, angka/non-standard constants, Unicode/surrogate/escape round-trip, dan konsistensi hasil replay untuk list, tuple, serta generator. Pertahankan golden v4/v5 dan seluruh batas isolasi.
+
+Addendum Checkpoint 100: run awal 48665101186 gagal pada kedua OS hanya pada fixture sequence ekstrem (integer 10**10000 menyebabkan envelope melewati batas byte saat konstruksi). Fixture dikoreksi menjadi 10**1000; source tetap sama. Run koreksi 48665300858: Ubuntu compileall + 524 tests SUCCESS; Windows compileall sukses dan suite masih berjalan ketika catatan ini ditulis. CI lintas platform belum final. Koreksi tes: commit `4ff68d6d50a44b8cc34acb8b0b0af602b9204afb`.
