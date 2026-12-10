@@ -117,6 +117,40 @@ class ControllerRenderIntegrationTests(unittest.TestCase):
         self.assertIs(self.adapter.last_good_view, trusted)
         self.assertEqual(self.controller.last_good_result.request_id, first)
 
+    def test_stale_retry_after_unknown_commits_full_replacement_or_remains_unknown(self):
+        first, trusted = self.controller.request_refresh(), make_view("trusted")
+        self.deliver(RecoveryDiagnosticsResult(first, "ok", trusted, "NONE"))
+        second = self.controller.request_refresh()
+        self.port.fail_commit = self.port.fail_rollback = True
+        self.deliver(RecoveryDiagnosticsResult(second, "ok", make_view("partial"), "NONE"))
+        self.assertTrue(self.adapter.state_unknown)
+        self.assertEqual(self.controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+
+        third = self.controller.request_refresh()
+        # Diagnostics failure asks the consumer to render a stale full replacement.
+        self.port.fail_commit = self.port.fail_rollback = False
+        self.deliver(RecoveryDiagnosticsResult(third, "error", None, "DIAGNOSTICS_REFRESH_FAILED"))
+        self.assertEqual(self.controller.refresh_state, RecoveryCenterRefreshState.STALE)
+        self.assertFalse(self.adapter.state_unknown)
+        self.assertIsNotNone(self.adapter.current_view)
+        self.assertEqual(self.adapter.current_view.summary, "trusted")
+        self.assertEqual(self.adapter.current_view.banners[-1].code, "RECOVERY_CENTER_SNAPSHOT_STALE")
+
+    def test_stale_retry_after_unknown_failed_commit_remains_error_unknown(self):
+        first, trusted = self.controller.request_refresh(), make_view("trusted")
+        self.deliver(RecoveryDiagnosticsResult(first, "ok", trusted, "NONE"))
+        second = self.controller.request_refresh()
+        self.port.fail_commit = self.port.fail_rollback = True
+        self.deliver(RecoveryDiagnosticsResult(second, "ok", make_view("partial"), "NONE"))
+        third = self.controller.request_refresh()
+        self.port.fail_commit = True
+        self.port.fail_rollback = False
+        self.deliver(RecoveryDiagnosticsResult(third, "error", None, "DIAGNOSTICS_REFRESH_FAILED"))
+        self.assertEqual(self.controller.refresh_state, RecoveryCenterRefreshState.ERROR)
+        self.assertTrue(self.adapter.state_unknown)
+        self.assertIsNone(self.adapter.current_view)
+        self.assertIs(self.adapter.last_good_view, trusted)
+
     def test_stale_commit_failure_never_sets_stale(self):
         first, trusted = self.controller.request_refresh(), make_view("trusted")
         self.deliver(RecoveryDiagnosticsResult(first, "ok", trusted, "NONE"))

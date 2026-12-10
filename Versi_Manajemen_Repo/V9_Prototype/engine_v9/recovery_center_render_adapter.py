@@ -87,7 +87,15 @@ class RecoveryCenterRenderAdapter:
                     RecoveryCenterRenderStatus.STATE_UNKNOWN,
                     "PRESENTATION_ROLLBACK_FAILED",
                 )
-            # Rollback restores the prior visible view, if one existed.
+            # A rollback after an already-unknown state only restores that
+            # unknown prior state; it cannot prove the last-good view is visible.
+            if self._state_unknown:
+                self._current_view = None
+                return self._result(
+                    RecoveryCenterRenderStatus.STATE_UNKNOWN,
+                    "PRESENTATION_STATE_REMAINS_UNKNOWN",
+                )
+            # In a known state, successful rollback restores the prior view.
             self._current_view = self._last_good_view
             return self._result(
                 RecoveryCenterRenderStatus.FAILED_ROLLED_BACK,

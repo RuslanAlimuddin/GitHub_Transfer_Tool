@@ -121,6 +121,36 @@ class RecoveryCenterRenderAdapterTests(unittest.TestCase):
         self.assertIs(self.adapter.current_view, replacement)
         self.assertFalse(self.adapter.state_unknown)
 
+    def test_failed_full_replacement_after_unknown_keeps_unknown_even_if_rollback_returns(self):
+        self.port.fail_commit = True
+        self.port.fail_rollback = True
+        self.adapter.present(make_view("uncertain"))
+        self.assertTrue(self.adapter.state_unknown)
+        self.port.fail_rollback = False
+        result = self.adapter.present(make_view("retry failed"))
+        self.assertEqual(result.status, RecoveryCenterRenderStatus.STATE_UNKNOWN)
+        self.assertEqual(result.error_code, "PRESENTATION_STATE_REMAINS_UNKNOWN")
+        self.assertTrue(self.adapter.state_unknown)
+        self.assertIsNone(self.adapter.current_view)
+        self.assertIsNone(result.current_view)
+        self.assertIsNone(self.port.visible)
+
+    def test_prepare_failure_after_unknown_preserves_unknown_and_last_good(self):
+        trusted = make_view("trusted")
+        self.adapter.present(trusted)
+        self.port.previous = trusted
+        self.port.fail_commit = True
+        self.port.fail_rollback = True
+        self.adapter.present(make_view("uncertain"))
+        self.assertTrue(self.adapter.state_unknown)
+        self.port.fail_commit = False
+        self.port.fail_prepare = True
+        result = self.adapter.present(make_view("retry"))
+        self.assertTrue(self.adapter.state_unknown)
+        self.assertIsNone(self.adapter.current_view)
+        self.assertIs(self.adapter.last_good_view, trusted)
+        self.assertEqual(result.error_code, "PRESENTATION_PREPARE_FAILED")
+
     def test_invalid_payload_is_not_forwarded_to_render_port(self):
         result = self.adapter.present(object())
         self.assertEqual(result.error_code, "PRESENTATION_PAYLOAD_INVALID")
