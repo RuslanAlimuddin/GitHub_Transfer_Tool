@@ -323,6 +323,61 @@ class ApplicationHostTests(unittest.TestCase):
         self.assertFalse(guard.is_held)
         self.assertEqual(attempts, ["failed", "failed"])
 
+    def test_shutdown_retries_only_incomplete_phases_after_combined_failures(self):
+        events = []
+        class FailOnceQueue:
+            def __init__(self):
+                self.attempts = 0
+            def close(self):
+                self.attempts += 1
+                events.append("queue_close")
+                if self.attempts == 1:
+                    raise RuntimeError("queue close injected")
+
+        queue = FailOnceQueue()
+        worker_attempts = []
+        def stop_worker():
+            worker_attempts.append("stop")
+            if len(worker_attempts) == 1:
+                raise RuntimeError("worker component injected")
+            events.append("worker_stopped")
+
+        host = ApplicationHost(
+            self.path,
+            guard_factory=lambda: RecordingGuard(events, "host-combined-shutdown-failure"),
+            job_queue=queue,
+            worker_stop=stop_worker,
+            ui_stop=lambda: events.append("ui_stopped"),
+        ).start()
+        guard = host.guard
+        checkpoint_attempts = []
+        original_checkpoint = host.journal.checkpoint
+        def checkpoint():
+            checkpoint_attempts.append("checkpoint")
+            return original_checkpoint()
+        host.journal.checkpoint = checkpoint
+
+        with self.assertRaisesRegex(RuntimeError, "belum aman"):
+            host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPING)
+        self.assertTrue(guard.is_held)
+        self.assertEqual(queue.attempts, 1)
+        self.assertEqual(worker_attempts, ["stop"])
+        self.assertEqual(events.count("ui_stopped"), 1)
+        self.assertEqual(checkpoint_attempts, [])
+
+        host.shutdown()
+        self.assertEqual(host.state, HostState.STOPPED)
+        self.assertFalse(guard.is_held)
+        self.assertEqual(queue.attempts, 2)
+        self.assertEqual(worker_attempts, ["stop", "stop"])
+        self.assertEqual(events.count("ui_stopped"), 1)
+        self.assertEqual(checkpoint_attempts, ["checkpoint"])
+        host.shutdown()
+        self.assertEqual(queue.attempts, 2)
+        self.assertEqual(worker_attempts, ["stop", "stop"])
+        self.assertEqual(checkpoint_attempts, ["checkpoint"])
+
     def test_host_stops_admitting_jobs_when_coordinator_enters_safe_mode(self):
         events = []
         coordinator = ConcurrencyCoordinator()
