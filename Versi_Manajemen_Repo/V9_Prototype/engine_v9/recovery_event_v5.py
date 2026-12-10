@@ -44,6 +44,8 @@ MAX_METADATA_CANONICAL_BYTES = 4096
 MAX_ENVELOPE_CANONICAL_BYTES = 65536
 MAX_JSON_NESTING_DEPTH = 16
 MAX_RESOURCES_PER_OPERATION = 32
+MAX_REPLAY_EVENTS = 4096
+MAX_REPLAY_CANONICAL_BYTES = 16 * 1024 * 1024
 MAX_OPERATION_ID_CHARS = 256
 MAX_IDEMPOTENCY_KEY_CHARS = 256
 MAX_STAGE_CHARS = 128
@@ -446,19 +448,55 @@ def validate_event_semantics(event: EventEnvelope) -> None:
             raise EventContractError("phase workflow_exception tidak dikenal.")
 
 
-def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
-                  current: OperationSnapshot | None = None) -> ReplayResult:
-    """Replay deterministik tanpa I/O; current hanya dibandingkan, tidak pernah diperbaiki."""
+def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope>,
+                  current: OperationSnapshot | None = None,
+                  expected_event_count: int | None = None) -> ReplayResult:
+    """Replay bounded, deterministik, dan read-only.
+
+    expected_event_count dipakai ketika pemanggil mengetahui panjang stream
+    dari manifest/snapshot durable; mismatch berarti stream terpotong.
+    Tanpa manifest tersebut, EOF pada prefix valid tidak dapat dibedakan dari
+    stream operasi yang memang masih berlangsung.
+    """
     if not isinstance(initial, OperationSnapshot):
         raise EventContractError("Initial snapshot tidak valid.")
+    if expected_event_count is not None:
+        if (isinstance(expected_event_count, bool)
+                or not isinstance(expected_event_count, int)
+                or expected_event_count < 1):
+            raise EventContractError("expected_event_count harus integer positif.")
+        if expected_event_count > MAX_REPLAY_EVENTS:
+            raise EventContractError("expected_event_count melampaui batas replay.")
+    try:
+        iterator = iter(events)
+    except TypeError as exc:
+        raise EventContractError("events harus iterable.") from exc
+
     expected = initial
     count = 0
-    seen_keys: dict[str, str] = {}
+    total_bytes = 0
+    seen_keys: set[str] = set()
     operation_id: str | None = None
     previous_timestamp: datetime | None = None
-    for event in events:
+
+    while True:
+        try:
+            event = next(iterator)
+        except StopIteration:
+            break
+        except Exception as exc:
+            raise EventContractError("Stream replay terpotong: iterator gagal sebelum EOF.") from exc
+
+        if count >= MAX_REPLAY_EVENTS:
+            raise EventContractError("Jumlah event stream melampaui batas replay.")
         if not isinstance(event, EventEnvelope):
             raise EventContractError("Replay hanya menerima EventEnvelope.")
+
+        canonical = canonical_envelope(event)
+        event_bytes = len(canonical.encode("utf-8", errors="strict"))
+        if event_bytes > MAX_REPLAY_CANONICAL_BYTES - total_bytes:
+            raise EventContractError("Total canonical bytes stream melampaui batas replay.")
+
         if event.sequence_no != count + 1:
             raise EventContractError("Sequence event berlubang atau tidak berurutan.")
         if count == 0 and event.event_type != "operation_created":
@@ -471,13 +509,11 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
         if previous_timestamp is not None and timestamp < previous_timestamp:
             raise EventContractError("Timestamp event tidak boleh mundur.")
         previous_timestamp = timestamp
-        canonical = canonical_envelope(event)
-        previous = seen_keys.get(event.idempotency_key)
-        if previous is not None:
-            if previous != canonical:
-                raise EventContractError("Idempotency key dipakai untuk envelope berbeda.")
-            raise EventContractError("Duplikasi event tidak boleh muncul dalam stream replay.")
-        seen_keys[event.idempotency_key] = canonical
+
+        if event.idempotency_key in seen_keys:
+            raise EventContractError("Duplikasi event/idempotency key tidak boleh muncul dalam stream replay.")
+        seen_keys.add(event.idempotency_key)
+
         if event.before != expected:
             raise EventContractError("Before snapshot tidak cocok dengan hasil replay sebelumnya.")
         _validate_resource_transition(event.before, event.after)
@@ -490,10 +526,17 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
             if event.after.remote_outcome not in REMOTE_OUTCOMES:
                 raise EventContractError("remote_outcome setelah event tidak valid.")
         validate_event_semantics(event)
+
         expected = event.after
         count += 1
+        total_bytes += event_bytes
+
     if count == 0:
         raise EventContractError("Stream replay tidak boleh kosong.")
+    if expected_event_count is not None and count != expected_event_count:
+        raise EventContractError(
+            f"Stream replay terpotong: diharapkan {expected_event_count} event, diterima {count}."
+        )
     if current is not None and expected != current:
         raise EventContractError("Current-state snapshot berbeda dari hasil replay; read-only mismatch.")
     return ReplayResult(expected, count, count)
