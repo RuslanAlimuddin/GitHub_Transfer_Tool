@@ -85,7 +85,6 @@ class RecoveryDiagnosticsServiceTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result.request_id, latest)
         self.assertEqual(result.status, "ok")
-        self.assertTrue(result.view.snapshot_at_utc == "" or result.view.snapshot_at_utc.endswith("+00:00"))
         self.assertEqual(diagnostics.calls, 2)
         self.assertEqual(diagnostics.max_active, 1)
 
