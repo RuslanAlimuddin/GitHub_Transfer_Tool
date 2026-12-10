@@ -1860,3 +1860,15 @@ Baca `AUDIT_RESULT_QUEUE_PRESENTATION_V9.md`.
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 65. Audit kontrak state refresh di controller dan callback consumer: pastikan LOADING/LOADED/STALE/ERROR konsisten ketika refresh beruntun, callback UI gagal, view generation dibatalkan, dan hasil tidak tersedia. Pastikan kegagalan callback tidak merusak polling atau menelan status error, serta tidak ada data sensitif pada jalur error. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
+
+
+## Checkpoint 66 — refresh state dan callback consumer
+
+Controller kini menahan exception callback tanpa membocorkan detail, mengubah refresh state menjadi ERROR, dan tetap menjadwalkan polling. Last-good result hanya diperbarui setelah callback sukses. Jika poll port melempar exception, controller mencatat ERROR generik dan melanjutkan polling. Callback dari generation lama tidak mengonsumsi result queue; hasil dipertahankan sampai poll generation baru.
+
+Regression tests mencakup callback gagal pada jalur sukses/error, poll port gagal, dan queue result saat generation berubah. CI final Run [48570053000](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48570053000) SUCCESS: Ubuntu 358 tests (357 pass + 1 skip), Windows 358 pass; compileall sukses. CI awal gagal karena fake scheduler test belum meniru pengeluaran callback yang telah didispatch; test harness dikoreksi.
+
+Baca `AUDIT_REFRESH_CALLBACK_GENERATION_V9.md`.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 66. Audit lifecycle retry setelah state ERROR/STALE: pastikan refresh baru memulihkan LOADING lalu LOADED hanya setelah consumer berhasil menerima hasil, tidak ada snapshot lama yang keliru dianggap current, dan request yang gagal/queue kosong tidak mengubah status tanpa bukti. Periksa juga callback blocked/exception berulang dan shutdown saat polling dijadwalkan. Tambahkan regression tests terarah. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.”**
