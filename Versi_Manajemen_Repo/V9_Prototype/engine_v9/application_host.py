@@ -122,6 +122,16 @@ class ApplicationHost:
             # cannot close the gate between this check and the submitter call.
             return submitter(*args, **kwargs)
 
+    def begin_shutdown(self) -> None:
+        """Close host job admission before asking the coordinator to stop.
+
+        The local gate is closed first and remains closed even if coordinator
+        admission closure raises, so a partial failure cannot admit new jobs.
+        """
+        with self._lifecycle_lock:
+            self._accepting_jobs = False
+        self.coordinator.begin_shutdown()
+
     def start(self) -> "ApplicationHost":
         if self.state is not HostState.NEW:
             raise ApplicationStartupError("ApplicationHost hanya dapat dimulai satu kali.")

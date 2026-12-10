@@ -64,7 +64,7 @@ class RecoveryCenterShutdownOrchestrator:
         """
         errors = []
         for close_admission in (
-            self._host.coordinator.begin_shutdown,
+            self._host.begin_shutdown,
             self._diagnostics.begin_shutdown,
         ):
             try:

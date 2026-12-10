@@ -258,6 +258,8 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "admission"):
             orchestrator.begin_shutdown()
         self.assertTrue(service.is_stopping)
+        with self.assertRaises(HostJobRejected):
+            self.host.submit_job(lambda: None)
         with self.assertRaises(RecoveryDiagnosticsServiceError):
             service.request_refresh()
         guard = self.host.guard
