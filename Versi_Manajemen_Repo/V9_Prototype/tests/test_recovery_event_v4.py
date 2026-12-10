@@ -243,7 +243,7 @@ class RecoveryEventV4Tests(unittest.TestCase):
         invalid = snap("SUCCEEDED", "known", "complete", "reconciled")
         result = event(2, "terminal_result", initial, invalid,
                        (("status", "SUCCESS"), ("summary", "done")), "complete")
-        with self.assertRaisesRegex(EventContractError, "Tanpa mutation_boundary"):
+        with self.assertRaisesRegex(EventContractError, "Transisi state operasi tidak diizinkan"):
             replay_events(initial, [created, result])
 
 
