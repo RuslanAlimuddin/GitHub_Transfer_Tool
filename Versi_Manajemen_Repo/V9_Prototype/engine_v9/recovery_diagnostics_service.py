@@ -112,16 +112,25 @@ class RecoveryDiagnosticsService:
             except Empty:
                 return None
 
-    def stop(self, deadline: ShutdownDeadline) -> None:
-        """Stop cooperatively, joining only for the remaining shared deadline."""
-        if not isinstance(deadline, ShutdownDeadline):
-            raise TypeError("deadline harus ShutdownDeadline.")
+    def begin_shutdown(self) -> None:
+        """Close refresh admission immediately without waiting for active I/O.
+
+        Any pending request and queued result are discarded. An active snapshot
+        may finish, but _run will not publish it after this transition.
+        """
         with self._condition:
             self._stopping = True
             self._pending_request_id = None
             self._discard_queued_result_locked()
-            thread = self._thread
             self._condition.notify_all()
+
+    def stop(self, deadline: ShutdownDeadline) -> None:
+        """Close admission, then join only for the remaining shared deadline."""
+        if not isinstance(deadline, ShutdownDeadline):
+            raise TypeError("deadline harus ShutdownDeadline.")
+        self.begin_shutdown()
+        with self._condition:
+            thread = self._thread
         if thread is None:
             return
         if thread is current_thread():

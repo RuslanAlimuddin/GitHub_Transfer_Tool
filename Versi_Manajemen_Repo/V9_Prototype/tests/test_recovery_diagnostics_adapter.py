@@ -160,6 +160,33 @@ class RecoveryDiagnosticsAdapterTests(unittest.TestCase):
         self.assertEqual(result.view.journal_status_label, "Tidak tersedia atau gagal dibaca")
         self.assertNotIn("secret", repr(result))
 
+
+    def test_orchestrator_begin_shutdown_closes_service_admission_synchronously(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        class BlockingProvider:
+            def snapshot(inner_self):
+                entered.set()
+                release.wait(2)
+                return RecoveryDiagnostics(self.host).snapshot()
+
+        service = RecoveryDiagnosticsService(BlockingProvider())
+        service.start()
+        orchestrator = RecoveryCenterShutdownOrchestrator(service, self.host)
+        service.request_refresh()
+        self.assertTrue(entered.wait(1))
+        orchestrator.begin_shutdown()
+        self.assertTrue(service.is_stopping)
+        self.assertFalse(self.host.is_ready)
+        with self.assertRaises(RecoveryDiagnosticsServiceError):
+            service.request_refresh()
+        self.assertIsNone(service.poll_result())
+        release.set()
+        orchestrator.shutdown(ShutdownDeadline.after(2))
+        self.assertFalse(service.is_alive)
+        self.assertEqual(self.host.state, HostState.STOPPED)
+
     def test_diagnostics_timeout_aborts_before_host_shutdown_and_can_retry(self):
         entered = threading.Event()
         release = threading.Event()

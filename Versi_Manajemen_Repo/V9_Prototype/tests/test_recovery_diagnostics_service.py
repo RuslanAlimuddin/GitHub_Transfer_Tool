@@ -184,6 +184,29 @@ class RecoveryDiagnosticsServiceTests(unittest.TestCase):
         with self.assertRaises(RecoveryDiagnosticsServiceError):
             service.request_refresh()
 
+
+    def test_begin_shutdown_closes_admission_and_suppresses_active_and_pending_results(self):
+        diagnostics = BlockingDiagnostics()
+        service = RecoveryDiagnosticsService(diagnostics)
+        service.start()
+        first = service.request_refresh()
+        self.assertTrue(diagnostics.entered.wait(1))
+        pending = service.request_refresh()
+        self.assertGreater(pending, first)
+
+        service.begin_shutdown()
+        self.assertTrue(service.is_stopping)
+        self.assertEqual(service.active_request_id, first)
+        with self.assertRaises(RecoveryDiagnosticsServiceError):
+            service.request_refresh()
+        self.assertIsNone(service.poll_result())
+
+        diagnostics.release.set()
+        service.stop(ShutdownDeadline.after(2))
+        self.assertFalse(service.is_alive)
+        self.assertIsNone(service.poll_result())
+        self.assertEqual(diagnostics.calls, 1)
+
     def test_shutdown_deadline_timeout_can_be_retried(self):
         diagnostics = BlockingDiagnostics()
         service = RecoveryDiagnosticsService(diagnostics)

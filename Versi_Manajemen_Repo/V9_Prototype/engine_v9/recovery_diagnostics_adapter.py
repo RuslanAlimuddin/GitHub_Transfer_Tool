@@ -20,6 +20,7 @@ class RecoveryDiagnosticsReadPort(Protocol):
 class RecoveryDiagnosticsLifecyclePort(Protocol):
     """Internal composition-root capability; never injected into a page."""
 
+    def begin_shutdown(self) -> None: ...
     def shutdown(self, deadline: ShutdownDeadline) -> None: ...
 
 
@@ -55,8 +56,9 @@ class RecoveryCenterShutdownOrchestrator:
         self._host = host
 
     def begin_shutdown(self) -> None:
-        """Synchronously close host admission without blocking on worker joins."""
+        """Synchronously close host and diagnostics admission without joining."""
         self._host.coordinator.begin_shutdown()
+        self._diagnostics.begin_shutdown()
 
     def shutdown(self, deadline: ShutdownDeadline) -> None:
         if not isinstance(deadline, ShutdownDeadline):
