@@ -168,7 +168,17 @@ class RecoveryCenterTkController:
         self._poll_after_id = None
         if self._state is not RecoveryCenterControllerState.RUNNING:
             return
-        result = self._diagnostics.poll_result()
+        # A callback scheduled for an obsolete page/skin must not consume the
+        # result queue. Re-arm under the current generation instead.
+        if scheduled_generation != self._generation:
+            self._schedule_poll()
+            return
+        try:
+            result = self._diagnostics.poll_result()
+        except Exception:
+            self._refresh_state = RecoveryCenterRefreshState.ERROR
+            self._schedule_poll()
+            return
         if (
             result is not None
             and isinstance(result, RecoveryDiagnosticsResult)
@@ -187,9 +197,11 @@ class RecoveryCenterTkController:
                 and result.error_code == "DIAGNOSTICS_REFRESH_FAILED"
             )
             if valid_success:
-                self._last_good_result = result
                 self._refresh_state = RecoveryCenterRefreshState.LOADED
-                self._on_result(result)
+                if self._notify_result(result):
+                    self._last_good_result = result
+                else:
+                    self._refresh_state = RecoveryCenterRefreshState.ERROR
             elif valid_error:
                 self._deliver_stale_or_error(result.request_id, result.error_code)
             else:
@@ -210,12 +222,21 @@ class RecoveryCenterTkController:
                 error_code=error_code,
             )
             self._refresh_state = RecoveryCenterRefreshState.STALE
-            self._on_result(stale)
+            if not self._notify_result(stale):
+                self._refresh_state = RecoveryCenterRefreshState.ERROR
             return
         self._refresh_state = RecoveryCenterRefreshState.ERROR
-        self._on_result(RecoveryDiagnosticsResult(
+        self._notify_result(RecoveryDiagnosticsResult(
             request_id, "error", None, error_code
         ))
+
+    def _notify_result(self, result: RecoveryDiagnosticsResult) -> bool:
+        """Contain consumer failures; never leak callback exception details."""
+        try:
+            self._on_result(result)
+        except Exception:
+            return False
+        return True
 
     def begin_shutdown(self, timeout_seconds: float = 5.0) -> None:
         self._assert_main_thread()
