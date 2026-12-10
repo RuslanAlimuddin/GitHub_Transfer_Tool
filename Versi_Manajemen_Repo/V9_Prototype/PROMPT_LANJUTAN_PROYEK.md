@@ -2068,7 +2068,7 @@ Perubahan penting:
 - Deserializer ketat dan canonical round-trip untuk snapshot/envelope.
 - Replay menolak empty stream, operation_id drift, sequence/idempotency conflict, timestamp mundur, before/current mismatch, stage invalid, perubahan identitas resource, resource-state regression, dan remote outcome regression.
 - Multi-stage mutation serta jalur quarantine → reconciliation diuji.
-- CI Run [48652379593](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48652379593): Ubuntu telah sukses (459 tests, 2 skipped); status Windows menunggu addendum hasil akhir.
+- CI Run [48652379593](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48652379593) **SUCCESS** pada Ubuntu dan Windows; masing-masing 459 tests, Ubuntu 2 skipped dan Windows 0 skipped. Kode/tes diuji pada commit `f4f21b711690f1ec412f90406d8bacb198962baa`; commit setelahnya hanya dokumentasi.
 - Jangan menganggap v4 durable/authenticated; tidak ada hash chain/signature/durable uniqueness index.
 - Tidak ada integrasi ke SQLite v3/produksi, migrasi, transport GitHub nyata, recovery mutatif, force-kill worker, perubahan V8, atau perubahan main.
 
