@@ -30,7 +30,7 @@ Added `tests/test_bootstrap_worker_liveness.py` covering:
 
 ## Verification
 
-GitHub Actions workflow: `V9 Engine Safety Tests`, run #434.
+GitHub Actions workflow: `V9 Engine Safety Tests`, run #436.
 
 - Ubuntu: **423 tests passed**, 1 skipped.
 - Windows: **423 tests passed**.
