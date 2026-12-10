@@ -3169,5 +3169,17 @@ Implementasikan owner-thread dispatcher konkret untuk bootstrap desktop. Pastika
 - Batas: validasi headless FakeRoot; belum ada manual test aplikasi nyata Tk/Windows atau bukti native kernel mutex pada runner Windows. Native backend affinity checks tetap aktif.
 - Detail: `AUDIT_TK_OWNER_THREAD_DISPATCHER_V9.md`.
 
-### Tugas berikutnya — Checkpoint 81
-Audit dispatcher disposal dan event-loop teardown: callback pending saat close, queue saturation, timeout race, close request berulang, root.after cancellation, worker timeout, dan retry shutdown. Pastikan dispatcher tidak ditutup sebelum guard release terminal; event loop yang berhenti tidak menghasilkan klaim cleanup sukses. Tambahkan deterministic tests. Jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
+
+## Checkpoint 81 — dispatcher disposal dan event-loop teardown
+
+- Dispatcher kini memiliki status `is_closed`, penghitung pending/running, pemeriksaan close idempotent, serta menolak dispatch (termasuk jalur inline owner-thread) setelah ditutup.
+- Queue saturation tetap bounded dan fail-closed. Close membatalkan task pending; callback yang sudah RUNNING tidak dapat dibatalkan atau ditandai terminal sebelum eksekusinya selesai.
+- RecoveryCenterApplication hanya mengizinkan disposal dari owner thread ketika lifecycle NEW (belum startup) atau CLOSED (cleanup terminal). Callback controller menghancurkan root hanya setelah orchestrator menyelesaikan host shutdown.
+- Bootstrap memanggil disposal sebelum cancel timer/destroy root. Jika disposal belum aman, root dan resources dipertahankan; status menjadi CLOSE_BLOCKED.
+- Tes baru mencakup queue saturation, close berulang, dispatch pasca-close, timeout race saat callback RUNNING, event-loop stall yang menyebabkan owner-thread release timeout, guard/root tetap dipertahankan, dan retry berhasil setelah event loop kembali dipompa.
+- Timeout worker adalah deadline shutdown, bukan force-kill thread. Worker/callback yang sudah berjalan harus mencapai outcome terminal; tidak ada klaim cleanup sukses hanya karena timeout.
+- Detail audit: `AUDIT_DISPATCHER_DISPOSAL_EVENT_LOOP_TEARDOWN_V9.md`.
+- CI final: masih menunggu verifikasi run Ubuntu/Windows untuk commit implementasi dan test terbaru.
+
+### Tugas berikutnya — Checkpoint 82
+Audit startup/shutdown worker liveness dan callback admission saat aplikasi sedang mengalami event-loop stall berkepanjangan: pastikan tidak ada worker daemon yang tertinggal tanpa status terpantau, tidak ada timer baru setelah CLOSED, dan retry tidak membuat dua worker lifecycle aktif. Periksa kegagalan `root.after`/`after_cancel`, thread factory/start failure, serta shutdown saat startup belum menghasilkan worker result. Tambahkan deterministic tests; jangan force-kill thread, jangan membuat GUI page, aksi recovery mutatif, atau GitHub transport nyata.
