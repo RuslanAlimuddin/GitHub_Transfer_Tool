@@ -3386,3 +3386,17 @@ CI Run [48705849582](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/act
 
 Golden v4/v5, parser v4, SQLite v3, workflow produksi, main, V8, transport nyata, recovery mutatif, dan force-kill worker tidak disentuh. Replay tetap read-only. CP106 belum menyetujui integrasi.
 
+
+
+## Checkpoint 107 — operation isolation, prefix/truncation, resource lifecycle
+
+CP107 selesai pada branch `v9-engine-foundation`. Audit mengonfirmasi replay v5 menolak perubahan operation_id di tengah satu stream; key idempotency sama boleh muncul di dua pemanggilan replay terpisah karena uniqueness scope hanya lokal per stream/operation. Lease ID yang diperoleh harus sama pada semua mutation boundary; tes multi-stage membuktikan lease continuity.
+
+Prefix nonterminal dengan EOF normal diterima tanpa manifest; itu tidak membuktikan stream lengkap. Jika `expected_event_count` tersedia, jumlah event aktual harus cocok dan mismatch ditolak sebagai truncation. Terminal outcomes pasca-mutasi dan RECONCILED harus memiliki remote outcome/resource lifecycle yang konsisten: seluruh resource wajib reconciled. Tes menolak terminal snapshot yang masih meninggalkan resource quarantined.
+
+Tidak ada source engine berubah di CP107; perubahan hanya tes dan dokumentasi. Laporan: `CHECKPOINT_107_OPERATION_ISOLATION_RESOURCE_LIFECYCLE_AUDIT.md`. Test commit `ff2fb9d28cf498badd8c41c9969f64fe50c254cf`; report commit `693a6839f8f148fd313bef30393687ceeb4fdb88`.
+
+CI Run [48706872965](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48706872965) **SUCCESS**: Ubuntu compileall + 563 tests (2 skipped); Windows compileall + 563 tests (0 skipped). Kedua job dan log diverifikasi.
+
+Batas: tidak ada idempotency ledger global/durable; expected_event_count hanya sekuat manifest caller; replay tidak membuktikan remote truth hanya dari state reconciled. CP107 belum menyetujui integrasi. Golden v4/v5, parser v4, SQLite v3, workflow produksi, main, V8, transport nyata, recovery mutatif, dan force-kill worker tidak disentuh. Replay tetap read-only.
+
