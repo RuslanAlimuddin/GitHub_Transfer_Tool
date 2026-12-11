@@ -2179,3 +2179,13 @@ Laporan: `CHECKPOINT_101_CANONICAL_PARSER_AUDIT.md`. Parser v5 menolak duplicate
 ## Checkpoint 103 — kalimat pemanggil berikutnya
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 103 pada branch v9-engine-foundation. CI Run 48703571539 telah SUCCESS pada Ubuntu dan Windows: compileall sukses, 543 tests pada masing-masing OS (Ubuntu 2 skipped, Windows 0 skipped). Lanjutkan Checkpoint 104 dengan audit boundary dan semantic differential yang lebih dalam: exact-key checks semua nested structures, metadata key/value edge cases, integer parser limit lintas versi Python, canonical round-trip untuk seluruh escape JSON, dan property/fuzz-style deterministic corpus tanpa dependency eksternal. Pertahankan golden v4 bytes dan cross-version parser rejection. Jangan ubah source v4, SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker. Replay tetap read-only.”**
+
+
+## Checkpoint 104 — titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_104_BOUNDARY_SEMANTIC_DIFFERENTIAL_AUDIT.md`.
+
+CP104 selesai. Custom JSON integer parser membatasi digit maksimal 10 sebelum konversi; metadata identifier menolak empty/whitespace-only, Cc, dan surrogate invalid UTF-8; summary tetap mendukung empty/control dengan canonical escaping. Nested exact-key dan corpus mutasi deterministik 80 kasus telah diuji. CI Run [48704116502](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48704116502) SUCCESS pada commit `66a1ed2d1ba9c465dd2a13011b13d4e2d7665b97`: Ubuntu 548 tests (2 skipped), Windows 548 tests (0 skipped), compileall sukses kedua OS. Run awal fixture gagal dicatat dalam laporan; fixture diperbaiki pada commit final.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 104 pada branch v9-engine-foundation. Audit canonical timestamp dan semantic invariants lintas parser/replay: validasi datetime boundary (tahun kabisat, batas tahun, offset/Z, leap-second), monotonic timestamp equality, semantic event no-op/field drift, serta differential round-trip seluruh event types. Pertahankan golden v4/v5 dan replay read-only. Jangan ubah source v4, SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
