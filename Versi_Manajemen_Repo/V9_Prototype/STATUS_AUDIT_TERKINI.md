@@ -3341,3 +3341,14 @@ Test fixture awal menghasilkan kegagalan pada Run `48701305329` (538 tests): lim
 - Kedua job dan log jumlah tes sudah diverifikasi.
 
 Laporan final: `CHECKPOINT_102_STRICT_JSON_UNICODE_AUDIT.md`. Source commit `0677c2f6f10523731a4ffdbe02edfdfb919212a9`; test fixture correction `62104f28e3985fad77d134801ad9425d22464263`. Status CP102: selesai dan CI terverifikasi. Run awal yang gagal tetap dicatat agar riwayat tidak disamarkan.
+
+
+## Checkpoint 103 — canonical JSON adversarial + differential schema v4/v5
+
+Selesai pada branch `v9-engine-foundation`. V5 sekarang membatasi `sequence_no` tepat integer 1–4096, `expected_event_count` exact int positif, serta scanner JSON menolak escape tidak valid, kontrol literal, string/escape tidak selesai, delimiter tidak seimbang, dan nesting di atas 16. Exact-key schema, duplicate-key rejection, NaN/Infinity rejection, payload cap 64 KiB, dan golden fixtures dipertahankan.
+
+Laporan: `CHECKPOINT_103_CANONICAL_JSON_DIFFERENTIAL_AUDIT.md`. Source commit `19886227ec6e3d8c85708434b74bf5db3641f538`; test commit `903b09aa22abdc4aced867152b2d8748900cce84`; report commit `fc13aa37e09e056381c3c1cc0c206ae3c5da9659`.
+
+CI Run `48703571539` SUCCESS pada Ubuntu dan Windows. Keduanya compileall sukses dan menjalankan 543 tes; Ubuntu 2 skipped, Windows 0 skipped. Log kedua job sudah diverifikasi. Run percobaan CP103 sebelumnya gagal dan diperbaiki; riwayatnya dicatat dalam laporan.
+
+Parser v4 dan v5 tetap menolak envelope versi lawan; golden v4 bytes tetap identik; source v4 tidak diubah. SQLite v3, workflow produksi, main, V8, transport nyata, recovery mutatif, dan force-kill worker tidak disentuh. Replay tetap read-only.
