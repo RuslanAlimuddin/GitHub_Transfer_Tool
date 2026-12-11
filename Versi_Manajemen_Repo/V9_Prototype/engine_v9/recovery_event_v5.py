@@ -353,6 +353,8 @@ def parse_canonical_envelope(serialized: str) -> EventEnvelope:
     _validate_json_nesting(serialized)
     try:
         raw = json.loads(serialized, object_pairs_hook=_reject_duplicate_json_keys, parse_constant=_reject_nonstandard_json_constant)
+    except EventContractError:
+        raise
     except (TypeError, ValueError, RecursionError) as exc:
         raise EventContractError("JSON envelope tidak valid.") from exc
     event = envelope_from_dict(raw)
