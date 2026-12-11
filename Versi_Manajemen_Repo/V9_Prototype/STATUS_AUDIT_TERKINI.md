@@ -3313,3 +3313,10 @@ Setelah CI Checkpoint 100 hijau, audit parser canonical v5 untuk duplicate JSON 
 Addendum Checkpoint 100: run awal 48665101186 gagal pada kedua OS hanya pada fixture sequence ekstrem (integer 10**10000 menyebabkan envelope melewati batas byte saat konstruksi). Fixture dikoreksi menjadi 10**1000; source tetap sama. Run koreksi 48665300858: Ubuntu compileall + 524 tests SUCCESS; Windows compileall sukses dan suite masih berjalan ketika catatan ini ditulis. CI lintas platform belum final. Koreksi tes: commit `4ff68d6d50a44b8cc34acb8b0b0af602b9204afb`.
 
 Finalisasi Checkpoint 100: Run [48665300858](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48665300858) **SUCCESS** untuk commit source/test `4ff68d6d50a44b8cc34acb8b0b0af602b9204afb`. Ubuntu: compileall sukses, 524 tests (2 skipped), OK. Windows: compileall sukses, 524 tests (0 skipped), OK. Laporan final: `CHECKPOINT_100_ADVERSARIAL_REPLAY.md`.
+
+
+## Checkpoint 101 — audit parser canonical v5
+
+Parser v5 kini menolak duplicate JSON keys pada seluruh tingkat object, NaN/Infinity/-Infinity, integer JSON yang terlalu panjang, serta surrogate Unicode yang bukan UTF-8 valid. Ditambahkan tujuh tes untuk duplicate keys, konstanta non-standard, integer ekstrem, surrogate, Unicode round-trip, dan replay list/tuple/generator parity. Koreksi penting: EventContractError dari hook JSON harus dipertahankan dan tidak dibungkus ulang sebagai ValueError umum.
+
+CI Run [48699644016](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48699644016): Ubuntu compileall + 531 tests (2 skipped) SUCCESS. Windows compileall sukses; test job masih berjalan ketika status ini diperbarui. CI lintas platform belum final. Laporan: `CHECKPOINT_101_CANONICAL_PARSER_AUDIT.md`. Source v4, SQLite v3, workflow produksi, main, dan V8 tidak diubah.
