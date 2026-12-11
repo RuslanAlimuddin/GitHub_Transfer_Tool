@@ -742,5 +742,69 @@ class RecoveryEventV5Tests(unittest.TestCase):
         self.assertEqual(events[-1].after.state, before_after_state)
 
 
+    def test_parser_rejects_duplicate_top_level_json_keys(self):
+        initial, events = happy_path()
+        encoded = canonical_envelope(events[0])
+        duplicated = encoded.replace('"operation_id":', '"operation_id":"shadow","operation_id":', 1)
+        with self.assertRaisesRegex(EventContractError, "Duplicate JSON key"):
+            parse_canonical_envelope(duplicated)
+
+    def test_parser_rejects_duplicate_nested_json_keys(self):
+        initial, events = happy_path()
+        encoded = canonical_envelope(events[0])
+        duplicated = encoded.replace('"repository_key":', '"repository_key":"shadow","repository_key":', 1)
+        with self.assertRaisesRegex(EventContractError, "Duplicate JSON key"):
+            parse_canonical_envelope(duplicated)
+
+    def test_parser_rejects_nonstandard_json_constants(self):
+        initial, events = happy_path()
+        encoded = canonical_envelope(events[0])
+        for constant in ("NaN", "Infinity", "-Infinity"):
+            with self.subTest(constant=constant):
+                altered = encoded.replace('"sequence_no":1', '"sequence_no":' + constant, 1)
+                with self.assertRaisesRegex(EventContractError, "non-standard"):
+                    parse_canonical_envelope(altered)
+
+    def test_parser_rejects_oversized_json_integer_cleanly(self):
+        initial, events = happy_path()
+        encoded = canonical_envelope(events[0])
+        altered = encoded.replace('"sequence_no":1', '"sequence_no":' + ("9" * 5000), 1)
+        with self.assertRaises(EventContractError):
+            parse_canonical_envelope(altered)
+
+    def test_parser_rejects_escaped_unpaired_surrogate(self):
+        initial, events = happy_path()
+        encoded = canonical_envelope(events[0])
+        altered = encoded.replace('"operation_id":', '"operation_id":"\\\\ud800-shadow","operation_id":', 1)
+        with self.assertRaises(EventContractError):
+            parse_canonical_envelope(altered)
+
+    def test_canonical_unicode_escape_round_trip_is_stable(self):
+        resources = (
+            ResourceSnapshot("仓库🚀", "分支/测试", "source", "locked"),
+            ResourceSnapshot("資料庫", "feature/é", "destination", "locked"),
+        )
+        initial = OperationSnapshot("PENDING", "not_started", "", resources)
+        created = EventEnvelope(
+            operation_id="操作-α", sequence_no=1, idempotency_key="ключ-🔑",
+            event_type="operation_created", stage="", created_at_utc=STAMP,
+            before=initial, after=initial, metadata=(),
+        )
+        encoded = canonical_envelope(created)
+        restored = parse_canonical_envelope(encoded)
+        self.assertEqual(restored, created)
+        self.assertEqual(canonical_envelope(restored), encoded)
+
+    def test_replay_result_is_identical_for_list_tuple_and_generator(self):
+        initial, events = happy_path()
+        from_list = replay_events(initial, events, expected_event_count=len(events))
+        from_tuple = replay_events(initial, tuple(events), expected_event_count=len(events))
+        from_generator = replay_events(initial, (item for item in events),
+                                       expected_event_count=len(events))
+        self.assertEqual(from_list, from_tuple)
+        self.assertEqual(from_list, from_generator)
+
+
+
 if __name__ == "__main__":
     unittest.main()
