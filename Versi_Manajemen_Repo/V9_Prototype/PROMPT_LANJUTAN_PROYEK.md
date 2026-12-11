@@ -2164,3 +2164,8 @@ Laporan: `CHECKPOINT_101_CANONICAL_PARSER_AUDIT.md`. Parser v5 menolak duplicate
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 101 pada branch v9-engine-foundation. Verifikasi penyelesaian CI Run 48699644016, khususnya job Windows dan jumlah tes. Jika sukses, audit strict JSON number policy, integer/float, karakter kontrol, combining marks, non-BMP, escaped vs literal Unicode, dan parser differential/schema drift v4/v5. Pertahankan golden bytes, replay read-only, serta seluruh batas isolasi. Jangan ubah source v4, SQLite v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
+
+## Checkpoint 102 — kalimat pemanggil berikutnya
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 102 pada branch v9-engine-foundation. Mulai dengan memverifikasi CI run yang checkout commit setelah test commit `3bb95ba08b946e4c5f26245be3cba29f28e7a5bb`; run `48701282300` tidak mencakup tujuh tes baru karena dipicu sebelum test commit. Periksa compileall, kedua job Ubuntu/Windows, dan jumlah tes. Jika hijau, lanjutkan audit differential schema v4/v5 serta adversarial canonical JSON parser: depth scanner, malformed escapes, integer range, unknown fields, dan golden bytes. Pertahankan replay read-only. Jangan ubah source v4, SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
