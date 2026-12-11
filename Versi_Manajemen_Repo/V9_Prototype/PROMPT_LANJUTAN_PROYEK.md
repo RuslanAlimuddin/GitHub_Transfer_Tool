@@ -2199,3 +2199,17 @@ CP105 selesai. Canonical timestamp memakai `datetime.isoformat(timespec="microse
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 105 pada branch v9-engine-foundation. Audit semantic invariants lintas event stream lebih dalam: lease identity continuity, idempotency scope per operation, duplicate sequence/idempotency interactions, terminal immutability, dan apakah stream dapat melanjutkan setelah terminal state. Pertahankan golden v4/v5, parser v4 tidak diubah, dan replay read-only. Jangan ubah SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
+
+## Checkpoint 106 — titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_106_LEASE_IDEMPOTENCY_TERMINAL_AUDIT.md`.
+
+CP106 selesai. Replay v5 kini mengikat lease_id dari `lease_acquired` ke mutation boundary, menolak mismatch/tanpa lease, dan menolak event setelah terminal state (SUCCEEDED, FAILED, CANCELLED, PARTIAL, RECONCILED). Sequence validation tetap dilakukan sebelum terminal guard untuk mempertahankan diagnostik duplicate/gap. Idempotency key unik dalam satu stream/operation; belum ada global durable uniqueness.
+
+CI Run [48705849582](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48705849582) SUCCESS: Ubuntu compileall + 557 tests (2 skipped); Windows compileall + 557 tests (0 skipped). Kedua job dan log diverifikasi. Kegagalan awal karena urutan terminal guard vs sequence validation dicatat dan diperbaiki. Source final commit `f936ff053fa5ba3a36a20562ed9f4190ee405f94`; test commit `681889281096c3e1059085597f51798127e9f8ff`.
+
+### Kalimat pemanggil berikutnya — Checkpoint 107
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 106 pada branch v9-engine-foundation. Audit operation_id isolation lintas stream, scope idempotency antar-operation, lease continuity pada multi-stage mutation, prefix nonterminal vs truncation dengan expected_event_count, dan konsistensi terminal state dengan resource lifecycle. Pertahankan replay read-only, golden v4/v5, parser v4 tidak diubah. Jangan ubah SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
