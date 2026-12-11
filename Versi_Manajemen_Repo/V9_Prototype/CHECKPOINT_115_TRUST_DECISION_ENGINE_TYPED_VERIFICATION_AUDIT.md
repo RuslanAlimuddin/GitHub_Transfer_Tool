@@ -39,9 +39,8 @@ Semua file berikut dibaca dari branch `v9-engine-foundation`; tidak ada yang diu
 | `engine_v9/concurrency.py` | `47ee10fc469485458ebda9e040623e1d5d19a782` | Lease, owner, dan quarantine berada dalam coordinator in-memory; bukan durable fencing authority. |
 | `engine_v9/identity.py` | `2974ed599d8f651ed927c3b014d2d50a0eabddb2` | Resolver alias identity in-memory; bukan external enrollment/trust root. |
 | `engine_v9/policies.py` | `20c72bc01f8c641bd98cfe80e4d7fa02517c78c5` | Retry/protection policy; tidak ada policy key revocation atau trust decision. |
-| `engine_v9/__init__.py` | `23deeff386ddace78bf9a6e b3af66474ccfab59` | Export API tidak menunjukkan verifier atau typed trust result. |
+| `engine_v9/__init__.py` | `23deeff386ddace78bf9a6ebe3af66474ccfab59` | Export API tidak menunjukkan verifier atau typed trust result. |
 
-Catatan koreksi identitas blob: untuk `__init__.py`, SHA GitHub yang diterima adalah `23deeff386ddace78bf9a6ebe3af66474ccfab59`.
 
 Pencarian source dalam repository dengan istilah signature/signed checkpoint/anchor, typed remote verification, remote evidence provenance, revocation, dan offline cache tidak mengembalikan implementasi yang cocok. Hasil pencarian kosong bukan bukti matematis bahwa tidak ada kode tersembunyi; kesimpulan dibatasi pada source set dan pencarian yang diperiksa.
 
