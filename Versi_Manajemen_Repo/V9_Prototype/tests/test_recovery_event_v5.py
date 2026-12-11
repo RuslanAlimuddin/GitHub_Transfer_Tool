@@ -1116,6 +1116,9 @@ class RecoveryEventV5Tests(unittest.TestCase):
                 decoded = parse_canonical_envelope(encoded)
                 self.assertEqual(decoded, original)
                 self.assertEqual(canonical_envelope(decoded), encoded)
+        self.assertEqual(replay_events(initial, normal).event_count, len(normal))
+        self.assertEqual(replay_events(initial, [normal[0], pre_exception]).snapshot, pre_failed)
+        self.assertEqual(replay_events(initial, normal[:3] + [post_exception]).snapshot, post_quarantined)
 
     def test_semantic_events_reject_unintended_snapshot_field_drift(self):
         initial, events = happy_path()
