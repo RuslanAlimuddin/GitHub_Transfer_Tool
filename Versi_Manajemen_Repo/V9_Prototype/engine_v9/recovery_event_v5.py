@@ -551,8 +551,6 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
             raise EventContractError("Jumlah event stream melampaui batas replay.")
         if type(event) is not EventEnvelope:
             raise EventContractError("Replay hanya menerima EventEnvelope v5 konkret.")
-        if terminal_seen:
-            raise EventContractError("Event tidak boleh mengikuti terminal state; stream immutable setelah terminal.")
 
         canonical = canonical_envelope(event)
         event_bytes = len(canonical.encode("utf-8", errors="strict"))
@@ -561,6 +559,8 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
 
         if event.sequence_no != count + 1:
             raise EventContractError("Sequence event berlubang atau tidak berurutan.")
+        if terminal_seen:
+            raise EventContractError("Event tidak boleh mengikuti terminal state; stream immutable setelah terminal.")
         if count == 0 and event.event_type != "operation_created":
             raise EventContractError("Stream replay wajib dimulai dengan operation_created.")
         if operation_id is None:
