@@ -3320,3 +3320,14 @@ Finalisasi Checkpoint 100: Run [48665300858](https://github.com/RuslanAlimuddin/
 Parser v5 kini menolak duplicate JSON keys pada seluruh tingkat object, NaN/Infinity/-Infinity, integer JSON yang terlalu panjang, serta surrogate Unicode yang bukan UTF-8 valid. Ditambahkan tujuh tes untuk duplicate keys, konstanta non-standard, integer ekstrem, surrogate, Unicode round-trip, dan replay list/tuple/generator parity. Koreksi penting: EventContractError dari hook JSON harus dipertahankan dan tidak dibungkus ulang sebagai ValueError umum.
 
 CI Run [48699644016](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48699644016): Ubuntu compileall + 531 tests (2 skipped) SUCCESS; Windows compileall + 531 tests (0 skipped) SUCCESS. Kedua job CI selesai sukses pada Run [48699644016](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48699644016). Source/test correction commit: `82cb89c868ca8fa3e0bb05ec8d8eb4bd8e25b0b1`. Laporan: `CHECKPOINT_101_CANONICAL_PARSER_AUDIT.md`. Source v4, SQLite v3, workflow produksi, main, dan V8 tidak diubah.
+
+
+## Checkpoint 102 — strict JSON number policy dan Unicode v5
+
+Pada branch `v9-engine-foundation`, `sequence_no` dan `envelope_version` kini wajib bertipe tepat integer Python; float, bool, dan tipe numerik lain ditolak. Field identitas, stage, dan resource menolak karakter Unicode kategori Cc. Combining marks dan non-BMP dipertahankan tanpa normalisasi; escaped non-ASCII alternatif ditolak karena canonical v5 menggunakan literal Unicode. Summary multiline tetap didukung sebagai metadata deskriptif.
+
+Source commit: `0677c2f6f10523731a4ffdbe02edfdfb919212a9`. Test commit: `3bb95ba08b946e4c5f26245be3cba29f28e7a5bb`. Laporan: `CHECKPOINT_102_STRICT_JSON_UNICODE_AUDIT.md`.
+
+PENTING: CI Run `48701282300` dipicu pada source commit sebelum test commit Checkpoint 102. Ubuntu dan Windows log pada run itu masing-masing menunjukkan 531 tes; run tersebut **belum mencakup tujuh tes baru**. Jangan mengklaim Checkpoint 102 lulus sebelum run baru yang checkout commit setelah test commit selesai dan kedua job/log diverifikasi.
+
+Source v4, golden fixtures, SQLite v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, dan force-kill worker tidak diubah. Replay tetap read-only.
