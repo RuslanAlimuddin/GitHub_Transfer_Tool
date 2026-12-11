@@ -3400,3 +3400,22 @@ CI Run [48706872965](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/act
 
 Batas: tidak ada idempotency ledger global/durable; expected_event_count hanya sekuat manifest caller; replay tidak membuktikan remote truth hanya dari state reconciled. CP107 belum menyetujui integrasi. Golden v4/v5, parser v4, SQLite v3, workflow produksi, main, V8, transport nyata, recovery mutatif, dan force-kill worker tidak disentuh. Replay tetap read-only.
 
+
+
+## Checkpoint 108 — caller contract, provenance, dan nonterminal lifecycle
+
+CP108 selesai sebagai audit desain/dokumentasi saja. Branch: `v9-engine-foundation`. HEAD sebelum perubahan: `6adeb516550048c76fb916753ebd00b3a006ad30`.
+
+Temuan:
+1. Replay v5 hanya memastikan satu operation_id konsisten dalam stream; belum menerima expected_operation_id dari caller. Caller masa depan wajib mengikat ID target ke stream yang dipilih.
+2. expected_event_count divalidasi dan dibandingkan dengan count aktual, tetapi kebenarannya bergantung pada manifest caller. Manifest, event stream, dan current snapshot harus dibaca konsisten dari sumber durable yang sama.
+3. Status resource `reconciled` saat ini adalah klaim journal. Envelope v5 belum menyimpan provenance remote terstruktur seperti observed ref/head, waktu verifikasi, verifier, atau bukti postcondition.
+4. Idempotency replay hanya unik per stream. SQLite journal v3 memiliki uniqueness per (operation_id, idempotency_key), bukan global lintas operasi/account/proses. CP108 hanya merumuskan desain konseptual durable reservation/fingerprint/collision; tidak mengimplementasikannya.
+5. Prefix nonterminal diterima bila valid. EOF tidak membuktikan resumable, abandoned, atau expired. Lease expiry hanya membatalkan ownership worker; ia tidak membuktikan remote side effect tidak terjadi. MUTATION_STARTED/UNCERTAIN/QUARANTINED harus tetap UNKNOWN sampai remote reconciliation.
+6. Rekomendasi lifecycle masa depan: lease owner + expiry + fencing epoch; worker lama ditolak pada setiap boundary; resume hanya melalui coordinator dan hanya bila state aman; expiry setelah mutation boundary tidak boleh melepaskan quarantine.
+
+Matriks dan desain rinci ada di `CHECKPOINT_108_CALLER_PROVENANCE_LIFECYCLE_AUDIT.md`. Tidak ada source/test code berubah. Tidak ada perubahan replay API, SQLite journal v3, workflow produksi, `main`, V8, golden v4/v5, parser v4, transport nyata, recovery mutatif, atau force-kill worker. Replay tetap read-only.
+
+CI CP107 diverifikasi ulang: Run [48706872965](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48706872965), Ubuntu job 149720161810 dan Windows job 149720161382 completed/success. Hasil CP107 yang tercatat: 563 tests (Ubuntu 2 skipped; Windows 0 skipped). Ini bukan CI baru untuk CP108 karena tidak ada perubahan kode.
+
+**Belum disetujui untuk integrasi.** Prioritas berikutnya CP109: spesifikasi caller wrapper read-only yang mengikat expected operation ID, manifest count, stream, dan current snapshot dalam satu consistency boundary; rancangan remote evidence provenance dan stale lease/fencing. Lihat prompt lanjutan untuk batas tugas.
