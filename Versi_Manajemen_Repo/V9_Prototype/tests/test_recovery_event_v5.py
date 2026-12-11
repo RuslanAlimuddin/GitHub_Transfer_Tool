@@ -1,5 +1,6 @@
 """Uji kontrak event v5 terisolasi; tidak membuat atau membuka database."""
 import unittest
+import random
 from unittest.mock import patch
 from dataclasses import FrozenInstanceError
 
@@ -965,6 +966,69 @@ class RecoveryEventV5Tests(unittest.TestCase):
         self.assertEqual(from_list, from_tuple)
         self.assertEqual(from_list, from_generator)
 
+
+    def test_nested_objects_require_exact_keys_at_every_level(self):
+        initial, events = happy_path()
+        encoded = canonical_envelope(events[0])
+        cases = (
+            encoded.replace('"before":{', '"before":{"extra":"x",', 1),
+            encoded.replace('"resources":[{', '"resources":[{"extra":"x",', 1),
+            encoded.replace('"after":{', '"after":{"extra":"x",', 1),
+        )
+        for altered in cases:
+            with self.subTest(payload=altered[:80]):
+                with self.assertRaises(EventContractError):
+                    parse_canonical_envelope(altered)
+
+    def test_metadata_rejects_empty_whitespace_control_and_surrogate_identifiers(self):
+        initial = snap()
+        invalid_values = ("", "   ", "lease\\n1", "\\ud800")
+        for value in invalid_values:
+            with self.subTest(value=repr(value)):
+                with self.assertRaises(EventContractError):
+                    event(2, "lease_acquired", initial, snap("LEASED", "not_started", "lease"),
+                          (("lease_id", value),), "lease")
+
+    def test_metadata_summary_allows_empty_and_json_control_characters_round_trip(self):
+        initial, events = happy_path()
+        for summary in ("", "".join(chr(i) for i in range(0x20)), "e\\u0301🚀\\\\\\\""):
+            terminal = EventEnvelope(
+                operation_id=events[-1].operation_id, sequence_no=4,
+                idempotency_key="summary-" + str(len(summary)), event_type="terminal_result",
+                stage="complete", created_at_utc=STAMP, before=events[-1].before,
+                after=events[-1].after,
+                metadata=(("status", "SUCCESS"), ("summary", summary)),
+            )
+            encoded = canonical_envelope(terminal)
+            restored = parse_canonical_envelope(encoded)
+            self.assertEqual(restored, terminal)
+            self.assertEqual(canonical_envelope(restored), encoded)
+
+    def test_parser_integer_digit_limit_is_explicit_and_interpreter_independent(self):
+        initial, events = happy_path()
+        encoded = canonical_envelope(events[0])
+        for digits in ("9" * 10, "9" * 11, "9" * 5000):
+            altered = encoded.replace('"sequence_no":1', '"sequence_no":' + digits, 1)
+            with self.subTest(digit_count=len(digits)):
+                with self.assertRaises(EventContractError):
+                    parse_canonical_envelope(altered)
+
+    def test_deterministic_mutation_corpus_parser_never_accepts_noncanonical_variants(self):
+        initial, events = happy_path()
+        canonical = canonical_envelope(events[0])
+        rng = random.Random(104)
+        mutations = []
+        for _ in range(80):
+            index = rng.randrange(len(canonical))
+            replacement = rng.choice(("{", "}", "[", "]", "\\", '"', "x", " "))
+            mutations.append(canonical[:index] + replacement + canonical[index + 1:])
+        for index, altered in enumerate(mutations):
+            with self.subTest(case=index):
+                try:
+                    parsed = parse_canonical_envelope(altered)
+                except EventContractError:
+                    continue
+                self.assertEqual(canonical_envelope(parsed), altered)
 
 
 if __name__ == "__main__":
