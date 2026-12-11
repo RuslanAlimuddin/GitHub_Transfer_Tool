@@ -3352,3 +3352,12 @@ Laporan: `CHECKPOINT_103_CANONICAL_JSON_DIFFERENTIAL_AUDIT.md`. Source commit `1
 CI Run `48703571539` SUCCESS pada Ubuntu dan Windows. Keduanya compileall sukses dan menjalankan 543 tes; Ubuntu 2 skipped, Windows 0 skipped. Log kedua job sudah diverifikasi. Run percobaan CP103 sebelumnya gagal dan diperbaiki; riwayatnya dicatat dalam laporan.
 
 Parser v4 dan v5 tetap menolak envelope versi lawan; golden v4 bytes tetap identik; source v4 tidak diubah. SQLite v3, workflow produksi, main, V8, transport nyata, recovery mutatif, dan force-kill worker tidak disentuh. Replay tetap read-only.
+
+
+## Checkpoint 104 — boundary & semantic differential audit
+
+Selesai pada branch `v9-engine-foundation`. Parser integer JSON v5 kini memakai custom `parse_int` dengan batas 10 digit sebelum konversi, agar tidak bergantung pada batas bawaan interpreter Python. Metadata identifier selain `summary` menolak empty/whitespace-only, karakter kontrol Unicode Cc, dan surrogate invalid UTF-8. Summary tetap boleh kosong/multiline/control dan harus round-trip melalui canonical JSON. Exact-key nested schema diuji untuk envelope, snapshot, resource, dan metadata. Ditambahkan corpus mutasi deterministik 80 kasus dengan seed 104 tanpa dependency eksternal.
+
+Laporan: `CHECKPOINT_104_BOUNDARY_SEMANTIC_DIFFERENTIAL_AUDIT.md`. Source commit `757954736672b185bda3ff356abaecaec7f914c0`; test commit awal `ebece743dffa183a601bfbd8e09f4c5fa2c48499`; koreksi fixture final `66a1ed2d1ba9c465dd2a13011b13d4e2d7665b97`. Run awal `48704077469` gagal karena fixture kontrol/surrogate tertulis sebagai literal escape; diperbaiki dan dicatat transparan. Run [48704116502](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48704116502) **SUCCESS** pada commit final: Ubuntu compileall + 548 tests (2 skipped), Windows compileall + 548 tests (0 skipped). Kedua job dan log telah diverifikasi.
+
+Golden bytes v4/v5, cross-version parser rejection, source v4, SQLite v3, workflow produksi, main, V8, transport nyata, recovery mutatif, dan force-kill worker tidak diubah. Replay tetap read-only. Corpus deterministik bukan fuzzing menyeluruh; belum ada benchmark formal memori/CPU atau uji seluruh versi Python.
