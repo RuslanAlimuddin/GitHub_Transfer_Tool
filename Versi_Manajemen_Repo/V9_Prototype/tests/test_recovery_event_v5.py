@@ -669,8 +669,8 @@ class RecoveryEventV5Tests(unittest.TestCase):
         encoded = canonical_envelope(events[0])
         malformed_escape = encoded.replace('"operation_id":"', '"operation_id":"\\q', 1)
         malformed_hex = encoded.replace('"operation_id":"', '"operation_id":"\\x01', 1)
-        trailing_escape = encoded.replace('"operation_id":"', '"operation_id":"bad\\\\', 1)
-        for malformed in (malformed_escape, malformed_hex, trailing_escape):
+        malformed_unicode_escape = encoded.replace('"operation_id":"', '"operation_id":"\\u12G4', 1)
+        for malformed in (malformed_escape, malformed_hex, malformed_unicode_escape):
             with self.subTest(malformed=malformed[-80:]):
                 with self.assertRaises(EventContractError):
                     parse_canonical_envelope(malformed)
@@ -769,17 +769,16 @@ class RecoveryEventV5Tests(unittest.TestCase):
         with self.assertRaisesRegex(EventContractError, "Initial snapshot"):
             replay_events(hostile, events)
 
-    def test_replay_rejects_extreme_sequence_number_without_numeric_work(self):
+    def test_replay_rejects_extreme_sequence_number_at_envelope_boundary(self):
         initial, events = happy_path()
-        extreme = EventEnvelope(
-            operation_id=events[0].operation_id,
-            sequence_no=10 ** 1000,
-            idempotency_key="extreme-sequence",
-            event_type="operation_created", stage="", created_at_utc=STAMP,
-            before=initial, after=initial, metadata=(),
-        )
-        with self.assertRaisesRegex(EventContractError, "Sequence"):
-            replay_events(initial, [extreme])
+        with self.assertRaisesRegex(EventContractError, "antara 1 dan"):
+            EventEnvelope(
+                operation_id=events[0].operation_id,
+                sequence_no=10 ** 1000,
+                idempotency_key="extreme-sequence",
+                event_type="operation_created", stage="", created_at_utc=STAMP,
+                before=initial, after=initial, metadata=(),
+            )
 
     def test_replay_current_mismatch_does_not_mutate_snapshots(self):
         initial, events = happy_path()
