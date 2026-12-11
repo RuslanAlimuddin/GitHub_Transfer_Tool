@@ -795,6 +795,118 @@ class RecoveryEventV5Tests(unittest.TestCase):
         self.assertEqual(restored, created)
         self.assertEqual(canonical_envelope(restored), encoded)
 
+    def test_envelope_version_requires_exact_integer_type(self):
+        initial, events = happy_path()
+        base = events[0]
+        for invalid in (5.0, True, "5"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(EventContractError, "integer tepat v5"):
+                    EventEnvelope(
+                        operation_id=base.operation_id, sequence_no=1,
+                        idempotency_key=base.idempotency_key, event_type=base.event_type,
+                        stage=base.stage, created_at_utc=base.created_at_utc,
+                        before=base.before, after=base.after, metadata=base.metadata,
+                        envelope_version=invalid,
+                    )
+
+    def test_sequence_number_rejects_float_and_boolean(self):
+        initial, events = happy_path()
+        base = events[0]
+        for invalid in (1.0, True):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(EventContractError, "sequence_no harus integer"):
+                    EventEnvelope(
+                        operation_id=base.operation_id, sequence_no=invalid,
+                        idempotency_key=base.idempotency_key, event_type=base.event_type,
+                        stage=base.stage, created_at_utc=base.created_at_utc,
+                        before=base.before, after=base.after, metadata=base.metadata,
+                    )
+
+    def test_parser_rejects_float_and_boolean_sequence_numbers(self):
+        initial, events = happy_path()
+        encoded = canonical_envelope(events[0])
+        for replacement in ("1.0", "true"):
+            with self.subTest(replacement=replacement):
+                altered = encoded.replace('"sequence_no":1', '"sequence_no":' + replacement, 1)
+                with self.assertRaisesRegex(EventContractError, "sequence_no harus integer"):
+                    parse_canonical_envelope(altered)
+
+    def test_identifier_control_characters_are_rejected(self):
+        initial, events = happy_path()
+        for field, value in (
+            ("operation_id", "op\\x00id"),
+            ("idempotency_key", "key\\x7f"),
+            ("stage", "copy\\x1b"),
+            ("repository_key", "repo\\x85"),
+            ("branch_name", "branch\\nname"),
+        ):
+            with self.subTest(field=field):
+                if field in {"repository_key", "branch_name"}:
+                    resources = dict(repository_key="repo", branch_name="main",
+                                     resource_role="source", recovery_state="locked")
+                    resources[field] = value
+                    with self.assertRaisesRegex(EventContractError, "karakter kontrol"):
+                        ResourceSnapshot(**resources)
+                    continue
+                args = dict(
+                    operation_id=events[0].operation_id, sequence_no=1,
+                    idempotency_key=events[0].idempotency_key, event_type="operation_created",
+                    stage="", created_at_utc=STAMP, before=initial, after=initial, metadata=(),
+                )
+                args[field] = value
+                with self.assertRaisesRegex(EventContractError, "karakter kontrol"):
+                    EventEnvelope(**args)
+
+    def test_combining_marks_and_non_bmp_unicode_are_preserved(self):
+        decomposed = "e\\u0301"
+        rocket = "🚀"
+        resources = (
+            ResourceSnapshot("repo-" + decomposed, "branch-" + rocket, "source", "locked"),
+            ResourceSnapshot("repo-z", "branch-z", "destination", "locked"),
+        )
+        initial = OperationSnapshot("PENDING", "not_started", "", resources)
+        created = EventEnvelope(
+            operation_id="op-" + decomposed + rocket, sequence_no=1,
+            idempotency_key="key-" + rocket, event_type="operation_created",
+            stage="", created_at_utc=STAMP, before=initial, after=initial, metadata=(),
+        )
+        encoded = canonical_envelope(created)
+        restored = parse_canonical_envelope(encoded)
+        self.assertEqual(restored, created)
+        self.assertIn(decomposed, encoded)
+        self.assertIn(rocket, encoded)
+
+    def test_parser_rejects_escaped_non_ascii_when_literal_unicode_is_canonical(self):
+        resources = (
+            ResourceSnapshot("仓库", "main", "source", "locked"),
+            ResourceSnapshot("repo-z", "main", "destination", "locked"),
+        )
+        snapshot = OperationSnapshot("PENDING", "not_started", "", resources)
+        event_with_unicode = EventEnvelope(
+            operation_id="操作", sequence_no=1, idempotency_key="key",
+            event_type="operation_created", stage="", created_at_utc=STAMP,
+            before=snapshot, after=snapshot, metadata=(),
+        )
+        canonical = canonical_envelope(event_with_unicode)
+        escaped = canonical.replace("仓库", "\\u4ed3\\u5e93")
+        self.assertNotEqual(canonical, escaped)
+        self.assertEqual(parse_canonical_envelope(canonical), event_with_unicode)
+        with self.assertRaisesRegex(EventContractError, "bukan representasi kanonis"):
+            parse_canonical_envelope(escaped)
+
+    def test_parser_preserves_json_escaped_control_in_metadata_summary(self):
+        initial, events = happy_path()
+        base = events[-1]
+        event_with_line_break = EventEnvelope(
+            operation_id=base.operation_id, sequence_no=4,
+            idempotency_key="linebreak-summary", event_type="terminal_result",
+            stage="complete", created_at_utc=STAMP, before=base.before,
+            after=base.after, metadata=(("status", "SUCCESS"), ("summary", "line1\\nline2")),
+        )
+        encoded = canonical_envelope(event_with_line_break)
+        self.assertIn("\\\\n", encoded)
+        self.assertEqual(parse_canonical_envelope(encoded), event_with_line_break)
+
     def test_replay_result_is_identical_for_list_tuple_and_generator(self):
         initial, events = happy_path()
         from_list = replay_events(initial, events, expected_event_count=len(events))
