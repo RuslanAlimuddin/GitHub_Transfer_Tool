@@ -3372,3 +3372,17 @@ Semua lima event types diuji canonical parse round-trip dan semantic replay. Dri
 Laporan: `CHECKPOINT_105_TIMESTAMP_SEMANTIC_AUDIT.md`. Source commit `d29fc8c19512419020513c457f1bbc05b0d8e3bb`; test commit awal `389328ae6c2863fef2d96711738daf8df1afa4b0`; test fixture final `0594dd17ac336c2272d3a35b636459cd440a61ed`. CI Run [48705049188](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48705049188) **SUCCESS**: Ubuntu compileall + 552 tests (2 skipped); Windows compileall + 552 tests (0 skipped). Kedua job selesai sukses dan log diverifikasi.
 
 Golden v4/v5, cross-version rejection, source v4, SQLite v3, workflow produksi, main, V8, transport nyata, recovery mutatif, dan force-kill worker tidak diubah. Replay tetap read-only. Leap-second tidak didukung oleh kontrak datetime saat ini.
+
+
+## Checkpoint 106 — lease identity, idempotency, sequence, terminal immutability
+
+CP106 selesai pada branch `v9-engine-foundation`. Replay v5 kini mengikat `lease_id` dari `lease_acquired` ke setiap `mutation_boundary`; mismatch dan mutation boundary tanpa lease acquisition ditolak. Terminal immutability kini eksplisit untuk SUCCEEDED, FAILED, CANCELLED, PARTIAL, dan RECONCILED. Event setelah terminal ditolak, sementara sequence validation dipertahankan lebih dahulu agar duplicate/gap tetap menghasilkan diagnosis sequence.
+
+Idempotency key tetap unik dalam satu stream replay. Karena satu stream hanya boleh memiliki satu `operation_id`, scope efektifnya per operation di stream itu—bukan global atau durable lintas proses. QUARANTINED dan UNCERTAIN tetap nonterminal agar dapat direkonsiliasi.
+
+Laporan: `CHECKPOINT_106_LEASE_IDEMPOTENCY_TERMINAL_AUDIT.md`. Source commit `d8556dceab83183526bb0e93e355d0a0e4f0e8b8`, test commit `681889281096c3e1059085597f51798127e9f8ff`, source final correction `f936ff053fa5ba3a36a20562ed9f4190ee405f94`, report commit `1667e8b4d5adc91a5e82cfc61fead9f5a86accd6`. Dua run awal gagal karena urutan terminal guard dan sequence diagnostic; source diperbaiki, dan riwayat dicatat dalam laporan.
+
+CI Run [48705849582](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48705849582) **SUCCESS** pada commit source final: Ubuntu compileall + 557 tests (2 skipped); Windows compileall + 557 tests (0 skipped). Kedua job dan log diverifikasi.
+
+Golden v4/v5, parser v4, SQLite v3, workflow produksi, main, V8, transport nyata, recovery mutatif, dan force-kill worker tidak disentuh. Replay tetap read-only. CP106 belum menyetujui integrasi.
+
