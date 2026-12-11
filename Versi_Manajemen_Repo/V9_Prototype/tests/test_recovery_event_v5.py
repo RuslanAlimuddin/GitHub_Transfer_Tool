@@ -588,7 +588,7 @@ class RecoveryEventV5Tests(unittest.TestCase):
     def test_parser_rejects_invalid_utf8_surrogate_and_malformed_deep_json(self):
         initial, events = happy_path()
         invalid_scalar = canonical_envelope(events[0]).replace(
-            events[0].operation_id, "\\ud800"
+            events[0].operation_id, "\ud800"
         )
         with self.assertRaisesRegex(EventContractError, "UTF-8 valid"):
             parse_canonical_envelope(invalid_scalar)
@@ -825,7 +825,7 @@ class RecoveryEventV5Tests(unittest.TestCase):
     def test_parser_rejects_escaped_unpaired_surrogate(self):
         initial, events = happy_path()
         encoded = canonical_envelope(events[0])
-        altered = encoded.replace('"operation_id":', '"operation_id":"\\\\ud800-shadow","operation_id":', 1)
+        altered = encoded.replace('"operation_id":', '"operation_id":"\\\ud800-shadow","operation_id":', 1)
         with self.assertRaises(EventContractError):
             parse_canonical_envelope(altered)
 
@@ -982,7 +982,7 @@ class RecoveryEventV5Tests(unittest.TestCase):
 
     def test_metadata_rejects_empty_whitespace_control_and_surrogate_identifiers(self):
         initial = snap()
-        invalid_values = ("", "   ", "lease\\n1", "\\ud800")
+        invalid_values = ("", "   ", "lease\n1", "\ud800")
         for value in invalid_values:
             with self.subTest(value=repr(value)):
                 with self.assertRaises(EventContractError):
@@ -991,7 +991,7 @@ class RecoveryEventV5Tests(unittest.TestCase):
 
     def test_metadata_summary_allows_empty_and_json_control_characters_round_trip(self):
         initial, events = happy_path()
-        for summary in ("", "".join(chr(i) for i in range(0x20)), "e\\u0301🚀\\\\\\\""):
+        for summary in ("", "".join(chr(i) for i in range(0x20)), "e\u0301🚀\\\\\\\""):
             terminal = EventEnvelope(
                 operation_id=events[-1].operation_id, sequence_no=4,
                 idempotency_key="summary-" + str(len(summary)), event_type="terminal_result",
