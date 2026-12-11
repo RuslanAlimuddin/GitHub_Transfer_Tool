@@ -3419,3 +3419,25 @@ Matriks dan desain rinci ada di `CHECKPOINT_108_CALLER_PROVENANCE_LIFECYCLE_AUDI
 CI CP107 diverifikasi ulang: Run [48706872965](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48706872965), Ubuntu job 149720161810 dan Windows job 149720161382 completed/success. Hasil CP107 yang tercatat: 563 tests (Ubuntu 2 skipped; Windows 0 skipped). Ini bukan CI baru untuk CP108 karena tidak ada perubahan kode.
 
 **Belum disetujui untuk integrasi.** Prioritas berikutnya CP109: spesifikasi caller wrapper read-only yang mengikat expected operation ID, manifest count, stream, dan current snapshot dalam satu consistency boundary; rancangan remote evidence provenance dan stale lease/fencing. Lihat prompt lanjutan untuk batas tugas.
+
+
+## Checkpoint 110 — read-only consistency validator dan adversarial test matrix
+
+CP110 selesai sebagai audit desain/source read-only pada branch `v9-engine-foundation`. Laporan: `CHECKPOINT_110_READ_ONLY_CONSISTENCY_ADVERSARIAL_AUDIT.md`. Commit laporan: `395493c5046e649c0995b29c55b6dd22737c391c`.
+
+Temuan utama:
+1. `replay_events()` adalah validator konsistensi internal satu stream, bukan caller wrapper lintas sumber; API belum menerima `expected_operation_id`.
+2. `expected_event_count` hanya memvalidasi count terhadap manifest yang diberikan; provenance dan atomic binding manifest belum tersedia.
+3. Current snapshot dibandingkan berdasarkan nilai, tetapi adapter belum menjamin manifest, events, current, dan resources dibaca dari satu snapshot/revision.
+4. `remote_outcome=known` dan resource `reconciled` tetap journal claim tanpa evidence provenance terstruktur.
+5. Lease coordinator masih in-memory; belum ada durable fencing epoch lintas restart. Expiry/restart tidak membuktikan remote mutation tidak terjadi.
+6. Replay tidak menulis sumber, tetapi iterable/generator adalah kode caller yang dapat memiliki side effect saat diiterasi.
+7. Idempotency duplicate di SQLite journal perlu perhatian: jalur duplicate tidak membandingkan ulang seluruh efek `new_state`, `remote_outcome`, dan `resource_state` sebelum mengembalikan duplicate.
+
+Matriks AV-01 sampai AV-20 dan acceptance criteria tersedia pada laporan CP110. Tes replay v5 yang relevan telah diinventarisasi; tidak ada tes baru atau CI baru dijalankan. Tidak ada source/test code, SQLite journal v3, workflow produksi, `main`, V8, golden v4/v5, parser v4, transport nyata, recovery mutatif, atau force-kill worker yang diubah.
+
+**Keputusan: belum disetujui untuk integrasi.** Existing replay v5 memberi fondasi validasi lokal, tetapi belum membuktikan consistency lintas sumber, provenance remote, atau fencing durable.
+
+### Kalimat pemanggil berikutnya — Checkpoint 111
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 110 pada branch v9-engine-foundation. Audit desain storage adapter read-only dan typed result contract: snapshot token/revision, manifest provenance, expected operation ID binding, evidence freshness, fencing authority, serta precedence saat sumber tidak tersedia atau berkonflik. Sertakan matriks acceptance test. Jangan implementasikan SQLite journal v3 atau transport nyata.”**
