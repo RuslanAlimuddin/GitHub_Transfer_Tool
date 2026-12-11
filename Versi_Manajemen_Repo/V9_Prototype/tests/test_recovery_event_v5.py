@@ -1141,5 +1141,75 @@ class RecoveryEventV5Tests(unittest.TestCase):
             replay_events(initial, [events[0], events[1], bad_boundary])
 
 
+
+    def test_mutation_boundary_must_reuse_acquired_lease_identity(self):
+        initial, events = happy_path()
+        mismatched = event(
+            3, "mutation_boundary", events[1].after, events[2].after,
+            (("lease_id", "lease-from-another-owner"), ("stage", "copy")), "copy",
+        )
+        with self.assertRaisesRegex(EventContractError, "lease_id.*tidak cocok"):
+            replay_events(initial, [events[0], events[1], mismatched])
+
+    def test_idempotency_key_is_unique_within_operation_stream(self):
+        initial, events = happy_path()
+        duplicate = EventEnvelope(
+            operation_id=events[2].operation_id, sequence_no=3,
+            idempotency_key=events[1].idempotency_key,
+            event_type="mutation_boundary", stage="copy",
+            created_at_utc=STAMP, before=events[2].before, after=events[2].after,
+            metadata=(("lease_id", "lease-1"), ("stage", "copy")),
+        )
+        with self.assertRaisesRegex(EventContractError, "Duplikasi event/idempotency"):
+            replay_events(initial, [events[0], events[1], duplicate])
+
+    def test_duplicate_sequence_is_rejected_even_when_idempotency_key_differs(self):
+        initial, events = happy_path()
+        duplicate_sequence = EventEnvelope(
+            operation_id=events[2].operation_id, sequence_no=2,
+            idempotency_key="different-idempotency-key",
+            event_type="mutation_boundary", stage="copy",
+            created_at_utc=STAMP, before=events[2].before, after=events[2].after,
+            metadata=(("lease_id", "lease-1"), ("stage", "copy")),
+        )
+        with self.assertRaisesRegex(EventContractError, "Sequence"):
+            replay_events(initial, [events[0], events[1], duplicate_sequence])
+
+    def test_stream_cannot_continue_after_success_terminal_state(self):
+        initial, events = happy_path()
+        terminal = events[-1]
+        continuation = EventEnvelope(
+            operation_id=terminal.operation_id, sequence_no=5,
+            idempotency_key="after-terminal", event_type="terminal_result",
+            stage="again", created_at_utc=STAMP,
+            before=terminal.after, after=terminal.after,
+            metadata=(("status", "SUCCESS"), ("summary", "duplicate terminal")),
+        )
+        with self.assertRaisesRegex(EventContractError, "setelah terminal"):
+            replay_events(initial, events + [continuation])
+
+    def test_stream_cannot_continue_after_reconciliation_terminal_state(self):
+        initial, events = happy_path()
+        quarantined = snap("QUARANTINED", "unknown", "copy", "quarantined")
+        post_exception = event(
+            4, "workflow_exception", events[2].after, quarantined,
+            (("exception_type", "OSError"), ("phase", "post_mutation")), "copy",
+        )
+        reconciled = snap("RECONCILED", "known", "reconcile", "reconciled")
+        terminal = event(
+            5, "terminal_result", quarantined, reconciled,
+            (("status", "RECONCILED"), ("summary", "resolved")), "reconcile",
+        )
+        continuation = EventEnvelope(
+            operation_id=terminal.operation_id, sequence_no=6,
+            idempotency_key="after-reconcile", event_type="terminal_result",
+            stage="again", created_at_utc=STAMP,
+            before=reconciled, after=reconciled,
+            metadata=(("status", "RECONCILED"), ("summary", "again")),
+        )
+        with self.assertRaisesRegex(EventContractError, "setelah terminal"):
+            replay_events(initial, [events[0], events[1], events[2],
+                                    post_exception, terminal, continuation])
+
 if __name__ == "__main__":
     unittest.main()
