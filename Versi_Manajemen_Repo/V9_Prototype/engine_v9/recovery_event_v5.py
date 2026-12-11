@@ -95,7 +95,13 @@ def _canonical_timestamp(value: str) -> bool:
 
 
 def _json_safe(value: Any) -> None:
-    if value is None or isinstance(value, (str, bool, int)):
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8", errors="strict")
+        except UnicodeEncodeError as exc:
+            raise EventContractError("String JSON mengandung surrogate yang bukan UTF-8 valid.") from exc
+        return
+    if value is None or isinstance(value, (bool, int)):
         return
     if isinstance(value, float):
         if not math.isfinite(value):
@@ -108,7 +114,8 @@ def _json_safe(value: Any) -> None:
     if isinstance(value, dict):
         if any(not isinstance(key, str) for key in value):
             raise EventContractError("Semua key metadata harus berupa string.")
-        for item in value.values():
+        for key, item in value.items():
+            _json_safe(key)
             _json_safe(item)
         return
     raise EventContractError("Metadata hanya boleh berisi nilai JSON kanonis.")
@@ -318,6 +325,21 @@ def _validate_json_nesting(serialized: str) -> None:
             depth -= 1
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """JSON object hook yang menolak key duplikat pada setiap tingkat."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise EventContractError(f"Duplicate JSON key tidak diizinkan: {key}.")
+        result[key] = value
+    return result
+
+
+def _reject_nonstandard_json_constant(value: str) -> None:
+    """Python json.loads secara default menerima NaN/Infinity; kontrak v5 tidak."""
+    raise EventContractError(f"Konstanta JSON non-standard tidak diizinkan: {value}.")
+
+
 def parse_canonical_envelope(serialized: str) -> EventEnvelope:
     """Parse JSON kanonis setelah batas byte dan nesting diperiksa."""
     if not isinstance(serialized, str):
@@ -330,7 +352,7 @@ def parse_canonical_envelope(serialized: str) -> EventEnvelope:
         raise EventContractError("JSON envelope melampaui batas ukuran.")
     _validate_json_nesting(serialized)
     try:
-        raw = json.loads(serialized)
+        raw = json.loads(serialized, object_pairs_hook=_reject_duplicate_json_keys, parse_constant=_reject_nonstandard_json_constant)
     except (TypeError, ValueError, RecursionError) as exc:
         raise EventContractError("JSON envelope tidak valid.") from exc
     event = envelope_from_dict(raw)
