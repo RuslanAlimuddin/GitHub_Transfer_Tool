@@ -2189,3 +2189,13 @@ CP104 selesai. Custom JSON integer parser membatasi digit maksimal 10 sebelum ko
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 104 pada branch v9-engine-foundation. Audit canonical timestamp dan semantic invariants lintas parser/replay: validasi datetime boundary (tahun kabisat, batas tahun, offset/Z, leap-second), monotonic timestamp equality, semantic event no-op/field drift, serta differential round-trip seluruh event types. Pertahankan golden v4/v5 dan replay read-only. Jangan ubah source v4, SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
+
+## Checkpoint 105 — titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_105_TIMESTAMP_SEMANTIC_AUDIT.md`.
+
+CP105 selesai. Canonical timestamp memakai `datetime.isoformat(timespec="microseconds")` untuk konsistensi padding tahun lintas OS; menerima UTC Z tepat enam digit mikrodetik, menolak tahun/tanggal invalid, leap-second, offset eksplisit, dan format fraksi noncanonical. Timestamp sama diperbolehkan; timestamp mundur ditolak. Kelima event types telah diuji canonical round-trip dan semantic replay, termasuk exception pra/pasca mutasi. CI Run [48705049188](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48705049188) SUCCESS pada commit `0594dd17ac336c2272d3a35b636459cd440a61ed`: Ubuntu 552 tests (2 skipped), Windows 552 tests (0 skipped), compileall sukses kedua OS.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 105 pada branch v9-engine-foundation. Audit semantic invariants lintas event stream lebih dalam: lease identity continuity, idempotency scope per operation, duplicate sequence/idempotency interactions, terminal immutability, dan apakah stream dapat melanjutkan setelah terminal state. Pertahankan golden v4/v5, parser v4 tidak diubah, dan replay read-only. Jangan ubah SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
