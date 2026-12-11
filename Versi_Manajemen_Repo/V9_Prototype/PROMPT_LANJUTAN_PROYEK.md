@@ -2333,3 +2333,15 @@ Laporan merumuskan package boundary evaluator read-only, typed evidence families
 ### Kalimat pemanggil berikutnya — Checkpoint 117
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 116 pada branch v9-engine-foundation. Audit typed evidence schema evolution dan compatibility governance: major/minor version rules, critical extension registry, canonical serialization/duplicate-key detection, resource bounds, reason-code deprecation, verifier policy pinning, dan backward-compatibility matrix. Tetap read-only; jangan implementasikan signing, anchor service, SQLite journal v3, transport, atau recovery mutatif.”**
+
+
+
+## Checkpoint 117 — titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_117_TYPED_EVIDENCE_SCHEMA_COMPATIBILITY_GOVERNANCE_AUDIT.md`.
+
+CP117 menetapkan governance untuk typed evidence schema: major/minor version rules, critical extension registry, canonical serialization dan duplicate-key rejection, bounded resource limits, reason-code lifecycle/deprecation, verifier policy pinning, compatibility matrix, serta CG-01..CG-24. Audit ini bersifat desain/read-only berbasis CP116 dan tidak mengklaim implementasi parser/serializer telah diverifikasi ulang. Tidak ada source/test berubah dan tidak ada tes/CI dijalankan.
+
+### Kalimat pemanggil berikutnya — Checkpoint 118
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 117 pada branch v9-engine-foundation. Audit provenance binding dan integrity distribusi policy/registry pada batas envelope: producer identity, schema/registry digest binding, migration provenance, replay protection, serta apakah cached verification result aman digunakan lintas policy epoch. Tetap read-only; jangan implementasikan signing, anchor service, SQLite journal v3, transport, atau recovery mutatif.”**
