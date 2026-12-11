@@ -1131,7 +1131,7 @@ class RecoveryEventV5Tests(unittest.TestCase):
 
         mutating = events[2]
         drifted_mutation = OperationSnapshot(
-            "MUTATION_STARTED", "unknown", "copy",
+            "MUTATION_STARTED", "unknown", "unexpected_stage",
             tuple(ResourceSnapshot(r.repository_key, r.branch_name, r.resource_role, "quarantined")
                   for r in mutating.before.resources),
         )
