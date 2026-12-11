@@ -2156,3 +2156,11 @@ Hardening tipe replay v5 menolak subclass snapshot/resource/event yang dapat men
 
 ### Kalimat pemanggil berikutnya
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 100 pada branch v9-engine-foundation. Verifikasi CI Ubuntu dan Windows untuk commit source/test Checkpoint 100; jangan klaim lulus sebelum log kedua job diperiksa. Jika hijau, audit parser canonical v5 terhadap duplicate JSON keys, angka ekstrem/non-standard constants, Unicode/surrogate/escape round-trip, dan konsistensi replay dari list, tuple, serta generator. Pertahankan golden compatibility v4/v5 dan replay read-only. Jangan ubah source v4, SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
+
+## Checkpoint 101 — titik lanjut aktif
+
+Laporan: `CHECKPOINT_101_CANONICAL_PARSER_AUDIT.md`. Parser v5 menolak duplicate JSON keys di seluruh tingkat, NaN/Infinity/-Infinity, integer JSON ekstrem, dan unpaired surrogate. Tujuh tes baru memeriksa parser dan replay list/tuple/generator parity. Koreksi source commit `82cb89c868ca8fa3e0bb05ec8d8eb4bd8e25b0b1` mempertahankan EventContractError dari hook JSON. Run [48699644016](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48699644016): Ubuntu 531 tests (2 skipped) + compileall SUCCESS; Windows compileall sukses, test job masih berjalan saat handoff ditulis. Tunggu hasil Windows sebelum menyatakan CI final.
+
+### Kalimat pemanggil berikutnya
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 101 pada branch v9-engine-foundation. Verifikasi penyelesaian CI Run 48699644016, khususnya job Windows dan jumlah tes. Jika sukses, audit strict JSON number policy, integer/float, karakter kontrol, combining marks, non-BMP, escaped vs literal Unicode, dan parser differential/schema drift v4/v5. Pertahankan golden bytes, replay read-only, serta seluruh batas isolasi. Jangan ubah source v4, SQLite v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
