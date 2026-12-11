@@ -3441,3 +3441,26 @@ Matriks AV-01 sampai AV-20 dan acceptance criteria tersedia pada laporan CP110. 
 ### Kalimat pemanggil berikutnya — Checkpoint 111
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 110 pada branch v9-engine-foundation. Audit desain storage adapter read-only dan typed result contract: snapshot token/revision, manifest provenance, expected operation ID binding, evidence freshness, fencing authority, serta precedence saat sumber tidak tersedia atau berkonflik. Sertakan matriks acceptance test. Jangan implementasikan SQLite journal v3 atau transport nyata.”**
+
+
+## Checkpoint 111 — read-only storage adapter dan typed result contract
+
+CP111 selesai sebagai audit sumber dan rancangan kontrak pada branch `v9-engine-foundation`. Laporan: `CHECKPOINT_111_STORAGE_ADAPTER_TYPED_RESULT_AUDIT.md`. Commit laporan: `97a9ff06f5229cb82a3743c3de33999655b433ad`.
+
+Temuan:
+1. SQLite journal v3 menyimpan manifest operasi, resource, dan event, tetapi belum menyediakan durable revision counter/snapshot token lintas pembacaan.
+2. Replay v5 belum menerima `expected_operation_id`; `expected_event_count` hanya sekuat provenance manifest yang memasoknya.
+3. Tidak ditemukan storage adapter read-only lintas sumber yang mengikat manifest, events, current snapshot, resource rows, dan remote evidence pada satu consistency boundary.
+4. Remote outcome `known`/resource `reconciled` tetap journal claim, bukan remote proof.
+5. Coordinator lease masih in-memory; belum ada durable fencing epoch lintas restart.
+6. Rancangan CP111 menetapkan immutable read snapshot, explicit caller operation ID binding, manifest/stream provenance, freshness policy remote evidence, durable fencing authority, serta typed results: `REMOTE_VERIFIED`, `CONSISTENT_LOCAL`, `UNKNOWN`, `UNAVAILABLE`, `CONFLICT`, dan `INVALID`.
+7. Precedence ditetapkan fail-closed: INVALID → CONFLICT → UNAVAILABLE → UNKNOWN → CONSISTENT_LOCAL → REMOTE_VERIFIED. Label hasil tidak boleh menjadi izin mutasi otomatis; bahkan REMOTE_VERIFIED tetap memerlukan precondition/fencing check pada boundary operasi baru.
+8. Matriks acceptance SA-01..SA-26 disertakan dalam laporan.
+
+Tidak ada source/test code berubah. Tidak ada tes atau CI dijalankan. SQLite journal v3, replay API v5, workflow produksi, main, V8, golden v4/v5, parser v4, transport nyata, recovery mutatif, auto-retry, dan force-kill worker tidak disentuh.
+
+**Keputusan: desain kontrak sudah dirumuskan, tetapi implementasi belum layak dimulai** sampai revision/snapshot binding, operation ID wrapper, remote evidence provenance, dan durable fencing authority memiliki rancangan implementasi serta tes terisolasi.
+
+### Kalimat pemanggil berikutnya — Checkpoint 112
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 111 pada branch v9-engine-foundation. Audit threat model dan trust boundary untuk local journal tampering, manifest/event digest, store identity, remote evidence authenticity, clock rollback, dan fencing authority compromise. Buat threat matrix dengan attacker capability, impact, detection, mitigation, serta residual risk. Tetap read-only; jangan implementasikan SQLite journal v3, transport nyata, atau recovery mutatif. Sertakan matriks acceptance test.”**
