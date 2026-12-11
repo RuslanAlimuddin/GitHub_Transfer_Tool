@@ -6,7 +6,8 @@
 - Branch: `v9-engine-foundation`
 - Fokus: kontrak canonical JSON v5, tipe numerik, teks identifier, Unicode, serta isolasi parser v4/v5.
 - Source commit: `0677c2f6f10523731a4ffdbe02edfdfb919212a9`.
-- Test commit: `3bb95ba08b946e4c5f26245be3cba29f28e7a5bb`.
+- Test commit awal: `3bb95ba08b946e4c5f26245be3cba29f28e7a5bb`.
+- Test fixture correction: `62104f28e3985fad77d134801ad9425d22464263`.
 - CI Run `48701282300` berjalan pada source commit sebelum test commit masuk; hasil run ini bukan bukti untuk tujuh tes Checkpoint 102. Run lanjutan pada commit yang memuat source + tests wajib diverifikasi terpisah.
 
 ## Matriks audit
@@ -71,9 +72,15 @@ Tujuh tes ditambahkan:
 
 ## CI dan status verifikasi
 
-- Run `48701282300` dipicu oleh source commit `0677c2f...` sebelum test commit `3bb95ba...`; Ubuntu menjalankan 531 tes dan Windows log menunjukkan 531 tes. Run ini **tidak** mencakup tujuh tes tambahan dan tidak boleh dipakai sebagai bukti kelulusan CP102.
-- Verifikasi final harus memakai run push yang checkout commit setelah `3bb95ba...` (atau commit dokumentasi sesudahnya yang masih memuat source/test tersebut), lalu periksa compileall dan kedua job serta jumlah tesnya.
-- Status CP102: **implementasi dan tes tersimpan; CI untuk test commit menunggu verifikasi**.
+| Run | Commit yang diuji | Ubuntu | Windows | Kesimpulan |
+|---|---|---|---|---|
+| [48701282300](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48701282300) | Source commit `0677c2f...`, sebelum test commit | 531 tests, 2 skipped | 531 tests, 0 skipped | SUCCESS, tetapi tidak mencakup tes CP102 |
+| [48701305329](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48701305329) | Test commit awal `3bb95ba...` | 538 tests, 2 skipped | 538 tests, 0 skipped | FAILURE karena fixture Unicode/control-character ditulis dengan escape literal dan urutan resource fixture tidak canonical |
+| [48701502312](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48701502312) | Test correction commit `62104f28e3985fad77d134801ad9425d22464263` | compileall sukses; 538 tests; 2 skipped; OK | compileall sukses; 538 tests; 0 skipped; OK | **SUCCESS pada kedua OS** |
+
+Run awal gagal tidak disembunyikan. Perbaikan dilakukan pada fixture: escape Python kini benar-benar menghasilkan control code point dan combining mark, serta resource diurutkan menurut aturan canonical dataclass. Source tidak perlu diubah lagi untuk temuan fixture tersebut. Kedua job Run `48701502312` telah selesai dengan conclusion SUCCESS; log Ubuntu dan Windows diperiksa dan menunjukkan 538 tes masing-masing.
+
+Status CP102: **CI source/test terverifikasi lulus pada Ubuntu dan Windows**.
 
 ## Batas integrasi
 
