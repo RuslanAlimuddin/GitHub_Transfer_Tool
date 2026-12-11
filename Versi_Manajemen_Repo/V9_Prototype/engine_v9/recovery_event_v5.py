@@ -146,6 +146,14 @@ def _validate_metadata(event_type: str, metadata: tuple[tuple[str, Any], ...]) -
             raise EventContractError("Semua nilai metadata v5 harus berupa string; nesting dilarang.")
         if len(value) > schema[key]:
             raise EventContractError(f"Metadata {key} melampaui batas karakter.")
+        if key != "summary" and not value.strip():
+            raise EventContractError(f"Metadata {key} tidak boleh kosong atau whitespace saja.")
+        if key != "summary" and any(unicodedata.category(char) == "Cc" for char in value):
+            raise EventContractError(f"Metadata {key} tidak boleh mengandung karakter kontrol.")
+        try:
+            value.encode("utf-8", errors="strict")
+        except UnicodeEncodeError as exc:
+            raise EventContractError(f"Metadata {key} bukan teks UTF-8 valid.") from exc
     encoded_size = len(canonical_json(raw).encode("utf-8"))
     if encoded_size > MAX_METADATA_CANONICAL_BYTES:
         raise EventContractError("Metadata melampaui batas canonical UTF-8 bytes.")
@@ -354,6 +362,14 @@ def _reject_nonstandard_json_constant(value: str) -> None:
     raise EventContractError(f"Konstanta JSON non-standard tidak diizinkan: {value}.")
 
 
+def _parse_bounded_json_integer(value: str) -> int:
+    """Batasi digit integer sebelum konversi agar perilaku stabil lintas Python."""
+    digits = value[1:] if value.startswith("-") else value
+    if len(digits) > 10:
+        raise EventContractError("Integer JSON melampaui batas 10 digit v5.")
+    return int(value)
+
+
 def parse_canonical_envelope(serialized: str) -> EventEnvelope:
     """Parse JSON kanonis setelah batas byte dan nesting diperiksa."""
     if not isinstance(serialized, str):
@@ -366,7 +382,9 @@ def parse_canonical_envelope(serialized: str) -> EventEnvelope:
         raise EventContractError("JSON envelope melampaui batas ukuran.")
     _validate_json_nesting(serialized)
     try:
-        raw = json.loads(serialized, object_pairs_hook=_reject_duplicate_json_keys, parse_constant=_reject_nonstandard_json_constant)
+        raw = json.loads(serialized, object_pairs_hook=_reject_duplicate_json_keys,
+                         parse_constant=_reject_nonstandard_json_constant,
+                         parse_int=_parse_bounded_json_integer)
     except EventContractError:
         raise
     except (TypeError, ValueError, RecursionError) as exc:
