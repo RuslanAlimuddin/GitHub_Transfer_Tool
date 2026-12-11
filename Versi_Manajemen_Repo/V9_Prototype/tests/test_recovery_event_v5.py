@@ -834,11 +834,11 @@ class RecoveryEventV5Tests(unittest.TestCase):
     def test_identifier_control_characters_are_rejected(self):
         initial, events = happy_path()
         for field, value in (
-            ("operation_id", "op\\x00id"),
-            ("idempotency_key", "key\\x7f"),
-            ("stage", "copy\\x1b"),
-            ("repository_key", "repo\\x85"),
-            ("branch_name", "branch\\nname"),
+            ("operation_id", "op\x00id"),
+            ("idempotency_key", "key\x7f"),
+            ("stage", "copy\x1b"),
+            ("repository_key", "repo\x85"),
+            ("branch_name", "branch\nname"),
         ):
             with self.subTest(field=field):
                 if field in {"repository_key", "branch_name"}:
@@ -858,7 +858,7 @@ class RecoveryEventV5Tests(unittest.TestCase):
                     EventEnvelope(**args)
 
     def test_combining_marks_and_non_bmp_unicode_are_preserved(self):
-        decomposed = "e\\u0301"
+        decomposed = "e\u0301"
         rocket = "🚀"
         resources = (
             ResourceSnapshot("repo-" + decomposed, "branch-" + rocket, "source", "locked"),
@@ -878,8 +878,8 @@ class RecoveryEventV5Tests(unittest.TestCase):
 
     def test_parser_rejects_escaped_non_ascii_when_literal_unicode_is_canonical(self):
         resources = (
-            ResourceSnapshot("仓库", "main", "source", "locked"),
             ResourceSnapshot("repo-z", "main", "destination", "locked"),
+            ResourceSnapshot("仓库", "main", "source", "locked"),
         )
         snapshot = OperationSnapshot("PENDING", "not_started", "", resources)
         event_with_unicode = EventEnvelope(
@@ -901,10 +901,10 @@ class RecoveryEventV5Tests(unittest.TestCase):
             operation_id=base.operation_id, sequence_no=4,
             idempotency_key="linebreak-summary", event_type="terminal_result",
             stage="complete", created_at_utc=STAMP, before=base.before,
-            after=base.after, metadata=(("status", "SUCCESS"), ("summary", "line1\\nline2")),
+            after=base.after, metadata=(("status", "SUCCESS"), ("summary", "line1\nline2")),
         )
         encoded = canonical_envelope(event_with_line_break)
-        self.assertIn("\\\\n", encoded)
+        self.assertIn("\\n", encoded)
         self.assertEqual(parse_canonical_envelope(encoded), event_with_line_break)
 
     def test_replay_result_is_identical_for_list_tuple_and_generator(self):
