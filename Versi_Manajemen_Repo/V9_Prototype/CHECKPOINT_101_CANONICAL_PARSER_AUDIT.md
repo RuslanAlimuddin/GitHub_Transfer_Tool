@@ -42,7 +42,7 @@ Tujuh tes:
 6. Round-trip Unicode multibahasa dan emoji.
 7. Hasil replay identik dari list, tuple, generator.
 
-Target suite: 531 tests (529 pass + 2 skip pada Ubuntu, dan 531 pass pada Windows bila tidak ada skip).
+Hasil suite: Ubuntu 531 tests (2 skipped), Windows 531 tests (0 skipped); kedua platform lulus.
 
 ## Riwayat CI
 
@@ -50,8 +50,8 @@ Run awal [48699578684](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/a
 
 Run koreksi [48699644016](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48699644016) pada source commit koreksi:
 - Ubuntu: compileall sukses; 531 tests; 2 skipped; SUCCESS.
-- Windows: compileall sukses; test suite masih berjalan ketika laporan diperbarui; belum ada kesimpulan.
-- Jangan menyebut Checkpoint 101 lintas platform lulus sampai job Windows selesai.
+- Windows: compileall sukses; 531 tests; 0 skipped; SUCCESS.
+- Kedua job CI selesai dengan conclusion SUCCESS. Commit source/test koreksi yang diverifikasi: `82cb89c868ca8fa3e0bb05ec8d8eb4bd8e25b0b1`.
 
 ## Batas dan risiko tersisa
 
