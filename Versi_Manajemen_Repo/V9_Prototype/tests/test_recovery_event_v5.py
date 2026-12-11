@@ -1030,6 +1030,113 @@ class RecoveryEventV5Tests(unittest.TestCase):
                     continue
                 self.assertEqual(canonical_envelope(parsed), altered)
 
+    def test_timestamp_canonical_boundaries_and_leap_second_policy(self):
+        initial = snap()
+        valid = (
+            "0001-01-01T00:00:00.000000Z",
+            "2000-02-29T23:59:59.999999Z",
+            "9999-12-31T23:59:59.999999Z",
+        )
+        for stamp in valid:
+            with self.subTest(stamp=stamp):
+                value = event(1, "operation_created", initial, initial)
+                candidate = EventEnvelope(
+                    value.operation_id, value.sequence_no, value.idempotency_key,
+                    value.event_type, value.stage, stamp, value.before, value.after,
+                    value.metadata,
+                )
+                self.assertEqual(parse_canonical_envelope(canonical_envelope(candidate)), candidate)
+
+        invalid = (
+            "0000-01-01T00:00:00.000000Z",
+            "1900-02-29T00:00:00.000000Z",
+            "2024-02-30T00:00:00.000000Z",
+            "2024-01-01T00:00:60.000000Z",
+            "2024-01-01T00:00:00.000000+00:00",
+            "2024-01-01T01:00:00.000000+01:00",
+            "2024-01-01T00:00:00Z",
+            "2024-01-01T00:00:00.000Z",
+            "2024-01-01T00:00:00.0000000Z",
+        )
+        for stamp in invalid:
+            with self.subTest(stamp=stamp):
+                with self.assertRaises(EventContractError):
+                    value = event(1, "operation_created", initial, initial)
+                    EventEnvelope(
+                        value.operation_id, value.sequence_no, value.idempotency_key,
+                        value.event_type, value.stage, stamp, value.before, value.after,
+                        value.metadata,
+                    )
+
+    def test_equal_timestamps_are_allowed_but_backward_timestamp_is_rejected(self):
+        initial, events = happy_path()
+        equal_time = [
+            EventEnvelope(
+                e.operation_id, e.sequence_no, e.idempotency_key, e.event_type,
+                e.stage, STAMP, e.before, e.after, e.metadata,
+            ) for e in events
+        ]
+        self.assertEqual(replay_events(initial, equal_time).event_count, 4)
+
+        earlier = "2026-12-10T23:59:59.999999Z"
+        backwards = list(equal_time)
+        last = backwards[-1]
+        backwards[-1] = EventEnvelope(
+            last.operation_id, last.sequence_no, last.idempotency_key,
+            last.event_type, last.stage, earlier, last.before, last.after,
+            last.metadata,
+        )
+        with self.assertRaisesRegex(EventContractError, "Timestamp"):
+            replay_events(initial, backwards)
+
+    def test_all_event_types_round_trip_through_canonical_parser(self):
+        initial, normal = happy_path()
+        pre_failed = snap("FAILED", "not_started", "preflight", "reconciled")
+        pre_exception = event(
+            2, "workflow_exception", initial, pre_failed,
+            (("exception_type", "OSError"), ("phase", "pre_mutation")),
+            "preflight",
+        )
+        started = normal[2].after
+        post_quarantined = snap("QUARANTINED", "unknown", "copy", "quarantined")
+        post_exception = event(
+            4, "workflow_exception", started, post_quarantined,
+            (("exception_type", "OSError"), ("phase", "post_mutation")),
+            "copy",
+        )
+        corpus = normal + [pre_exception, post_exception]
+        event_types = {e.event_type for e in corpus}
+        self.assertEqual(event_types, {
+            "operation_created", "lease_acquired", "mutation_boundary",
+            "terminal_result", "workflow_exception",
+        })
+        for original in corpus:
+            with self.subTest(event_type=original.event_type, seq=original.sequence_no):
+                encoded = canonical_envelope(original)
+                decoded = parse_canonical_envelope(encoded)
+                self.assertEqual(decoded, original)
+                self.assertEqual(canonical_envelope(decoded), encoded)
+
+    def test_semantic_events_reject_unintended_snapshot_field_drift(self):
+        initial, events = happy_path()
+        leased = events[1]
+        drifted_lease = snap("LEASED", "unknown", "lease")
+        bad_lease = event(2, "lease_acquired", initial, drifted_lease,
+                          (("lease_id", "lease-1"),), "lease")
+        with self.assertRaises(EventContractError):
+            replay_events(initial, [events[0], bad_lease])
+
+        mutating = events[2]
+        drifted_mutation = OperationSnapshot(
+            "MUTATION_STARTED", "unknown", "copy",
+            tuple(ResourceSnapshot(r.repository_key, r.branch_name, r.resource_role, "quarantined")
+                  for r in mutating.before.resources),
+        )
+        bad_boundary = event(3, "mutation_boundary", leased.after, drifted_mutation,
+                             (("lease_id", "lease-1"), ("stage", "copy")), "copy")
+        with self.assertRaises(EventContractError):
+            replay_events(initial, [events[0], events[1], bad_boundary])
+
 
 if __name__ == "__main__":
     unittest.main()
