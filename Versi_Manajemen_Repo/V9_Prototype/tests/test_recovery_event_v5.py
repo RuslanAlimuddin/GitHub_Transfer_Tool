@@ -1211,5 +1211,104 @@ class RecoveryEventV5Tests(unittest.TestCase):
             replay_events(initial, [events[0], events[1], events[2],
                                     post_exception, terminal, continuation])
 
+
+    def test_operation_id_cannot_change_inside_one_stream(self):
+        initial, events = happy_path()
+        base = events[1]
+        foreign_operation = EventEnvelope(
+            operation_id="00000000-0000-0000-0000-000000000099",
+            sequence_no=3, idempotency_key="foreign-operation-key",
+            event_type="mutation_boundary", stage="copy",
+            created_at_utc=STAMP, before=events[2].before,
+            after=events[2].after,
+            metadata=(("lease_id", "lease-1"), ("stage", "copy")),
+        )
+        with self.assertRaisesRegex(EventContractError, "operation_id berubah"):
+            replay_events(initial, [events[0], base, foreign_operation])
+
+    def test_same_idempotency_key_is_allowed_in_distinct_operation_streams(self):
+        first = snap()
+        second = snap()
+        first_event = EventEnvelope(
+            operation_id="operation-A", sequence_no=1,
+            idempotency_key="same-client-key", event_type="operation_created",
+            stage="", created_at_utc=STAMP, before=first, after=first, metadata=(),
+        )
+        second_event = EventEnvelope(
+            operation_id="operation-B", sequence_no=1,
+            idempotency_key="same-client-key", event_type="operation_created",
+            stage="", created_at_utc=STAMP, before=second, after=second, metadata=(),
+        )
+        self.assertEqual(replay_events(first, [first_event]).event_count, 1)
+        self.assertEqual(replay_events(second, [second_event]).event_count, 1)
+
+    def test_one_lease_identity_is_preserved_across_multiple_mutation_stages(self):
+        initial, events = happy_path()
+        second_boundary = event(
+            4, "mutation_boundary", events[2].after,
+            snap("MUTATION_STARTED", "unknown", "verify", "quarantined"),
+            (("lease_id", "lease-1"), ("stage", "verify")), "verify",
+        )
+        terminal = event(
+            5, "terminal_result", second_boundary.after,
+            snap("SUCCEEDED", "known", "complete", "reconciled"),
+            (("status", "SUCCESS"), ("summary", "verified")), "complete",
+        )
+        result = replay_events(initial, [events[0], events[1], events[2],
+                                         second_boundary, terminal],
+                               expected_event_count=5)
+        self.assertEqual(result.snapshot, terminal.after)
+
+    def test_nonterminal_prefix_is_valid_without_manifest_but_truncation_with_manifest_fails(self):
+        initial, events = happy_path()
+        prefix = events[:3]
+        result = replay_events(initial, prefix)
+        self.assertEqual(result.event_count, 3)
+        self.assertEqual(result.snapshot.state, "MUTATION_STARTED")
+        with self.assertRaisesRegex(EventContractError, "Stream replay terpotong"):
+            replay_events(initial, prefix, expected_event_count=len(events))
+
+    def test_terminal_operation_outcomes_require_all_resources_reconciled(self):
+        initial, events = happy_path()
+        before = events[2].after
+        for status, state in (
+            ("SUCCEEDED", "SUCCEEDED"),
+            ("FAILED", "FAILED"),
+            ("CANCELLED", "CANCELLED"),
+            ("PARTIAL", "PARTIAL"),
+        ):
+            with self.subTest(status=status):
+                invalid_after = snap(state, "known", "terminal", "quarantined")
+                invalid_terminal = event(
+                    4, "terminal_result", before, invalid_after,
+                    (("status", status), ("summary", "bad resource lifecycle")),
+                    "terminal",
+                )
+                with self.assertRaisesRegex(EventContractError, "merekonsiliasi"):
+                    replay_events(initial, events[:3] + [invalid_terminal])
+
+    def test_reconciliation_terminal_requires_every_resource_reconciled(self):
+        initial, events = happy_path()
+        quarantined = snap("QUARANTINED", "unknown", "copy", "quarantined")
+        post_exception = event(
+            4, "workflow_exception", events[2].after, quarantined,
+            (("exception_type", "OSError"), ("phase", "post_mutation")), "copy",
+        )
+        partially_reconciled = OperationSnapshot(
+            "RECONCILED", "known", "reconcile",
+            (
+                ResourceSnapshot("repo:1", "main", "source", "reconciled"),
+                ResourceSnapshot("repo:2", "main", "destination", "quarantined"),
+            ),
+        )
+        bad_terminal = event(
+            5, "terminal_result", quarantined, partially_reconciled,
+            (("status", "RECONCILED"), ("summary", "only one resource reconciled")),
+            "reconcile",
+        )
+        with self.assertRaisesRegex(EventContractError, "resource reconciled"):
+            replay_events(initial, [events[0], events[1], events[2],
+                                    post_exception, bad_terminal])
+
 if __name__ == "__main__":
     unittest.main()
