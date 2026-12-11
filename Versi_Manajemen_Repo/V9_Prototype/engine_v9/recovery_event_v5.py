@@ -536,6 +536,8 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
     seen_keys: set[str] = set()
     operation_id: str | None = None
     previous_timestamp: datetime | None = None
+    acquired_lease_id: str | None = None
+    terminal_seen = False
 
     while True:
         try:
@@ -549,6 +551,8 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
             raise EventContractError("Jumlah event stream melampaui batas replay.")
         if type(event) is not EventEnvelope:
             raise EventContractError("Replay hanya menerima EventEnvelope v5 konkret.")
+        if terminal_seen:
+            raise EventContractError("Event tidak boleh mengikuti terminal state; stream immutable setelah terminal.")
 
         canonical = canonical_envelope(event)
         event_bytes = len(canonical.encode("utf-8", errors="strict"))
@@ -584,6 +588,16 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
             if event.after.remote_outcome not in REMOTE_OUTCOMES:
                 raise EventContractError("remote_outcome setelah event tidak valid.")
         validate_event_semantics(event)
+
+        if event.event_type == "lease_acquired":
+            acquired_lease_id = dict(event.metadata)["lease_id"]
+        elif event.event_type == "mutation_boundary":
+            if acquired_lease_id is None:
+                raise EventContractError("mutation_boundary tidak memiliki lease_acquired sebelumnya.")
+            if dict(event.metadata)["lease_id"] != acquired_lease_id:
+                raise EventContractError("lease_id mutation_boundary tidak cocok dengan lease_acquired.")
+        if event.after.state in TERMINAL_STATES:
+            terminal_seen = True
 
         expected = event.after
         count += 1
