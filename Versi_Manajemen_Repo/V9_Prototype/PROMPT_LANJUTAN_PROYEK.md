@@ -2272,3 +2272,14 @@ CP111 merumuskan kontrak storage adapter read-only dan typed result. Temuan kunc
 ### Kalimat pemanggil berikutnya — Checkpoint 112
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 111 pada branch v9-engine-foundation. Audit threat model dan trust boundary untuk local journal tampering, manifest/event digest, store identity, remote evidence authenticity, clock rollback, dan fencing authority compromise. Buat threat matrix dengan attacker capability, impact, detection, mitigation, serta residual risk. Tetap read-only; jangan implementasikan SQLite journal v3, transport nyata, atau recovery mutatif. Sertakan matriks acceptance test.”**
+
+
+## Checkpoint 112 — selesai dan titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_112_THREAT_MODEL_TRUST_BOUNDARY_AUDIT.md`.
+
+CP112 menyusun threat model untuk journal tampering, digest/manifest, store identity, remote evidence authenticity/replay, clock rollback, dan fencing authority compromise. Temuan kunci: canonical JSON bukan authenticity; digest lokal dapat dihitung ulang bersama data; DB/path/store UUID lokal bukan trust anchor; remote evidence harus authenticated dan target/postcondition-bound; clock lokal bukan time authority; fencing coordinator masih in-memory. Laporan memuat threat matrix TM-01..TM-15 dan acceptance matrix TM-A01..TM-A28. Tidak ada source/test code berubah dan tidak ada tes/CI dijalankan.
+
+### Kalimat pemanggil berikutnya — Checkpoint 113
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 112 pada branch v9-engine-foundation. Audit desain key management dan trust-anchor lifecycle: provisioning, key storage, rotation, revocation, recovery saat key hilang, signed checkpoint format, anti-rollback generation, dan pemisahan signer/verifier. Buat lifecycle matrix dan acceptance test. Tetap read-only; jangan implementasikan signing, SQLite journal v3, transport nyata, atau recovery mutatif.”**
