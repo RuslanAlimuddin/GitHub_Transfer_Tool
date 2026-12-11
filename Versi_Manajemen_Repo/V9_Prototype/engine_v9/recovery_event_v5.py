@@ -46,6 +46,7 @@ MAX_ENVELOPE_CANONICAL_BYTES = 65536
 MAX_JSON_NESTING_DEPTH = 16
 MAX_RESOURCES_PER_OPERATION = 32
 MAX_REPLAY_EVENTS = 4096
+MAX_SEQUENCE_NO = MAX_REPLAY_EVENTS
 MAX_REPLAY_CANONICAL_BYTES = 16 * 1024 * 1024
 MAX_OPERATION_ID_CHARS = 256
 MAX_IDEMPOTENCY_KEY_CHARS = 256
@@ -210,8 +211,8 @@ class EventEnvelope:
         if type(self.envelope_version) is not int or self.envelope_version != ENVELOPE_VERSION:
             raise EventContractError("Versi envelope harus integer tepat v5.")
         _validate_text(self.operation_id, "operation_id", MAX_OPERATION_ID_CHARS)
-        if type(self.sequence_no) is not int or self.sequence_no < 1:
-            raise EventContractError("sequence_no harus integer positif.")
+        if type(self.sequence_no) is not int or not 1 <= self.sequence_no <= MAX_SEQUENCE_NO:
+            raise EventContractError(f"sequence_no harus integer antara 1 dan {MAX_SEQUENCE_NO}.")
         _validate_text(self.idempotency_key, "idempotency_key", MAX_IDEMPOTENCY_KEY_CHARS)
         if self.event_type not in EVENT_TYPES:
             raise EventContractError("event_type tidak termasuk katalog v4.")
@@ -305,18 +306,22 @@ def envelope_from_dict(value: Any) -> EventEnvelope:
 
 
 def _validate_json_nesting(serialized: str) -> None:
-    """Batasi kedalaman struktur sebelum json.loads melakukan rekursi."""
+    """Batasi nesting dan tolak delimiter/string malformed sebelum json.loads."""
     depth = 0
     in_string = False
     escaped = False
     for char in serialized:
         if in_string:
             if escaped:
+                if char not in '"\\\\/bfnrtu':
+                    raise EventContractError("JSON envelope memiliki escape tidak valid.")
                 escaped = False
-            elif char == "\\":
+            elif char == "\\\\":
                 escaped = True
             elif char == '"':
                 in_string = False
+            elif ord(char) < 0x20:
+                raise EventContractError("JSON string mengandung karakter kontrol tanpa escape.")
             continue
         if char == '"':
             in_string = True
@@ -326,6 +331,12 @@ def _validate_json_nesting(serialized: str) -> None:
                 raise EventContractError("JSON envelope melampaui batas nesting.")
         elif char in "]}":
             depth -= 1
+            if depth < 0:
+                raise EventContractError("JSON envelope memiliki delimiter penutup tanpa pasangan.")
+    if in_string or escaped:
+        raise EventContractError("JSON envelope memiliki string atau escape yang tidak selesai.")
+    if depth != 0:
+        raise EventContractError("JSON envelope memiliki delimiter yang tidak seimbang.")
 
 
 def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -490,9 +501,7 @@ def replay_events(initial: OperationSnapshot, events: Iterable[EventEnvelope],
     if current is not None and type(current) is not OperationSnapshot:
         raise EventContractError("Current snapshot harus OperationSnapshot v5 konkret.")
     if expected_event_count is not None:
-        if (isinstance(expected_event_count, bool)
-                or not isinstance(expected_event_count, int)
-                or expected_event_count < 1):
+        if type(expected_event_count) is not int or expected_event_count < 1:
             raise EventContractError("expected_event_count harus integer positif.")
         if expected_event_count > MAX_REPLAY_EVENTS:
             raise EventContractError("expected_event_count melampaui batas replay.")
