@@ -3464,3 +3464,27 @@ Tidak ada source/test code berubah. Tidak ada tes atau CI dijalankan. SQLite jou
 ### Kalimat pemanggil berikutnya — Checkpoint 112
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 111 pada branch v9-engine-foundation. Audit threat model dan trust boundary untuk local journal tampering, manifest/event digest, store identity, remote evidence authenticity, clock rollback, dan fencing authority compromise. Buat threat matrix dengan attacker capability, impact, detection, mitigation, serta residual risk. Tetap read-only; jangan implementasikan SQLite journal v3, transport nyata, atau recovery mutatif. Sertakan matriks acceptance test.”**
+
+
+## Checkpoint 112 — threat model dan trust boundary audit
+
+CP112 selesai sebagai audit threat model read-only pada branch `v9-engine-foundation`. Laporan: `CHECKPOINT_112_THREAT_MODEL_TRUST_BOUNDARY_AUDIT.md`. Commit laporan: `177cce617045ba4994d6c066b171cd649a7f27fc`.
+
+Temuan utama:
+1. Canonical JSON pada event v5 memberi determinisme, bukan authenticity. Tidak ditemukan signature chain atau external digest anchor pada event envelope.
+2. SQLite quick_check, FK, schema/sequence checks mendeteksi sebagian corruption, tetapi tidak melindungi dari attacker yang dapat menulis konsisten ke semua row terkait.
+3. Digest yang disimpan bersama data dapat dihitung ulang oleh attacker dengan write access. Hash chain memerlukan trusted external head/checkpoint agar tidak dapat dibangun ulang atau di-rollback.
+4. Path, filename, SQLite application_id, dan store UUID di DB bukan authenticator mandiri; store identity perlu external enrollment/anchor dan monotonic generation.
+5. Remote evidence harus authenticated, target-bound, operation/postcondition-bound, fresh, dan anti-replay. Journal claim bukan remote proof.
+6. Wall clock lokal dapat rollback/forward; monotonic clock hanya untuk interval dalam boot domain dan tidak dapat dijadikan sumber waktu lintas reboot.
+7. Coordinator lease/owner token masih in-memory; tidak ada durable fencing epoch. Remote API yang tidak memvalidasi fencing token tidak dapat dijanjikan menolak stale request.
+8. Threat matrix TM-01..TM-15 menguraikan attacker capability, impact, detection, mitigation, residual risk. Acceptance matrix TM-A01..TM-A28 disertakan.
+9. Prioritas P0: external trust anchor/anti-rollback, signed manifest/checkpoint, remote evidence authenticity/freshness, dan fail-closed bila authority tidak tersedia. P1: durable fencing authority dan atomic boundary validation.
+
+Tidak ada source/test code berubah. Tidak ada tes/CI dijalankan. Tidak ada transport nyata, SQLite journal v3, replay API v5, workflow produksi, recovery mutatif, main, V8, golden v4/v5, parser v4, auto-retry, atau force-kill worker disentuh.
+
+**Keputusan: threat model selesai; implementasi belum disetujui** sampai trust roots, anti-rollback, remote evidence authenticity, dan durable fencing authority ditetapkan secara terpisah dari journal/worker.
+
+### Kalimat pemanggil berikutnya — Checkpoint 113
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 112 pada branch v9-engine-foundation. Audit desain key management dan trust-anchor lifecycle: provisioning, key storage, rotation, revocation, recovery saat key hilang, signed checkpoint format, anti-rollback generation, dan pemisahan signer/verifier. Buat lifecycle matrix dan acceptance test. Tetap read-only; jangan implementasikan signing, SQLite journal v3, transport nyata, atau recovery mutatif.”**
