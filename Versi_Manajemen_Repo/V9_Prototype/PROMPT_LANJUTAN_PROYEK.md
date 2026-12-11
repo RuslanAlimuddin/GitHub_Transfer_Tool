@@ -2303,3 +2303,19 @@ CP114 mengaudit desain external monotonic trust-anchor berbasis source V9 yang b
 ### Kalimat pemanggil berikutnya — Checkpoint 115
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 114 pada branch v9-engine-foundation. Audit desain trust decision engine dan typed verification result end-to-end: gabungkan local journal consistency, signed checkpoint, external anchor receipt/freshness, key revocation/trust epoch, offline cache, remote evidence authenticity, serta precedence INVALID/CONFLICT/UNAVAILABLE/UNKNOWN/CONSISTENT_LOCAL/REMOTE_VERIFIED. Buat decision table, provenance contract, dan adversarial acceptance tests. Tetap read-only; jangan implementasikan signing, anchor service, SQLite journal v3, transport nyata, atau recovery mutatif.”**
+
+
+
+## Checkpoint 115 — titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_115_TRUST_DECISION_ENGINE_TYPED_VERIFICATION_AUDIT.md`.
+
+CP115 selesai sebagai audit source dan desain read-only. Source yang diperiksa mencakup `contracts.py`, `recovery_diagnostics.py`, `recovery_diagnostics_service.py`, `recovery_journal.py`, `recovery_event_v5.py`, `coordinated_workflow.py`, `workflow_adapter.py`, `concurrency.py`, `identity.py`, `policies.py`, dan exports. Belum ditemukan trust decision engine end-to-end, typed verification result, signed checkpoint verifier, anchor receipt verifier, revocation/epoch authority, offline trust cache, atau remote evidence authenticity verifier. Diagnostics lintas sumber best-effort/non-atomic; local journal consistency bukan authenticity; mock workflow dan journal claim bukan remote proof.
+
+Desain CP115 mengusulkan typed result/provenance contract dan precedence fail-closed: `INVALID > CONFLICT > UNAVAILABLE > UNKNOWN > CONSISTENT_LOCAL > REMOTE_VERIFIED`. Decision table, procedure, provenance contract, TD-01..TD-15, serta TDE-A01..TDE-A40 tercantum di laporan. REMOTE_VERIFIED belum boleh diklaim sampai signed checkpoint, external monotonic anchor receipt/freshness, key revocation/trust epoch, authenticated remote evidence/postcondition, dan consistent snapshot tersedia.
+
+Tidak ada source/test code berubah; tidak ada runtime/integration test atau CI dijalankan. Tidak ada signing, anchor service, SQLite journal v3, transport nyata, remote mutation, recovery mutatif, `main`, V8, golden v4/v5, parser v4, auto-retry, atau force-kill worker disentuh.
+
+### Kalimat pemanggil berikutnya — Checkpoint 116
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 115 pada branch v9-engine-foundation. Audit rancangan pure/read-only evaluator dan test harness: evidence input types, reason-code registry, precedence reducer deterministik, exhaustive combination tests, serta negative/unknown critical-field handling. Tetap tanpa signing/anchor service, SQLite journal v3, transport nyata, atau recovery mutatif.”**
