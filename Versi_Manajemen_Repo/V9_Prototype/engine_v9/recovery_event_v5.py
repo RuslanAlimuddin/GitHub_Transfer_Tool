@@ -95,7 +95,9 @@ def _canonical_timestamp(value: str) -> bool:
         parsed = datetime.fromisoformat(value[:-1] + "+00:00")
     except ValueError:
         return False
-    return parsed.strftime("%Y-%m-%dT%H:%M:%S.%fZ") == value
+    # datetime.isoformat menghasilkan padding tahun 4 digit secara konsisten lintas OS;
+    # strftime("%Y") tidak selalu zero-pad tahun < 1000 pada semua platform.
+    return parsed.isoformat(timespec="microseconds").replace("+00:00", "Z") == value
 
 
 def _json_safe(value: Any) -> None:
