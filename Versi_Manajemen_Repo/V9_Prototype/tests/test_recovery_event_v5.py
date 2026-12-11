@@ -642,6 +642,56 @@ class RecoveryEventV5Tests(unittest.TestCase):
             with self.assertRaisesRegex(EventContractError, "expected_event_count"):
                 replay_events(initial, events, expected_event_count=4)
 
+    def test_sequence_number_has_explicit_upper_bound(self):
+        initial, events = happy_path()
+        base = events[0]
+        with self.assertRaisesRegex(EventContractError, "antara 1 dan"):
+            EventEnvelope(
+                operation_id=base.operation_id, sequence_no=MAX_REPLAY_EVENTS + 1,
+                idempotency_key="too-large-sequence", event_type="operation_created",
+                stage="", created_at_utc=STAMP, before=initial, after=initial,
+            )
+        with self.assertRaisesRegex(EventContractError, "antara 1 dan"):
+            parse_canonical_envelope(
+                canonical_envelope(base).replace('"sequence_no":1',
+                    '"sequence_no":' + str(MAX_REPLAY_EVENTS + 1), 1)
+            )
+
+    def test_expected_event_count_rejects_integer_subclass(self):
+        initial, events = happy_path()
+        class IntSubclass(int):
+            pass
+        with self.assertRaisesRegex(EventContractError, "integer positif"):
+            replay_events(initial, events, expected_event_count=IntSubclass(4))
+
+    def test_parser_rejects_malformed_escapes_and_unescaped_controls(self):
+        initial, events = happy_path()
+        encoded = canonical_envelope(events[0])
+        malformed_escape = encoded.replace('"operation_id":"', '"operation_id":"\\q', 1)
+        malformed_hex = encoded.replace('"operation_id":"', '"operation_id":"\\x01', 1)
+        trailing_escape = encoded.replace('"operation_id":"', '"operation_id":"bad\\\\', 1)
+        for malformed in (malformed_escape, malformed_hex, trailing_escape):
+            with self.subTest(malformed=malformed[-80:]):
+                with self.assertRaises(EventContractError):
+                    parse_canonical_envelope(malformed)
+        unescaped = encoded.replace('"operation_id":"', '"operation_id":"bad' + chr(1), 1)
+        with self.assertRaisesRegex(EventContractError, "karakter kontrol"):
+            parse_canonical_envelope(unescaped)
+
+    def test_parser_rejects_unbalanced_delimiters_before_json_decode(self):
+        for malformed in ('}', '{"x":1', '[]]'):
+            with self.subTest(malformed=malformed):
+                with self.assertRaisesRegex(EventContractError, "delimiter"):
+                    parse_canonical_envelope(malformed)
+
+    def test_parser_accepts_exact_nesting_limit(self):
+        from engine_v9.recovery_event_v5 import _validate_json_nesting
+        payload = "[" * MAX_JSON_NESTING_DEPTH + "0" + "]" * MAX_JSON_NESTING_DEPTH
+        _validate_json_nesting(payload)
+        too_deep = "[" * (MAX_JSON_NESTING_DEPTH + 1) + "0" + "]" * (MAX_JSON_NESTING_DEPTH + 1)
+        with self.assertRaisesRegex(EventContractError, "batas nesting"):
+            _validate_json_nesting(too_deep)
+
     def test_replay_expected_event_count_must_be_positive_integer(self):
         initial, events = happy_path()
         for invalid in (0, -1, True, 1.5, "4"):
