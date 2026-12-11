@@ -2248,3 +2248,16 @@ Batas CP109:
 - Jangan menyebut journal claim sebagai remote verification.
 - Jangan menganggap expired lease sama dengan remote operation abandoned.
 - Pertahankan checkpoint report, status, prompt, dan verifikasi CI yang benar-benar relevan.
+
+
+## Checkpoint 110 — titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_110_READ_ONLY_CONSISTENCY_ADVERSARIAL_AUDIT.md`.
+
+CP110 selesai sebagai audit read-only. Existing `replay_events()` hanya memvalidasi konsistensi internal satu stream; belum ada caller wrapper yang mengikat expected operation ID, manifest provenance, event stream, current snapshot, remote evidence, dan lease/fencing dalam satu trust boundary. Manifest count tidak membuktikan provenance dirinya. Current snapshot equality tidak membuktikan pembacaan atomik lintas sumber. `remote_outcome=known`/`reconciled` tetap journal claim tanpa remote evidence terverifikasi. Coordinator lease masih in-memory tanpa durable fencing epoch. Replay tidak menulis journal, tetapi iterator/generator adalah kode caller yang dapat memiliki side effect saat diiterasi. Jalur duplicate `append_event()` pada journal v3 perlu membandingkan seluruh efek state yang diminta; jangan menganggap duplicate event otomatis berarti permintaan transaksi identik.
+
+Laporan memuat matriks adversarial AV-01..AV-20 dan acceptance criteria. Tidak ada source/test code berubah dan tidak ada tes/CI baru dijalankan. SQLite journal v3, workflow produksi, `main`, V8, golden v4/v5, parser v4, transport nyata, recovery mutatif, dan force-kill worker tidak disentuh. Commit laporan: `395493c5046e649c0995b29c55b6dd22737c391c`; commit status: `da5fe953d9fa20f99118f48acf80f0264c24210b`.
+
+### Kalimat pemanggil berikutnya — Checkpoint 111
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 110 pada branch v9-engine-foundation. Audit desain storage adapter read-only dan typed result contract: snapshot token/revision, manifest provenance, expected operation ID binding, evidence freshness, fencing authority, serta precedence saat sumber tidak tersedia atau berkonflik. Sertakan matriks acceptance test. Jangan implementasikan SQLite journal v3 atau transport nyata.”**
