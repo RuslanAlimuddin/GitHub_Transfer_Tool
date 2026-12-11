@@ -2261,3 +2261,14 @@ Laporan memuat matriks adversarial AV-01..AV-20 dan acceptance criteria. Tidak a
 ### Kalimat pemanggil berikutnya — Checkpoint 111
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 110 pada branch v9-engine-foundation. Audit desain storage adapter read-only dan typed result contract: snapshot token/revision, manifest provenance, expected operation ID binding, evidence freshness, fencing authority, serta precedence saat sumber tidak tersedia atau berkonflik. Sertakan matriks acceptance test. Jangan implementasikan SQLite journal v3 atau transport nyata.”**
+
+
+## Checkpoint 111 — selesai dan titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_111_STORAGE_ADAPTER_TYPED_RESULT_AUDIT.md`.
+
+CP111 merumuskan kontrak storage adapter read-only dan typed result. Temuan kunci: journal v3 belum memiliki durable revision/snapshot token; replay belum menerima expected operation ID dari caller; remote evidence belum memiliki provenance/freshness terstruktur; fencing masih in-memory. Kontrak yang disarankan mencakup immutable read snapshot, manifest/event provenance, evidence freshness policy, durable fencing epoch, typed results, precedence fail-closed, dan acceptance matrix SA-01..SA-26. Tidak ada source/test code berubah dan tidak ada tes/CI dijalankan.
+
+### Kalimat pemanggil berikutnya — Checkpoint 112
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 111 pada branch v9-engine-foundation. Audit threat model dan trust boundary untuk local journal tampering, manifest/event digest, store identity, remote evidence authenticity, clock rollback, dan fencing authority compromise. Buat threat matrix dengan attacker capability, impact, detection, mitigation, serta residual risk. Tetap read-only; jangan implementasikan SQLite journal v3, transport nyata, atau recovery mutatif. Sertakan matriks acceptance test.”**
