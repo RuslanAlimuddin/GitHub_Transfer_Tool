@@ -2213,3 +2213,17 @@ CI Run [48705849582](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/act
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 106 pada branch v9-engine-foundation. Audit operation_id isolation lintas stream, scope idempotency antar-operation, lease continuity pada multi-stage mutation, prefix nonterminal vs truncation dengan expected_event_count, dan konsistensi terminal state dengan resource lifecycle. Pertahankan replay read-only, golden v4/v5, parser v4 tidak diubah. Jangan ubah SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
 
+
+
+## Checkpoint 107 — titik lanjut aktif
+
+Branch: `v9-engine-foundation`. Laporan: `CHECKPOINT_107_OPERATION_ISOLATION_RESOURCE_LIFECYCLE_AUDIT.md`.
+
+CP107 selesai. Replay v5 menolak operation_id berubah di tengah stream; idempotency key sama pada dua stream terpisah diperbolehkan karena uniqueness lokal per stream. Lease identity konsisten lintas mutation stages. Prefix nonterminal tanpa manifest diterima sebagai prefix valid; jika expected_event_count diberikan, mismatch jumlah ditolak sebagai truncation. Terminal post-mutation dan RECONCILED harus menempatkan seluruh resource pada reconciled. Source engine tidak berubah; tes dan dokumen diperbarui.
+
+CI Run [48706872965](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48706872965) SUCCESS: Ubuntu compileall + 563 tests (2 skipped); Windows compileall + 563 tests (0 skipped). Kedua job dan log diverifikasi. Test commit `ff2fb9d28cf498badd8c41c9969f64fe50c254cf`.
+
+### Kalimat pemanggil berikutnya — Checkpoint 108
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 107 pada branch v9-engine-foundation. Audit caller contract dan provenance: expected_operation_id/expected_event_count dari manifest, durable idempotency design secara konseptual (tanpa implementasi), bukti remote verification sebelum resource berstatus reconciled, serta lifecycle stream nonterminal yang dapat dilanjutkan vs abandoned/expired. Pertahankan replay read-only, golden v4/v5, parser v4 tidak diubah. Jangan ubah SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
+
