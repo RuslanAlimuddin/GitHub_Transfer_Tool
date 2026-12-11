@@ -3361,3 +3361,14 @@ Selesai pada branch `v9-engine-foundation`. Parser integer JSON v5 kini memakai 
 Laporan: `CHECKPOINT_104_BOUNDARY_SEMANTIC_DIFFERENTIAL_AUDIT.md`. Source commit `757954736672b185bda3ff356abaecaec7f914c0`; test commit awal `ebece743dffa183a601bfbd8e09f4c5fa2c48499`; koreksi fixture final `66a1ed2d1ba9c465dd2a13011b13d4e2d7665b97`. Run awal `48704077469` gagal karena fixture kontrol/surrogate tertulis sebagai literal escape; diperbaiki dan dicatat transparan. Run [48704116502](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48704116502) **SUCCESS** pada commit final: Ubuntu compileall + 548 tests (2 skipped), Windows compileall + 548 tests (0 skipped). Kedua job dan log telah diverifikasi.
 
 Golden bytes v4/v5, cross-version parser rejection, source v4, SQLite v3, workflow produksi, main, V8, transport nyata, recovery mutatif, dan force-kill worker tidak diubah. Replay tetap read-only. Corpus deterministik bukan fuzzing menyeluruh; belum ada benchmark formal memori/CPU atau uji seluruh versi Python.
+
+
+## Checkpoint 105 — canonical timestamp & semantic event audit
+
+Selesai pada branch `v9-engine-foundation`. Formatter canonical timestamp v5 beralih dari `strftime("%Y")` ke `datetime.isoformat(timespec="microseconds")` agar zero-padding tahun 0001–0999 konsisten lintas OS. Kebijakan format tetap UTC `Z`, tepat enam digit mikrodetik; leap-second, offset eksplisit, tahun 0000, tanggal invalid, dan presisi fraksi berbeda ditolak. Timestamp equality diperbolehkan; timestamp mundur ditolak.
+
+Semua lima event types diuji canonical parse round-trip dan semantic replay. Drift remote outcome pada lease serta last_stage pada mutation boundary ditolak. Fixture drift awal ternyata merepresentasikan event mutation yang valid; fixture diperbaiki dengan perubahan last_stage yang benar-benar tidak sah dan kegagalan awal dicatat transparan.
+
+Laporan: `CHECKPOINT_105_TIMESTAMP_SEMANTIC_AUDIT.md`. Source commit `d29fc8c19512419020513c457f1bbc05b0d8e3bb`; test commit awal `389328ae6c2863fef2d96711738daf8df1afa4b0`; test fixture final `0594dd17ac336c2272d3a35b636459cd440a61ed`. CI Run [48705049188](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48705049188) **SUCCESS**: Ubuntu compileall + 552 tests (2 skipped); Windows compileall + 552 tests (0 skipped). Kedua job selesai sukses dan log diverifikasi.
+
+Golden v4/v5, cross-version rejection, source v4, SQLite v3, workflow produksi, main, V8, transport nyata, recovery mutatif, dan force-kill worker tidak diubah. Replay tetap read-only. Leap-second tidak didukung oleh kontrak datetime saat ini.
