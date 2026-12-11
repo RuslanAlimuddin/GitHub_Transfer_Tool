@@ -2227,3 +2227,24 @@ CI Run [48706872965](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/act
 
 **“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 107 pada branch v9-engine-foundation. Audit caller contract dan provenance: expected_operation_id/expected_event_count dari manifest, durable idempotency design secara konseptual (tanpa implementasi), bukti remote verification sebelum resource berstatus reconciled, serta lifecycle stream nonterminal yang dapat dilanjutkan vs abandoned/expired. Pertahankan replay read-only, golden v4/v5, parser v4 tidak diubah. Jangan ubah SQLite journal v3, workflow produksi, main, V8, transport GitHub nyata, recovery mutatif, atau force-kill worker.”**
 
+
+
+## Checkpoint 108 — titik lanjut aktif
+
+Branch aktif: `v9-engine-foundation`. Laporan CP108: `CHECKPOINT_108_CALLER_PROVENANCE_LIFECYCLE_AUDIT.md`.
+
+CP108 selesai sebagai audit desain/dokumentasi. Replay v5 hanya mengunci operation_id secara internal; belum ada expected_operation_id caller contract. expected_event_count hanya mendeteksi mismatch terhadap manifest yang disediakan caller. Manifest, events, dan current snapshot harus berasal dari consistent read. Resource `reconciled` masih merupakan journal claim, bukan remote proof terstruktur. Idempotency v5 lokal per stream; journal v3 unik per operation/key, bukan global. Prefix nonterminal tidak dapat diklasifikasikan resumable/abandoned hanya dari EOF. Lease expiry tidak membuktikan tidak adanya remote side effect; MUTATION_STARTED/UNCERTAIN/QUARANTINED tetap UNKNOWN sampai rekonsiliasi.
+
+CI CP107 diverifikasi ulang: [Run 48706872965](https://github.com/RuslanAlimuddin/GitHub_Transfer_Tool/actions/runs/48706872965), Ubuntu 563 tests/2 skipped dan Windows 563 tests/0 skipped, kedua job success. Tidak ada CI baru CP108 karena tidak ada perubahan kode.
+
+### Kalimat pemanggil berikutnya — Checkpoint 109
+
+**“Lanjutkan proyek GitHub Transfer Tool V9 dari Checkpoint 108 pada branch v9-engine-foundation. Audit desain caller wrapper read-only dan consistency boundary untuk manifest, event stream, current snapshot, remote evidence provenance, serta stale lease/fencing. Jangan implementasikan perubahan SQLite journal v3 atau transport nyata.”**
+
+Batas CP109:
+- Read-only audit/desain terlebih dahulu; jangan mengubah API replay v5 kecuali ada pure validation layer terisolasi yang jelas aman.
+- Jangan mengubah SQLite journal v3, workflow produksi, `main`, V8, golden v4/v5, atau parser v4.
+- Jangan mengaktifkan transport GitHub nyata, credential, recovery mutatif, auto-retry, atau force-kill worker.
+- Jangan menyebut journal claim sebagai remote verification.
+- Jangan menganggap expired lease sama dengan remote operation abandoned.
+- Pertahankan checkpoint report, status, prompt, dan verifikasi CI yang benar-benar relevan.
