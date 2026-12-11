@@ -313,10 +313,10 @@ def _validate_json_nesting(serialized: str) -> None:
     for char in serialized:
         if in_string:
             if escaped:
-                if char not in '"\\\\/bfnrtu':
+                if char not in '"\\/bfnrtu':
                     raise EventContractError("JSON envelope memiliki escape tidak valid.")
                 escaped = False
-            elif char == "\\\\":
+            elif char == "\\":
                 escaped = True
             elif char == '"':
                 in_string = False
