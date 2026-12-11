@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import json
 import math
+import unicodedata
 from typing import Any, Iterable
 from types import MappingProxyType
 
@@ -78,6 +79,8 @@ def _validate_text(value: Any, field: str, limit: int, *, allow_empty: bool = Fa
         raise EventContractError(f"{field} harus berupa teks {'(boleh kosong)' if allow_empty else 'nonkosong'}.")
     if len(value) > limit:
         raise EventContractError(f"{field} melampaui batas {limit} karakter.")
+    if any(unicodedata.category(char) == "Cc" for char in value):
+        raise EventContractError(f"{field} tidak boleh mengandung karakter kontrol Unicode.")
     try:
         value.encode("utf-8", errors="strict")
     except UnicodeEncodeError as exc:
@@ -204,10 +207,10 @@ class EventEnvelope:
     envelope_version: int = ENVELOPE_VERSION
 
     def __post_init__(self) -> None:
-        if self.envelope_version != ENVELOPE_VERSION:
-            raise EventContractError("Versi envelope bukan v5.")
+        if type(self.envelope_version) is not int or self.envelope_version != ENVELOPE_VERSION:
+            raise EventContractError("Versi envelope harus integer tepat v5.")
         _validate_text(self.operation_id, "operation_id", MAX_OPERATION_ID_CHARS)
-        if isinstance(self.sequence_no, bool) or not isinstance(self.sequence_no, int) or self.sequence_no < 1:
+        if type(self.sequence_no) is not int or self.sequence_no < 1:
             raise EventContractError("sequence_no harus integer positif.")
         _validate_text(self.idempotency_key, "idempotency_key", MAX_IDEMPOTENCY_KEY_CHARS)
         if self.event_type not in EVENT_TYPES:
